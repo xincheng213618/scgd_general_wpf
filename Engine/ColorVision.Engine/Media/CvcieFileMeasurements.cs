@@ -212,6 +212,21 @@ internal sealed class CvcieFileMeasurements(string path, CvcieFileRevision revis
         int channels, CancellationToken token, Func<ClosedPixelRegion, PoiMeasurementResult> calculateRegion,
         Func<IReadOnlyList<PoiMeasurementPoint>, PoiMeasurementResult[]> calculatePoints, bool parallelRegions = false)
     {
+        // A pure POI batch is already in result order. Avoid a second result array,
+        // scatter indices and per-region error storage for large grids.
+        int firstRegion = 0;
+        while (firstRegion < requests.Count && requests[firstRegion].Region == null) firstRegion++;
+        if (firstRegion == requests.Count)
+        {
+            var points = new PoiMeasurementPoint[requests.Count];
+            for (int i = 0; i < points.Length; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                points[i] = requests[i].Point;
+            }
+            token.ThrowIfCancellationRequested();
+            return (channels, calculatePoints(points));
+        }
         var results = new PoiMeasurementResult[requests.Count];
         ExceptionDispatchInfo?[]? regionErrors = null;
         if (parallelRegions)

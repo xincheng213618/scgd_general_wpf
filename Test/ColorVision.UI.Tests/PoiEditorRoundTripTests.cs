@@ -4,7 +4,9 @@ using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Templates.POI;
 using ColorVision.Engine.Templates.POI.BuildPoi;
+using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Draw;
+using ColorVision.ImageEditor.Draw.Rasterized;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
@@ -35,7 +37,17 @@ public sealed class PoiEditorRoundTripTests
         list.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.Delete) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
     }
 
-    private static async Task EditAsync(PoiParam template, params Action<EditPoiParam>[] changes)
+    private static Task EditAsync(PoiParam template, params Action<EditPoiParam>[] changes) =>
+        WithEditorAsync(template, async editor =>
+        {
+            foreach (var change in changes)
+            {
+                change(editor);
+                await editor.SaveTemplateAsync();
+            }
+        });
+
+    private static async Task WithEditorAsync(PoiParam template, Func<EditPoiParam, Task> edit)
     {
         var previousConfig = ConfigService.Instance;
         ResourceDictionary? theme = null;
@@ -52,14 +64,7 @@ public sealed class PoiEditorRoundTripTests
             });
             // Point loading can finish before WPF has bound the polygon list on a cold start.
             await editor!.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
-            foreach (var change in changes)
-            {
-                await WpfTestHost.Invoke(() =>
-                {
-                    change(editor!);
-                    return editor!.SaveTemplateAsync();
-                });
-            }
+            await WpfTestHost.Invoke(() => edit(editor));
         }
         finally
         {
@@ -70,6 +75,60 @@ public sealed class PoiEditorRoundTripTests
                 TestEnvironment.SetConfig(previousConfig!);
             });
         }
+    }
+
+    [Theory]
+    [InlineData(GraphicTypes.Circle, PoiShape.Circle)]
+    [InlineData(GraphicTypes.Rect, PoiShape.Rect)]
+    public async Task LargeGeneratedGridRemainsOneUndoableItemAndRoundTripsAsIndividualPoints(GraphicTypes type, PoiShape shape)
+    {
+        using var files = new FusionFixture();
+        var storage = Offline(files);
+        var template = NewTemplate(Point("corner", PoiShape.Point));
+        storage.Save(template);
+        await WithEditorAsync(Assert.Single(storage.Load()), async editor =>
+        {
+            var config = editor.PoiConfig;
+            config.PointType = GraphicTypes.Quadrilateral;
+            config.DefaultPointType = type;
+            config.DefaultCircleRadius = 1;
+            config.DefaultRectWidth = 3;
+            config.DefaultRectHeight = 5;
+            config.Polygon1 = new(10, 10);
+            config.Polygon2 = new(220, 10);
+            config.Polygon3 = new(220, 170);
+            config.Polygon4 = new(10, 170);
+            config.AreaPolygonRow = config.AreaPolygonCol = 100;
+            editor.button2.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            while (editor.DrawingVisualLists.Count == 0) await Task.Delay(5, timeout.Token);
+            var layer = Assert.IsAssignableFrom<RasterizedPoiLayer>(Assert.Single(editor.DrawingVisualLists));
+            Assert.Equal(10000, layer.Points.Length);
+            Assert.NotNull(layer.Drawing);
+            ApplicationCommands.Undo.Execute(null, editor.ImageShow);
+            Assert.Empty(editor.DrawingVisualLists);
+            ApplicationCommands.Redo.Execute(null, editor.ImageShow);
+            Assert.Same(layer, Assert.Single(editor.DrawingVisualLists));
+            config.AreaPolygonRow = config.AreaPolygonCol = 1;
+            editor.button2.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(2, editor.DrawingVisualLists.Count);
+            Assert.Equal(10001, editor.DrawingVisualLists[1].BaseAttribute.Id);
+            Assert.Equal(0, await editor.SaveTemplateAsync());
+        });
+        var saved = Assert.Single(storage.Load());
+        var rows = storage.ReadPoints(saved.Id);
+        Assert.Equal(10002, rows.Count);
+        Assert.Equal("corner", rows[0].Name);
+        Assert.Equal("P_10001", rows[^1].Name);
+        Assert.Equal(shape, rows[1].PointType);
+        Assert.Equal(shape == PoiShape.Rect ? 11.5 : 11, rows[1].PixX);
+        Assert.Equal(shape == PoiShape.Rect ? 167.5 : 169, rows[10000].PixY);
+        await EditAsync(saved, editor =>
+        {
+            Assert.IsAssignableFrom<RasterizedPoiLayer>(Assert.Single(editor.DrawingVisualLists));
+            PressDelete(editor.ListView1, 0);
+        });
+        Assert.Equal("corner", Assert.Single(storage.ReadPoints(saved.Id)).Name);
     }
 
     [Theory]

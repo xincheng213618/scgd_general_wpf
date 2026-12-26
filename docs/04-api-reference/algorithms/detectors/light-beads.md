@@ -3,8 +3,8 @@ knowledge_id: "algorithms.light-beads"
 knowledge_type: "topic"
 status: "current"
 summary: "灯珠亮点定位、完整规则网格与不亮偏暗判定，覆盖运行内存 POI、可选 CSV 及旧 native 暗区候选的限制。"
-aliases: ["灯珠不良", "坏点坐标", "LightBeadsInspector", "LocalLightBeadsNode", "DensePointVisual", "FindLightBeads", "M_FindLightBeads", "FindLightBeadsConfig", "BlackCenters", "MissingCount", "本地灯珠检测", "灯珠数量统计", "缺失数量", "灯珠定位算法原理", "偏暗比例", "标准行列数"]
-code_paths: ["UI/ColorVision.Core/LightBeadsDetection.cs", "UI/ColorVision.Core/LightBeadsInspection.cs", "UI/ColorVision.ImageEditor/Draw/DensePointVisual.cs", "UI/ColorVision.ImageEditor/Draw/ImageDrawingPresentation.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/FindLightBeads/LightBeadsResultWindow.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalLightBeadsNode.cs", "Engine/ColorVision.Engine/Services/POI/LocalFlowPoiPointSet.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalPoiNode.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalRealPoiNode.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/FindLightBeads/FindLightBeadsCM.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/FindLightBeads/README.md", "UI/ColorVision.ImageEditor/EditorTools/GraphicEditing/GraphicEditingWindow.xaml.cs", "Native/opencv_helper/algorithm.cpp", "Native/opencv_helper/opencv_media_export.cpp", "Native/include/opencv_media_export.h"]
+aliases: ["灯珠不良", "坏点坐标", "LightBeadsInspector", "LocalLightBeadsNode", "RasterizedPoiLayer", "FindLightBeads", "M_FindLightBeads", "FindLightBeadsConfig", "BlackCenters", "MissingCount", "本地灯珠检测", "灯珠数量统计", "缺失数量", "灯珠定位算法原理", "偏暗比例", "标准行列数"]
+code_paths: ["UI/ColorVision.Core/LightBeadsDetection.cs", "UI/ColorVision.Core/LightBeadsInspection.cs", "UI/ColorVision.ImageEditor/Draw/Rasterized/RasterizedPoiLayer.cs", "UI/ColorVision.ImageEditor/Draw/ImageDrawingPresentation.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/FindLightBeads/LightBeadsResultWindow.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalLightBeadsNode.cs", "Engine/ColorVision.Engine/Services/POI/LocalFlowPoiPointSet.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalPoiNode.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalRealPoiNode.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/FindLightBeads/FindLightBeadsCM.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/FindLightBeads/README.md", "UI/ColorVision.ImageEditor/EditorTools/GraphicEditing/GraphicEditingWindow.xaml.cs", "Native/opencv_helper/algorithm.cpp", "Native/opencv_helper/opencv_media_export.cpp", "Native/include/opencv_media_export.h"]
 related: ["flow.node-extension", "algorithms.led", "ui.image-editor", "engine.native-integration"]
 ---
 
@@ -46,8 +46,8 @@ related: ["flow.node-extension", "algorithms.led", "ui.image-editor", "engine.na
 
 1. 从上游相机、校正或“加载图片”取得图像，要求方向变换已经完成。没有内存帧时才按输入图像结果加载文件。
 2. 在有效搜索区域内转为 Gray8、按阈值二值化，经 2×2 椭圆腐蚀、4×4 椭圆膨胀、2×2 椭圆腐蚀后，提取外轮廓。亮点初始中心是整数包围框中心，不是强度质心或亚像素中心。
-3. 开启不良检测时，使用亮点拟合规则网格，再在每格约四分之一灯距的局部范围内搜索最高 3×3 平均亮度。亮点使用局部峰值坐标，不亮点保留拟合网格坐标。
-4. 按本图亮度参考给出状态和完整网格点集，可直接交给后续本地 POI；选择结果目录时另写全点与不良 CSV。
+3. 工作台和本地 Flow 共用 `LightBeadsInspector.Locate`。关闭不良检测时，在 ROI 内沿原图亮斑的横、纵方向找到连续高于阈值的范围，在此范围内选取 3×3 平均亮度最高的位置。等亮时优先取靠近范围中心的位置。亮斑过窄时使用范围中心，无法找到亮像素时保留原轮廓中心。保留亮点数和原编号顺序，无需拟合网格。
+4. 开启不良检测时，用原始亮轮廓中心拟合规则网格，再逐格找峰值、判定状态并输出完整网格。选择结果目录时另写全点与不良 CSV。
 
 ### 节点参数 {#light-beads-options}
 
@@ -67,7 +67,9 @@ related: ["flow.node-extension", "algorithms.led", "ui.image-editor", "engine.na
 
 `LightBeadsInspector` 从亮点估计相邻的横向、纵向间距，用周期相位和稳健的仿射配准建立近水平/垂直的规则二维网格，剔除网格外、重复或不匹配的亮点。不再把旧 native 的 `BlackCenters` 或 `MissingCount` 当作完整坏点清单。极少亮点、非规则排布、过大旋转或低配准质量会拒绝判断，不静默给出“无坏点”。
 
-每个网格位置均输出从 1 开始的行、列、绝对像素 X/Y、状态、采样亮度和原始亮点是否检出。每格在约四分之一灯距的局部范围，用小窗口积分和查找最高的 3×3 平均亮度，降低形态学轮廓中心偏移和单热像素的影响；亮点使用局部峰值坐标，不亮点保留拟合网格坐标。8/16 位输入采用 Gray8 归一化采样，32 位 Y 平面保留实际浮点量程。
+每个网格位置均输出从 1 开始的行、列、绝对像素 X/Y、状态、采样亮度和原始亮点是否检出。每格搜索最高的 3×3 平均亮度。亮点使用局部峰值坐标，不亮点保留拟合网格坐标。8/16 位输入采用 Gray8 归一化采样，32 位 Y 平面保留实际浮点量程。
+
+横向和纵向分别按拟合灯距的四分之一向下取整确定峰值搜索半径。灯距取最近整数后能容纳 7 个像素时，半径至少为 2 像素，以覆盖偶数尺寸形态学核可能造成的轮廓中心偏移。更密的方向保留 1 像素半径，限制相邻灯珠对采样的影响。
 
 默认不亮阈值沿用检测阈值 20；低于或等于此值为 `Dark`，高于该阈值但低于本图有效亮点中位亮度的 50% 为 `Dim`，其它有效点为 `Normal`。参考亮度与偏暗阈值随结果给出，比例可以配置。非有限采样或无法覆盖的图像边界标为未确定，不计入正常点。这是当前图像的相对不良候选，不判断偏色、偏亮或产品 PASS/FAIL；大面积共同变暗、明显渐变和输入量程仍需按实际采集条件核对。
 
@@ -147,7 +149,8 @@ ImageEditor 通过 `ProjectReference` 引用 `UI/ColorVision.Core`。`OpenCVMedi
 | `MinSize` | `2`；setter 最小为 `1` | 亮轮廓包围框的宽、高均须严格大于下限；直接 native 输入非正数时，亮点分支可忽略下限 |
 | `MaxSize` | `0`；setter 最小为 `0` | 0 不限制上限，否则宽、高均须严格小于上限；旧 native 暗区分支的尺寸条件不同 |
 | `Rows` / `Cols` | `0`；setter 最小为 `0` | 0 自动识别网格；正数校验已识别行列数，不匹配时拒绝给出完整坏点判断 |
-| `Radius` | `20`；setter 没有范围限制 | 仅用于 UI 圆标注；native 不读取该字段，不是 native 的检测尺寸阈值 |
+| `Radius` / `AutoFitRadius` | `20` / `true` | 标记半径须为正。自适应时取较小行列间距的三分之一向下取整，最小 1 像素，最大为 Radius。仅定位亮点时，以同行或同列邻点间距的中位数估算。可用间距不足点数一半或关闭自适应时使用 Radius |
+| `PoiDiameter` | `3` | [右键 POI](../../engine-components/cvcie-results.md#imageview-区域与显示) 的圆形采样直径，单位为源图像素，须为正。显示半径和缩放倍数不影响采样 |
 | `InspectDefects` / `DimRatio` | `true` / `0.5` | 按完整网格检测；偏暗比例须大于 0、小于 1，不是物理亮度校准系数 |
 
 直接调用导出且 JSON 缺少字段时，native 的回退值为 `Threshold=20`、`MinSize=2`、`MaxSize=20`、`Rows=650`、`Cols=850`。UI 会序列化自身配置，不能把这些缺字段回退值当成 UI 默认值。这里没有 `MinSize < MaxSize` 或正行列数的统一业务校验。
@@ -185,9 +188,9 @@ ImageEditor 通过 `ProjectReference` 引用 `UI/ColorVision.Core`。`OpenCVMedi
 
 `ExecuteAsync` 返回可等待任务，租约覆盖整个后台检测和结果发布。`LightBeadsDetector` 负责 native 调用、UTF-8 JSON 读取、结果释放、坐标校验和排序；ROI 必须完整位于图像内，输出统一为绝对源像素坐标。后台调用 `M_FindLightBeads` 本身是同步的，返回正数表示 JSON 字符串分配成功，数值是含结束符的缓冲区长度，不是灯珠数量，也不是异步任务 ID。
 
-native 在调用期间借用帧，托管 `using (lease)` 在调用结束或异常时释放租约。UI 发布前检查当前图像 revision：过期结果不绘制；同一 revision 多次执行没有统一 Runner 的 invocation/token 排他与取消机制，仍有效的结果会分别追加，不能宣称 latest-wins。调用不可在 native 中途取消，但停止后的 Flow 结果不再交接。
+native 在调用期间借用图像快照。工作台发布时检查图像版本和本次请求，旧请求不会覆盖新结果。直接调用无报告回调时只检查图像版本。调用不可在 native 中途取消。
 
-`DensePointVisual` 用一个批量图层和一次撤销记录承载整批点，避免每点一个编辑对象、事件通知和历史记录。检测完成时按源图位置分块，冻结圆轮廓并生成显示用的静态位图缓存；缩放和平移只变换已有图块，不重建点集合、圆轮廓或缓存，也不为此启动缩放刷新定时器。半径和线宽按源像素定义，随图像一起缩放。过大半径的图块保留静态矢量显示以限制位图分配；后台 rendered 保存使用完整矢量轮廓，全部坐标始终保留。此图层不支持逐圆编辑，仍可整批撤销、重做、清空及保存 rendered 图像；不会截获图像的鼠标命中。
+`RasterizedPoiLayer` 用一张透明索引位图显示整批标记，缩放和平移复用原图层。图层不拦截鼠标，也不创建逐点文字或编辑对象。右键 **POI** 从保留的源像素坐标测量。开启不良检测时按行列命名（如 R1C1），包含正常、不亮和偏暗格，跳过未知格。关闭时仅测量亮点（如 LED00001），旧暗区候选只用于显示。
 
 工作台及矩形菜单共用 `AlgorithmOverlayManager` 的 `ImageView.FindLightBeads.Result` 临时层，重跑只替换本层，保留原有标注和撤销记录，换图释放。直接调用无报告回调的 `FindLightBeads.ExecuteAsync` 仍将结果作为可撤销标注追加。保存 source 与 rendered 的差别见[图像编辑器输出](../../ui-components/ColorVision.ImageEditor.md)。
 

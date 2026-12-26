@@ -957,7 +957,7 @@
         "坏点坐标",
         "LightBeadsInspector",
         "LocalLightBeadsNode",
-        "DensePointVisual",
+        "RasterizedPoiLayer",
         "FindLightBeads",
         "M_FindLightBeads",
         "FindLightBeadsConfig",
@@ -973,7 +973,7 @@
       "code_paths": [
         "UI/ColorVision.Core/LightBeadsDetection.cs",
         "UI/ColorVision.Core/LightBeadsInspection.cs",
-        "UI/ColorVision.ImageEditor/Draw/DensePointVisual.cs",
+        "UI/ColorVision.ImageEditor/Draw/Rasterized/RasterizedPoiLayer.cs",
         "UI/ColorVision.ImageEditor/Draw/ImageDrawingPresentation.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/FindLightBeads/LightBeadsResultWindow.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalLightBeadsNode.cs",

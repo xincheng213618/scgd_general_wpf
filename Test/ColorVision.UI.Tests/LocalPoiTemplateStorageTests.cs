@@ -420,6 +420,43 @@ public sealed class LocalPoiTemplateStorageTests
     }
 
     [Fact]
+    public async Task TemplateSelectorKeepsTheWholeGridWhenSavingBackFromTheCanvas()
+    {
+        var storage = Offline(NewPath());
+        var template = Sample();
+        template.PoiPoints.Insert(0, new(-1, -1, "PointInt1", PoiShape.Point, 0, 0, 1, 1));
+        for (int i = 0; i < 10000; i++)
+            template.PoiPoints.Add(new(0, -1, $"P_{i + 1}", PoiShape.Rect, 5.5 + i % 100 * 6, 4.5 + i / 100 * 4, 3, 3));
+        storage.Save(template);
+        await WpfTestHost.Invoke(async () =>
+        {
+            var themes = Application.Current.Resources.MergedDictionaries;
+            var theme = new ResourceDictionary { Source = new Uri("/ColorVision.Themes;component/Themes/Theme.xaml", UriKind.Relative) };
+            var previous = TemplatePoi.Params.ToArray();
+            themes.Add(theme);
+            try
+            {
+                using ImageView view = new() { EnableEditorImageServices = false };
+                var selector = await AttachPoiSelectorAsync(view, storage);
+                view.SetImageSource(new WriteableBitmap(template.Width, template.Height, 96, 96, PixelFormats.Gray8, null),
+                    enableEditorImageServices: false, configureDefaultLayerController: false);
+                var selected = Assert.Single(TemplatePoi.Params).Value;
+                selector.SelectedValue = selected;
+                Assert.Equal(3, view.EditorContext.DrawingVisualLists.Count);
+                var captured = PoiImageTemplateCapture.Capture(view, selected);
+                Assert.Equal(template.PoiPoints.Select(p => (p.Name, p.PointType, p.PixX, p.PixY, p.PixWidth, p.PixHeight)),
+                    captured.PoiPoints.Select(p => (p.Name, p.PointType, p.PixX, p.PixY, p.PixWidth, p.PixHeight)));
+            }
+            finally
+            {
+                TemplatePoi.Params.Clear();
+                foreach (var item in previous) TemplatePoi.Params.Add(item);
+                themes.Remove(theme);
+            }
+        });
+    }
+
+    [Fact]
     public void CapturingTemplateKeepsHiddenLuminousAreaCornerPlaceholders()
     {
         WpfTestHost.Invoke(() =>

@@ -108,11 +108,9 @@ public sealed class LocalLightBeadsNode : LocalFlowNodeBase
             var watch = Stopwatch.StartNew();
             Int32Rect region = parameters.Region;
             HImage image = LocalFindLuminousAreaNode.CreateBorrowedImage(lease);
-            LightBeadsDetectionResult detection = LightBeadsDetector.Detect(image,
-                new RoiRect(region.X, region.Y, region.Width, region.Height), parameters.Threshold, parameters.MinSize, parameters.MaxSize,
-                cancellationToken: action.RuntimeResources.StopToken);
-            LightBeadsInspectionResult? inspection = parameters.Inspect ? LightBeadsInspector.Inspect(image, detection.Centers,
-                parameters.Rows, parameters.Columns, parameters.DimRatio, parameters.Threshold, action.RuntimeResources.StopToken) : null;
+            var (detection, inspection) = LightBeadsInspector.Locate(image, new RoiRect(region.X, region.Y, region.Width, region.Height),
+                parameters.Inspect, parameters.Threshold, parameters.MinSize, parameters.MaxSize, parameters.Rows, parameters.Columns,
+                parameters.DimRatio, action.RuntimeResources.StopToken);
             var centers = inspection == null ? detection.Centers : inspection.Points.Where(point => point.Status != LightBeadStatus.Unknown)
                 .Select(point => new LightBeadCenter(checked((int)Math.Round(point.X)), checked((int)Math.Round(point.Y)))).ToArray();
             var points = new LocalFlowPoiPointSet(centers, frame.Metadata, parameters.Shape, parameters.Width, parameters.Height, inspection);

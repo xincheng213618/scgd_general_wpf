@@ -5340,4 +5340,7 @@
   <data name="cameraDegrees 为参考跨度对应的标定角度，默认 74.2°，应大于 0° 且小于 180°。" xml:space="preserve"><value>cameraDegrees 为参考跨度对应的标定角度，默认 74.2°，应大于 0° 且小于 180°。</value></data>
   <data name="四角模式保持原有计算。轮廓模式测量中心水平和垂直跨度，四个折角清晰时连接相对折角，否则沿两条中心斜线测量。" xml:space="preserve"><value>四角模式保持原有计算。轮廓模式测量中心水平和垂直跨度，四个折角清晰时连接相对折角，否则沿两条中心斜线测量。</value></data>
   <data name="已移除 {0} 个越界或尺寸无效的测量区域。" xml:space="preserve"><value>已移除 {0} 个越界或尺寸无效的测量区域。</value></data>
+  <data name="普通模板中，四边形布点达到 10000 点时按整组显示，可整组排序、删除和撤销。" xml:space="preserve"><value>普通模板中，四边形布点达到 10000 点时按整组显示，可整组排序、删除和撤销。</value></data>
+  <data name="点阵浮层不支持逐点变换，请调整布点参数后重新生成。" xml:space="preserve"><value>点阵浮层不支持逐点变换，请调整布点参数后重新生成。</value></data>
+  <data name="点阵中的 {0} 超出图像范围，请调整布点区域后重新生成。" xml:space="preserve"><value>点阵中的 {0} 超出图像范围，请调整布点区域后重新生成。</value></data>
 </root>

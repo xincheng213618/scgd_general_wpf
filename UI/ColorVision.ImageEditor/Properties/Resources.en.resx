@@ -3881,4 +3881,10 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="曲线必须包含灰度 0 和 255 两个端点。" xml:space="preserve"><value>The curve must start at 0 and end at 255.</value></data>
   <data name="灰度必须递增，增益范围为 0.1 到 20。" xml:space="preserve"><value>Gray levels must increase. Gain must be between 0.1 and 20.</value></data>
   <data name="当前环境不支持灰度增益所需的像素着色器。" xml:space="preserve"><value>Grayscale gain requires pixel shader support.</value></data>
+  <data name="POI 直径必须大于零。" xml:space="preserve"><value>The POI diameter must be greater than zero.</value></data>
+  <data name="POI 直径" xml:space="preserve"><value>POI diameter</value></data>
+  <data name="标记圆的显示半径（像素），不影响 POI 测量。" xml:space="preserve"><value>Marker radius in pixels. It does not affect POI measurements.</value></data>
+  <data name="右键 POI 使用的圆形测量区域直径（像素）。" xml:space="preserve"><value>Diameter in pixels of the circular region measured by the POI context menu command.</value></data>
+  <data name="自适应标记半径" xml:space="preserve"><value>Fit marker radius to grid</value></data>
+  <data name="按网格间距缩小过大的标记，Radius 为上限。" xml:space="preserve"><value>Shrink large markers to fit the grid spacing. Radius sets the upper limit.</value></data>
 </root>

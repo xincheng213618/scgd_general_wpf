@@ -13,6 +13,7 @@ using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Abstractions;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Draw;
+using ColorVision.ImageEditor.Draw.Rasterized;
 using ColorVision.ImageEditor.Presentation;
 using ColorVision.ImageEditor.Tif;
 using ColorVision.UI;
@@ -872,9 +873,8 @@ namespace ColorVision.Engine.Media
                 points => PoiMeasurementService.CalculateRaw(buffer, points));
 
         private async Task<(int Channels, PoiMeasurementResult[] Results)> CalculateViewPoiAsync(
-            List<ViewPoiRequest> regions, CancellationToken token)
+            CvcieFilePoiRequest[] requests, CancellationToken token)
         {
-            var requests = regions.Select(region => new CvcieFilePoiRequest(region.MeasurementPoint, region.Region, region.Point.Name)).ToArray();
             CvcieFileMeasurements? file;
             lock (_bufferSync)
             {
@@ -895,9 +895,36 @@ namespace ColorVision.Engine.Media
             token.ThrowIfCancellationRequested();
             if (!ReferenceEquals(buffer, _measurementBuffer)) throw new OperationCanceledException(token);
             using PoiMeasurementBuffer? snapshot = buffer.SharePlanarData();
-            return snapshot == null
-                ? CalculateViewPoi(buffer, requests, token)
-                : await Task.Run(() => CalculateViewPoi(snapshot, requests, token), token);
+            // RAW reads and retirement share the source lock. A replacement cancels this request.
+            return await Task.Run(() => CalculateViewPoi(snapshot ?? buffer, requests, token), token);
+        }
+
+        private static (CvcieFilePoiRequest[] Requests, PoiPoint[] Points) PrepareViewPoi(
+            List<ViewPoiRequest> regions, (ReadOnlyMemory<RasterizedPoiPoint> Points, Size Size, bool Rect)[] layers, CancellationToken token)
+        {
+            int count = checked(regions.Count + layers.Sum(layer => layer.Points.Length));
+            var requests = new CvcieFilePoiRequest[count];
+            var points = new PoiPoint[count];
+            int index = 0;
+            foreach (var region in regions)
+            {
+                requests[index] = new(region.MeasurementPoint, region.Region, region.Point.Name);
+                points[index++] = region.Point;
+            }
+            foreach (var layer in layers)
+            {
+                int width = Math.Max(1, checked((int)layer.Size.Width)), height = Math.Max(1, checked((int)layer.Size.Height));
+                var shape = layer.Rect ? PoiMeasurementShape.Rect : PoiMeasurementShape.Circle;
+                foreach (var point in layer.Points.Span)
+                {
+                    token.ThrowIfCancellationRequested();
+                    // Match LocalPoiCalculator's integer sampling while retaining fractional source geometry in the table.
+                    requests[index] = new(new(checked((int)point.X), checked((int)point.Y), width, height, shape), null, point.Name);
+                    points[index++] = new PoiPoint(point.Id, -1, point.Name, layer.Rect ? PoiShape.Rect : PoiShape.Circle,
+                        point.X, point.Y, layer.Size.Width, layer.Size.Height);
+                }
+            }
+            return (requests, points);
         }
 
         private static PoiPoint CreateCirclePoint(string name, int x, int y, int diameter)
@@ -950,61 +977,78 @@ namespace ColorVision.Engine.Media
 
             long contentVersion = view.ContentVersion;
             CancellationToken token = request.Token;
-            bool IsCurrent() => !token.IsCancellationRequested && contentVersion == view.ContentVersion;
+            var layers = EditorContext.DrawCanvas.Visuals.OfType<RasterizedPoiLayer>()
+                .Where(layer => !layer.Points.IsEmpty && layer.IsCurrent(EditorContext.ProcessingContext)).ToArray();
+            bool IsCurrent() => !token.IsCancellationRequested && contentVersion == view.ContentVersion
+                && layers.All(layer => EditorContext.DrawCanvas.ContainsVisual(layer) && layer.IsCurrent(EditorContext.ProcessingContext));
             try
             {
                 CommandManager.InvalidateRequerySuggested();
                 Func<double, double> normalize = CVCIEShowConfig.Instance.CreateValueNormalizer();
                 List<ViewPoiRequest> regions = CreateViewPoiRequests();
-                if (regions.Count == 0) throw new ArgumentException("请先绘制圆、椭圆、矩形或闭合多边形；开放折线需要先闭合。");
+                if (regions.Count == 0 && layers.Length == 0) throw new ArgumentException("请先绘制圆、椭圆、矩形或闭合多边形；开放折线需要先闭合。");
 
-                (int channels, PoiMeasurementResult[] measurements) = await CalculateViewPoiAsync(regions, token);
+                var geometry = layers.Select(layer => (layer.Points, layer.SampleSize, layer.IsRectangle)).ToArray();
+                var (requests, points) = await Task.Run(() => PrepareViewPoi(regions, geometry, token), token);
+                if (!IsCurrent()) return;
+                (int channels, PoiMeasurementResult[] measurements) = await CalculateViewPoiAsync(requests, token);
                 if (!IsCurrent()) return;
 
                 // Results describe the regions captured at command time. Only unchanged drawings receive labels.
                 HashSet<BaseProperties>? annotationTargets = EditorContext.DrawingVisualLists.Count < 1000
                     ? new(EditorContext.DrawingVisualLists.Select(drawing => drawing.BaseAttribute), ReferenceEqualityComparer.Instance)
                     : null;
-                bool CanAnnotate(ViewPoiRequest region) => IsCurrent()
-                    && annotationTargets?.Contains(region.DrawProperties) == true && region.MatchesGeometry();
-                Window? owner = Window.GetWindow(view) ?? Application.Current.GetActiveWindow();
+                bool CanAnnotate(ViewPoiRequest region) => annotationTargets?.Contains(region.DrawProperties) == true
+                    && IsCurrent() && region.MatchesGeometry();
                 if (channels == 1)
                 {
-                    ObservableCollection<PoiResultCIEYData> results = new();
-                    for (int index = 0; index < measurements.Length; index++)
+                    var (results, stats) = await Task.Run(() =>
+                    {
+                        var batch = new PoiResultCIEYData[measurements.Length];
+                        for (int i = 0; i < measurements.Length; i++)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            batch[i] = new() { Point = points[i], Y = normalize(measurements[i].Y) };
+                        }
+                        ObservableCollection<PoiResultCIEYData> rows = new(batch);
+                        return (rows, CIEYStatistics.Calculate(rows));
+                    }, token);
+                    if (!IsCurrent()) return;
+                    for (int index = 0; index < regions.Count; index++)
                     {
                         ViewPoiRequest region = regions[index];
-                        PoiResultCIEYData result = new() { Point = region.Point, Y = normalize(measurements[index].Y) };
-                        SetLuminanceMessage(region.DrawProperties, result.Y, CanAnnotate(region));
-                        results.Add(result);
+                        SetLuminanceMessage(region.DrawProperties, results[index].Y, CanAnnotate(region));
                     }
-                    if (IsCurrent()) new WindowCVCIE(results) { Owner = owner }.Show();
+                    if (IsCurrent()) new WindowCVCIE(results, stats) { Owner = Window.GetWindow(view) ?? Application.Current.GetActiveWindow() }.Show();
                 }
                 else
                 {
-                    ObservableCollection<PoiResultCIExyuvData> results = new();
-                    for (int index = 0; index < measurements.Length; index++)
+                    var (results, stats) = await Task.Run(() =>
+                    {
+                        var batch = new PoiResultCIExyuvData[measurements.Length];
+                        for (int i = 0; i < measurements.Length; i++)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            PoiMeasurementResult measurement = measurements[i];
+                            PoiResultCIExyuvData result = new()
+                            {
+                                Point = points[i], X = measurement.X, Y = measurement.Y, Z = measurement.Z,
+                                x = measurement.ChromaX, y = measurement.ChromaY, u = measurement.U, v = measurement.V,
+                                CCT = measurement.Cct, Wave = measurement.Wave
+                            };
+                            result.NormalizeXyz(normalize);
+                            batch[i] = result;
+                        }
+                        ObservableCollection<PoiResultCIExyuvData> rows = new(batch);
+                        return (rows, CIExyuvStatistics.Calculate(rows));
+                    }, token);
+                    if (!IsCurrent()) return;
+                    for (int index = 0; index < regions.Count; index++)
                     {
                         ViewPoiRequest region = regions[index];
-                        PoiMeasurementResult measurement = measurements[index];
-                        PoiResultCIExyuvData result = new()
-                        {
-                            Point = region.Point,
-                            X = measurement.X,
-                            Y = measurement.Y,
-                            Z = measurement.Z,
-                            x = measurement.ChromaX,
-                            y = measurement.ChromaY,
-                            u = measurement.U,
-                            v = measurement.V,
-                            CCT = measurement.Cct,
-                            Wave = measurement.Wave
-                        };
-                        result.NormalizeXyz(normalize);
-                        SetColorMessage(region.DrawProperties, result, CanAnnotate(region));
-                        results.Add(result);
+                        SetColorMessage(region.DrawProperties, results[index], CanAnnotate(region));
                     }
-                    if (IsCurrent()) new WindowCVCIE(results) { Owner = owner }.Show();
+                    if (IsCurrent()) new WindowCVCIE(results, stats) { Owner = Window.GetWindow(view) ?? Application.Current.GetActiveWindow() }.Show();
                 }
             }
             catch (OperationCanceledException) { }

@@ -9,6 +9,7 @@ using ColorVision.ImageEditor.Algorithms.Mtf;
 using ColorVision.ImageEditor.EditorTools.Algorithms;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.Mtf;
 using ColorVision.ImageEditor.Draw;
+using ColorVision.ImageEditor.Draw.Rasterized;
 using ColorVision.ImageEditor.Layers;
 using ColorVision.ImageEditor.Tif;
 using ColorVision.Algorithms;
@@ -1165,6 +1166,22 @@ public sealed class EmbeddedCalibratedImageTests
             Assert.Same(owner, results.Owner);
             Assert.True(results.IsVisible);
             Assert.Equal(new[] { -2d, 2d }, results.PoiResultCIEYDatas.Select(result => result.Y));
+
+            // An invisible mask still carries geometry. Stale layers must never contribute samples.
+            results.Close();
+            var image = view.EditorContext.ProcessingContext;
+            var layer = new RasterizedPoiLayer([new(1, 1, "R1C1")], 1, image.DocumentInstanceId, image.ImageRevision, null);
+            view.ImageShow.AddOverlayVisual(layer);
+            view.ImageShow.AddOverlayVisual(new RasterizedPoiLayer([new(1, 1, "old")], 1, image.DocumentInstanceId, image.ImageRevision - 1, null));
+            await capability.ShowViewPoiAsync();
+            var mixed = Assert.Single(app.Windows.OfType<WindowCVCIE>(), w => !originalWindows.Contains(w));
+            Assert.Equal(new[] { -2d, 2d, 6d }, mixed.PoiResultCIEYDatas.Select(result => result.Y));
+            Assert.Equal("R1C1", mixed.PoiResultCIEYDatas[^1].Point.Name);
+            mixed.Close();
+            view.ImageShow.RemoveOverlayVisual(layer);
+            await capability.ShowViewPoiAsync();
+            var manual = Assert.Single(app.Windows.OfType<WindowCVCIE>(), w => !originalWindows.Contains(w));
+            Assert.Equal(new[] { -2d, 2d }, manual.PoiResultCIEYDatas.Select(result => result.Y));
         }
         finally
         {

@@ -3881,4 +3881,10 @@ RMS / 最小點距：{11:F6}；擬合迭代：{12}
   <data name="曲线必须包含灰度 0 和 255 两个端点。" xml:space="preserve"><value>曲線必須包含灰階 0 和 255 兩個端點。</value></data>
   <data name="灰度必须递增，增益范围为 0.1 到 20。" xml:space="preserve"><value>灰階必須遞增，增益範圍為 0.1 到 20。</value></data>
   <data name="当前环境不支持灰度增益所需的像素着色器。" xml:space="preserve"><value>目前環境不支援灰階增益所需的像素著色器。</value></data>
+  <data name="POI 直径必须大于零。" xml:space="preserve"><value>POI 直徑必須大於零。</value></data>
+  <data name="POI 直径" xml:space="preserve"><value>POI 直徑</value></data>
+  <data name="标记圆的显示半径（像素），不影响 POI 测量。" xml:space="preserve"><value>標記圓的顯示半徑（像素），不影響 POI 量測。</value></data>
+  <data name="右键 POI 使用的圆形测量区域直径（像素）。" xml:space="preserve"><value>右鍵 POI 使用的圓形量測區域直徑（像素）。</value></data>
+  <data name="自适应标记半径" xml:space="preserve"><value>自適應標記半徑</value></data>
+  <data name="按网格间距缩小过大的标记，Radius 为上限。" xml:space="preserve"><value>依網格間距縮小過大的標記，Radius 為上限。</value></data>
 </root>

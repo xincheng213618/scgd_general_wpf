@@ -8749,4 +8749,7 @@
   <data name="cameraDegrees 为参考跨度对应的标定角度，默认 74.2°，应大于 0° 且小于 180°。" xml:space="preserve"><value>cameraDegrees 為參考跨度對應的標定角度，預設為 74.2°，應大於 0° 且小於 180°。</value></data>
   <data name="四角模式保持原有计算。轮廓模式测量中心水平和垂直跨度，四个折角清晰时连接相对折角，否则沿两条中心斜线测量。" xml:space="preserve"><value>四角模式保持原有計算。輪廓模式測量中心水平和垂直跨度，四個折角清晰時連接相對折角，否則沿兩條中心斜線測量。</value></data>
   <data name="已移除 {0} 个越界或尺寸无效的测量区域。" xml:space="preserve"><value>已移除 {0} 個越界或尺寸無效的量測區域。</value></data>
+  <data name="普通模板中，四边形布点达到 10000 点时按整组显示，可整组排序、删除和撤销。" xml:space="preserve"><value>一般模板中的四邊形布點達到 10000 點時會整組顯示，可整組排序、刪除和復原。</value></data>
+  <data name="点阵浮层不支持逐点变换，请调整布点参数后重新生成。" xml:space="preserve"><value>點陣浮層不支援逐點變換，請調整布點參數後重新產生。</value></data>
+  <data name="点阵中的 {0} 超出图像范围，请调整布点区域后重新生成。" xml:space="preserve"><value>點陣中的 {0} 超出影像範圍，請調整布點區域後重新產生。</value></data>
 </root>

@@ -259,9 +259,15 @@ namespace ColorVision.ImageEditor
         public int Threshold { get => _Threshold; set { if (value > 255) value = 255; if (value < 0) value = 0; _Threshold = value; OnPropertyChanged(); } }
         private int _Threshold = 20;
 
-        [Description("灯珠尺寸")]
+        [Description("标记圆的显示半径（像素），不影响 POI 测量。")]
         public int Radius { get => _Radius; set {  _Radius = value; OnPropertyChanged(); } }
         private int _Radius = 20;
+
+        [DisplayName("自适应标记半径"), Description("按网格间距缩小过大的标记，Radius 为上限。")]
+        public bool AutoFitRadius { get; set; } = true;
+
+        [DisplayName("POI 直径"), Description("右键 POI 使用的圆形测量区域直径（像素）。")]
+        public int PoiDiameter { get; set; } = 3;
 
         [DisplayName("MinSize")]
         [Description("最小灯珠尺寸 (像素)")]

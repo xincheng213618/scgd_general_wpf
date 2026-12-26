@@ -5,6 +5,100 @@ namespace ColorVision.UI.Tests;
 
 public sealed class LightBeadsInspectionTests
 {
+    [Fact]
+    public void FlatColorSpotKeepsItsCenterWhenThreeByThreeAveragesTie()
+    {
+        const int size = 24, channels = 3;
+        var pixels = new ushort[size * size * channels];
+        for (int y = 8; y <= 16; y++)
+            for (int x = 8; x <= 16; x++)
+                for (int c = 0; c < channels; c++)
+                    pixels[(y * size + x) * channels + c] = (ushort)(23000 + c * 5000);
+        var pin = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+        try
+        {
+            var image = new HImage { rows = size, cols = size, channels = channels, depth = 16,
+                stride = size * channels * sizeof(ushort), pData = pin.AddrOfPinnedObject(), isDispose = true };
+            var (detection, _) = LightBeadsInspector.Locate(image, default, inspectDefects: false);
+            Assert.Equal(new LightBeadCenter(12, 12), Assert.Single(detection.Centers));
+        }
+        finally { pin.Free(); }
+    }
+
+    [Fact]
+    public void BrightOnlyUsesSourcePeaksInsideTheRoiWithoutRequiringAGrid()
+    {
+        const int width = 48, height = 36, stride = width + 4;
+        var pixels = new byte[stride * height];
+        void Fill(int x, int y, int radius, byte value)
+        {
+            for (int dy = -radius; dy <= radius; dy++)
+                Array.Fill(pixels, value, (y + dy) * stride + x - radius, 2 * radius + 1);
+        }
+        Fill(16, 10, 1, 36);
+        Fill(16, 17, 1, 250);
+        Fill(31, 14, 3, 60);
+        Fill(32, 13, 1, 200);
+        Fill(9, 25, 4, 180); // Only columns 9 through 13 are inside the ROI.
+        var pin = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+        try
+        {
+            var image = new HImage { rows = height, cols = width, channels = 1, depth = 8,
+                stride = stride, pData = pin.AddrOfPinnedObject(), isDispose = true };
+            var (detection, inspection) = LightBeadsInspector.Locate(image, new RoiRect(9, 5, 31, 26), inspectDefects: false);
+            Assert.Null(inspection);
+            Assert.Equal(new LightBeadCenter[] { new(16, 10), new(32, 13), new(16, 17), new(11, 25) }, detection.Centers);
+        }
+        finally { pin.Free(); }
+    }
+
+    [Theory]
+    [InlineData(11, 7)]
+    [InlineData(7, 11)]
+    [InlineData(7, 7)]
+    [InlineData(11, 8)]
+    public void DenseGridFindsTheFullThreeByThreePeakWithoutBorrowingLightFromNeighbors(int pitchX, int pitchY)
+    {
+        const int count = 6, origin = 8;
+        int width = 2 * origin + (count - 1) * pitchX, height = 2 * origin + (count - 1) * pitchY;
+        var pixels = new byte[width * height];
+        for (int row = 0; row < count; row++)
+            for (int col = 0; col < count; col++)
+            {
+                if (row == 2 && col == 2) continue;
+                byte level = row == 3 && col == 3 ? (byte)60 : (byte)200;
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                        pixels[(origin + row * pitchY + dy) * width + origin + col * pitchX + dx] = level;
+            }
+
+        var pin = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+        try
+        {
+            var image = new HImage { rows = height, cols = width, channels = 1, depth = 8,
+                stride = width, pData = pin.AddrOfPinnedObject(), isDispose = true };
+            var detection = LightBeadsDetector.Detect(image, default);
+            var result = LightBeadsInspector.Inspect(image, detection.Centers);
+            Assert.Equal((count, count), (result.Grid.Rows, result.Grid.Columns));
+            Assert.Equal(200, result.ReferenceBrightness);
+            foreach (var point in result.Points)
+            {
+                if (point.Row == 3 && point.Column == 3)
+                {
+                    Assert.Equal(LightBeadStatus.Dark, point.Status);
+                    Assert.Equal(0, point.Brightness);
+                    continue;
+                }
+                Assert.Equal(origin + (point.Column - 1) * pitchX, point.X);
+                Assert.Equal(origin + (point.Row - 1) * pitchY, point.Y);
+                bool dim = point.Row == 4 && point.Column == 4;
+                Assert.Equal(dim ? LightBeadStatus.Dim : LightBeadStatus.Normal, point.Status);
+                Assert.Equal(dim ? 60 : 200, point.Brightness);
+            }
+        }
+        finally { pin.Free(); }
+    }
+
     // Protect complete-grid classification: missing centers still need a row/column and coordinates.
     [Theory]
     [InlineData(false)]

@@ -1,5 +1,6 @@
 using LocalizedText = global::ColorVision.Engine.EngineLocalization;
 #pragma warning disable CS8601
+using ColorVision.Common.Utilities;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.POI;
 using ColorVision.ImageEditor;
@@ -248,8 +249,21 @@ namespace ColorVision.Engine.Media
                 return;
             }
 
-            foreach (PoiPoint item in poiParams.PoiPoints)
+            if (!ImageUtils.TryGetImageSize(imageView.ImageShow.Source, out int width, out int height))
             {
+                width = poiParams.Width;
+                height = poiParams.Height;
+            }
+            var grids = PoiGridVisual.PrepareStored(poiParams.PoiPoints, width, height);
+            for (int index = 0; index < poiParams.PoiPoints.Count; index++)
+            {
+                if (grids.TryGetValue(index, out var layout))
+                {
+                    imageView.ImageShow.AddVisual(new PoiGridVisual(layout, index + 1));
+                    index += layout.Points.Length - 1;
+                    continue;
+                }
+                var item = poiParams.PoiPoints[index];
                 if (item.IsUnsetLuminousAreaCorner) continue;
                 PoiOverlayRenderer.Add(imageView, item, style: new PoiOverlayStyle
                 {
