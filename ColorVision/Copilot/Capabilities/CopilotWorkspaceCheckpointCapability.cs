@@ -12,12 +12,8 @@ namespace ColorVision.Copilot
     internal sealed partial class CopilotWorkspacePatchStore
     {
         private const int WorkspaceCheckpointSchemaVersion = 1;
-        private readonly CopilotWorkspaceChangeSetCheckpointStore? _checkpointStore;
+        private readonly CopilotWorkspaceChangeSetCheckpointStore _checkpointStore;
         private bool _checkpointsLoaded;
-
-        internal CopilotWorkspacePatchStore()
-        {
-        }
 
         internal CopilotWorkspacePatchStore(CopilotWorkspaceChangeSetCheckpointStore checkpointStore)
         {
@@ -26,7 +22,7 @@ namespace ColorVision.Copilot
 
         private void EnsureCheckpointRecordsLoaded()
         {
-            if (_checkpointStore == null || _checkpointsLoaded)
+            if (_checkpointsLoaded)
                 return;
 
             lock (_syncRoot)
@@ -224,9 +220,6 @@ namespace ColorVision.Copilot
             WorkspaceChangeSetRecord changeSet,
             IEnumerable<WorkspacePatchRecord> records)
         {
-            if (_checkpointStore == null)
-                return;
-
             try
             {
                 var checkpoint = new WorkspaceChangeSetCheckpoint
@@ -276,7 +269,7 @@ namespace ColorVision.Copilot
         {
             try
             {
-                _checkpointStore?.Delete(changeSetId);
+                _checkpointStore.Delete(changeSetId);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
             {

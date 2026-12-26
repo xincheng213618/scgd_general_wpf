@@ -554,12 +554,18 @@ namespace ColorVision.Engine.Media
             => EditableBitmapCopy.CreateAsync(width, height, 96, 96, format, null,
                 (buffer, stride) => CopyRawDisplayPixels(readPixels, width, height, format, buffer, stride, token), token);
 
-        internal static unsafe void CopyPackedRawToLockedBitmap(ReadOnlySpan<byte> pixels, WriteableBitmap bitmap)
+        internal static Task<WriteableBitmap> PreparePackedRawDisplayAsync(CVCIEFile image, PixelFormat format, CancellationToken token)
+            => EditableBitmapCopy.CreateAsync(image.Cols, image.Rows, 96, 96, format, null,
+                (buffer, stride) => CopyPackedRaw(image.Data, buffer, stride, image.Cols, image.Rows, format), token);
+
+        internal static void CopyPackedRawToLockedBitmap(ReadOnlySpan<byte> pixels, WriteableBitmap bitmap)
+            => CopyPackedRaw(pixels, bitmap.BackBuffer, bitmap.BackBufferStride, bitmap.PixelWidth, bitmap.PixelHeight, bitmap.Format);
+
+        private static unsafe void CopyPackedRaw(ReadOnlySpan<byte> pixels, IntPtr buffer, int stride, int width, int height, PixelFormat format)
         {
-            int stride = bitmap.BackBufferStride;
-            var destination = new Span<byte>(bitmap.BackBuffer.ToPointer(), checked(stride * bitmap.PixelHeight));
-            EditableBitmapCopy.CopyPackedRows(pixels, destination, bitmap.PixelWidth, bitmap.PixelHeight,
-                bitmap.Format.BitsPerPixel / 8, stride, swapRedBlue16: bitmap.Format == PixelFormats.Rgb48);
+            var destination = new Span<byte>(buffer.ToPointer(), checked(stride * height));
+            EditableBitmapCopy.CopyPackedRows(pixels, destination, width, height,
+                format.BitsPerPixel / 8, stride, swapRedBlue16: format == PixelFormats.Rgb48);
         }
 
         private static unsafe void CopyRawDisplayPixels(RawDisplayReader readPixels, int width, int height, PixelFormat format, IntPtr buffer, int stride, CancellationToken token)
@@ -580,22 +586,20 @@ namespace ColorVision.Engine.Media
                 return;
             }
 
-            MatType type = format == PixelFormats.Rgb48 ? MatType.CV_16UC3 : format.GetPixelFormat();
             byte[] staging = ArrayPool<byte>.Shared.Rent(checked(rowsPerBlock * sourceStride));
             try
             {
-                fixed (byte* source = staging)
+                for (int top = 0; top < height;)
                 {
-                    for (int top = 0; top < height;)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        int rows = Math.Min(rowsPerBlock, height - top);
-                        readPixels(staging.AsSpan(0, rows * sourceStride), (long)top * sourceStride, token);
-                        token.ThrowIfCancellationRequested();
-                        using var block = Mat.FromPixelData(rows, width, type, (IntPtr)source, sourceStride);
-                        CopyDisplayPixels(block, (IntPtr)(target + (long)top * stride), stride);
-                        top += rows;
-                    }
+                    token.ThrowIfCancellationRequested();
+                    int rows = Math.Min(rowsPerBlock, height - top);
+                    var source = staging.AsSpan(0, rows * sourceStride);
+                    readPixels(source, (long)top * sourceStride, token);
+                    token.ThrowIfCancellationRequested();
+                    var destination = new Span<byte>(target + (long)top * stride, checked(rows * stride));
+                    EditableBitmapCopy.CopyPackedRows(source, destination, width, rows, format.BitsPerPixel / 8,
+                        stride, swapRedBlue16: format == PixelFormats.Rgb48);
+                    top += rows;
                 }
             }
             finally { ArrayPool<byte>.Shared.Return(staging); }

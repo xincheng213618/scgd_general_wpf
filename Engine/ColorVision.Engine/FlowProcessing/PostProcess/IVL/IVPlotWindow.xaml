@@ -6,6 +6,7 @@
         xmlns:local="clr-namespace:ColorVision.Engine.FlowProcessing.PostProcess.IVL"
         xmlns:ScottPlot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
         mc:Ignorable="d"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
         Title="IV Curve Plot" Height="700" Width="1000">
     <DockPanel>
         <StackPanel DockPanel.Dock="Right" Width="220" Margin="8">
@@ -48,7 +49,7 @@
             
             <ScottPlot:WpfPlot x:Name="wpfPlot" Grid.Row="1"/>
             
-            <GridSplitter Grid.Row="2" Height="5" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="LightGray"/>
+            <GridSplitter Grid.Row="2" Height="5" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="{DynamicResource CV.Border.Control}"/>
             
             <Grid Grid.Row="3">
                 <Grid.RowDefinitions>
@@ -58,7 +59,7 @@
                 
                 <TextBlock Grid.Row="0" Text="Data Table" FontSize="14" FontWeight="Bold" Margin="0,4,0,4"/>
                 <DataGrid Grid.Row="1" x:Name="DataGridValues" AutoGenerateColumns="False" IsReadOnly="True"  Style="{StaticResource DataGrid.Small}"
-                          CanUserAddRows="False" CanUserDeleteRows="False" AlternatingRowBackground="LightGray">
+                          CanUserAddRows="False" CanUserDeleteRows="False" AlternatingRowBackground="{DynamicResource CV.Surface.Alternate}">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="Series" Binding="{Binding SeriesName}" Width="100"/>    
                         <DataGridTextColumn Header="Index" Binding="{Binding Index}" Width="60"/>

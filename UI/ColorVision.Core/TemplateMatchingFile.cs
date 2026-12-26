@@ -20,11 +20,20 @@ public sealed class TemplateMatchingImage
 
     public void Validate()
     {
-        if (Width <= 0 || Height <= 0 || (long)Width * Height > 16_777_216 ||
+        int length = GetPixelByteCount();
+        if (Pixels == null || Pixels.Length != length)
+            throw new InvalidDataException("模板像素长度与图像尺寸不一致。");
+    }
+
+    private int GetPixelByteCount()
+    {
+        if (Width <= 0 || Height <= 0 ||
             !(Depth == 8 && Channels is 1 or 3 or 4 || Depth == 16 && Channels is 1 or 3 || Depth == 32 && Channels == 1))
-            throw new InvalidDataException("模板图像尺寸或格式无效；支持 8 位灰度/彩色、16 位灰度/RGB、32 位浮点灰度，最多 1600 万像素。");
-        if (Pixels == null || Pixels.LongLength != (long)Stride * Height || Pixels.Length > 128 * 1024 * 1024)
-            throw new InvalidDataException("模板像素长度与图像尺寸不一致或超过 128 MiB。");
+            throw new InvalidDataException("模板图像尺寸或格式无效；支持 8 位灰度/彩色、16 位灰度/RGB、32 位浮点灰度。");
+        long stride = (long)Width * Channels * (Depth / 8);
+        if (stride > Array.MaxLength / Height)
+            throw new InvalidDataException("模板像素数据超出单个字节数组可表示的长度。");
+        return (int)(stride * Height);
     }
 
     internal HImage Borrow(IntPtr pointer) => new() { cols = Width, rows = Height, depth = Depth, channels = Channels, stride = Stride, pData = pointer, isDispose = true };
@@ -35,13 +44,14 @@ public sealed class TemplateMatchingImage
         TemplateMatching.ValidateRoi(roi, source.cols, source.rows);
         if (roi.Width == 0) roi = new RoiRect(0, 0, source.cols, source.rows);
         TemplateMatchingImage image = new() { Width = roi.Width, Height = roi.Height, Depth = source.depth, Channels = source.channels };
-        long length = (long)image.Stride * image.Height;
-        if (length > 128 * 1024 * 1024 || (long)image.Width * image.Height > 16_777_216) throw new InvalidDataException("参考图像过大，请框选较小区域。");
-        image.Pixels = new byte[checked((int)length)];
+        image.Pixels = new byte[image.GetPixelByteCount()];
+        int stride = image.Stride;
         int offset = checked(roi.X * source.channels * (source.depth / 8));
         for (int row = 0; row < roi.Height; row++)
-            Marshal.Copy(IntPtr.Add(source.pData, checked((roi.Y + row) * source.stride + offset)), image.Pixels, row * image.Stride, image.Stride);
-        image.Validate();
+        {
+            nint rowOffset = checked((nint)(roi.Y + row) * source.stride + offset);
+            Marshal.Copy(checked(source.pData + rowOffset), image.Pixels, row * stride, stride);
+        }
         return image;
     }
 
@@ -140,7 +150,7 @@ public static class TemplateMatchingFile
     public static TemplateMatchingDocument Load(string path)
     {
         using FileStream stream = File.OpenRead(path);
-        if (stream.Length > 180L * 1024 * 1024) throw new InvalidDataException("模板文件超过 180 MiB。");
+        ValidateFileLength(stream.Length);
         TemplateMatchingDocument document = JsonSerializer.Deserialize<TemplateMatchingDocument>(stream, JsonOptions)
             ?? throw new InvalidDataException("模板文件内容为空。");
         document.Validate();
@@ -159,10 +169,17 @@ public static class TemplateMatchingFile
             using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 JsonSerializer.Serialize(stream, document, JsonOptions);
+                ValidateFileLength(stream.Length);
                 stream.Flush(flushToDisk: true);
             }
             File.Move(temporary, fullPath, overwrite: true);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+
+    private static void ValidateFileLength(long length)
+    {
+        // The embedded pixel buffer is read as a single base64 JSON token.
+        if (length > Array.MaxLength) throw new InvalidDataException("模板文件超出 JSON 字节缓冲区可表示的长度。");
     }
 }

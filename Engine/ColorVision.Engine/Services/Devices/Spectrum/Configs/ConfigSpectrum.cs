@@ -143,7 +143,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Configs
         private string _SN;
 
 
-        [DisplayName("DeviceAutoConnect")]
+        [DisplayName("ServiceAutoConnect")]
         [Category("SpectrumDeviceConnection")]
         public bool IsAutoOpen { get => _IsAutoOpen; set { _IsAutoOpen = value; OnPropertyChanged(); } }
         private bool _IsAutoOpen;
@@ -412,6 +412,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Configs
         private bool _IsNDPort;
 
         internal bool HasBoundWheel => IsBingNDDevice && !string.IsNullOrWhiteSpace(NDBindDeviceCode);
+        internal bool HasDirectWheel => !IsBingNDDevice && HasConfiguredWheel;
 
         [Browsable(false), JsonIgnore]
         public bool HasConfiguredWheel => IsNDPort || HasBoundWheel || (!IsBingNDDevice && LocalNDPortCount.HasValue);

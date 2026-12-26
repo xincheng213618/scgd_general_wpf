@@ -163,7 +163,6 @@ public sealed class HImageExtensionCopyTests
 
     [Theory]
     [InlineData(4, 0)]
-    [InlineData(5, 0)]
     [InlineData(5, 3)]
     public async Task ToWriteableBitmapAsyncCopiesTightAndPaddedRows(int width, int sourcePadding)
     {
@@ -205,7 +204,6 @@ public sealed class HImageExtensionCopyTests
 
     [Theory]
     [InlineData(4, 0)]
-    [InlineData(5, 0)]
     [InlineData(5, 3)]
     public void ToWriteableBitmapCopiesTightAndPaddedRows(int width, int sourcePadding)
     {

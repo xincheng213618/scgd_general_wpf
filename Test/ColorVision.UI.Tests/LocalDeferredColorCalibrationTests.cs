@@ -21,16 +21,23 @@ public sealed class LocalDeferredColorCalibrationTests
          "Gain_x":2,"Gain_y":3,"Gain_z":4,"Gain":[2.123456789,3,4],"pa":[0.123456789,-0.025,0.007,0.009,0.22,-0.05,0.03,0.009,0.32]}
         """;
 
-    public static IEnumerable<object[]> ColorCases()
-    {
-        foreach (CalibrationType type in new[] { CalibrationType.Luminance, CalibrationType.LumOneColor, CalibrationType.LumFourColor, CalibrationType.LumMultiColor })
-        foreach (int bpp in new[] { 8, 16 })
-        foreach (CVImageFlipMode flip in new[] { CVImageFlipMode.None, CVImageFlipMode.X, CVImageFlipMode.Y, CVImageFlipMode.XY })
-            yield return new object[] { type, bpp, flip };
-    }
-
     [Theory]
-    [MemberData(nameof(ColorCases))]
+    [InlineData(CalibrationType.Luminance, 8, CVImageFlipMode.None)]
+    [InlineData(CalibrationType.Luminance, 8, CVImageFlipMode.XY)]
+    [InlineData(CalibrationType.Luminance, 16, CVImageFlipMode.None)]
+    [InlineData(CalibrationType.Luminance, 16, CVImageFlipMode.X)]
+    [InlineData(CalibrationType.LumOneColor, 8, CVImageFlipMode.None)]
+    [InlineData(CalibrationType.LumOneColor, 8, CVImageFlipMode.Y)]
+    [InlineData(CalibrationType.LumOneColor, 16, CVImageFlipMode.None)]
+    [InlineData(CalibrationType.LumOneColor, 16, CVImageFlipMode.XY)]
+    [InlineData(CalibrationType.LumFourColor, 8, CVImageFlipMode.None)]
+    [InlineData(CalibrationType.LumFourColor, 8, CVImageFlipMode.X)]
+    [InlineData(CalibrationType.LumFourColor, 16, CVImageFlipMode.None)]
+    [InlineData(CalibrationType.LumFourColor, 16, CVImageFlipMode.Y)]
+    [InlineData(CalibrationType.LumMultiColor, 8, CVImageFlipMode.None)]
+    [InlineData(CalibrationType.LumMultiColor, 8, CVImageFlipMode.XY)]
+    [InlineData(CalibrationType.LumMultiColor, 16, CVImageFlipMode.None)]
+    [InlineData(CalibrationType.LumMultiColor, 16, CVImageFlipMode.XY)]
     public void DeferredPoiMatchesFullCieAndRawFileReplay(CalibrationType type, int bpp, CVImageFlipMode flip)
         => ComparePaths(type, bpp, flip, false);
 

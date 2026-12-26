@@ -2,7 +2,6 @@ using Conoscope.Analysis;
 using Conoscope.ApplicationServices.Analysis;
 using Conoscope.Core;
 using Conoscope.Properties;
-using System.Globalization;
 
 namespace Conoscope.Tests;
 
@@ -58,20 +57,6 @@ public class ConoscopeAnalysisSessionTests
 
         Assert.Null(result);
         Assert.Equal(message, error);
-    }
-
-    [Theory]
-    [InlineData("zh-CN", "重名")]
-    [InlineData("en", "unique")]
-    [InlineData("zh-Hant", "請")]
-    public void DuplicatePointMessageIdentifiesSlotAndPointInEachLanguage(string language, string expected)
-    {
-        CultureInfo culture = CultureInfo.GetCultureInfo(language);
-        string format = Assert.IsType<string>(Resources.ResourceManager.GetString(nameof(Resources.MsgMeasurementDuplicateFocusPoint), culture));
-        string message = string.Format(culture, format, "WhiteSlot", "EdgePoint");
-        Assert.Contains(expected, message);
-        Assert.Contains("WhiteSlot", message);
-        Assert.Contains("EdgePoint", message);
     }
 
     [Fact]

@@ -5,6 +5,9 @@ using ColorVision.Common.MVVM;
 using ColorVision.Core;
 using ColorVision.Algorithms;
 using ColorVision.ImageEditor.Draw;
+using ColorVision.ImageEditor.Draw.Rasterized;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
+using ColorVision.ImageEditor.Tooling;
 using ColorVision.UI;
 using ColorVision.UI.Extension;
 using ColorVision.UI.Menus;
@@ -34,29 +37,49 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLightBead
                 && (report == null || AlgorithmResultOverlay.IsCurrentRequest(DrawContext, OverlayName, request));
             if (report != null) ImageContext.AlgorithmOverlays.Remove(OverlayName);
             int threshold = config.Threshold, minSize = config.MinSize, maxSize = Math.Max(0, config.MaxSize);
-            int rows = Math.Max(0, config.Rows), columns = Math.Max(0, config.Cols), radius = config.Radius;
-            bool inspectDefects = config.InspectDefects;
+            int rows = Math.Max(0, config.Rows), columns = Math.Max(0, config.Cols), radius = config.Radius, diameter = config.PoiDiameter;
+            bool inspectDefects = config.InspectDefects, autoFitRadius = config.AutoFitRadius;
             double dimRatio = config.DimRatio;
             try
             {
                 if (radius <= 0) throw new ArgumentOutOfRangeException(nameof(config), LocalizedText.Get("标注半径必须大于零。"));
+                if (diameter <= 0) throw new ArgumentOutOfRangeException(nameof(config), LocalizedText.Get("POI 直径必须大于零。"));
                 BitmapSource source = ImageContext.ViewBitmapSource as BitmapSource
                     ?? throw new InvalidOperationException(LocalizedText.Get("当前没有可检测的图像。"));
                 // Reuse the format-aware boundary: RGB48 must not be passed as BGR48.
                 // Copy the WPF source once instead of creating another full-sized cached HImage.
                 using AlgorithmImageBuffer snapshot = ImageAlgorithmInputFactory.Copy(source);
-                var (result, inspection) = await Task.Run(() =>
-                    InspectSnapshot(snapshot, roiRect, threshold, minSize, maxSize, rows, columns, dimRatio, inspectDefects));
+                var (result, inspection, points, mask) = await Task.Run(() =>
+                {
+                    var (detection, grid) = InspectSnapshot(snapshot, roiRect, threshold, minSize, maxSize, rows, columns, dimRatio, inspectDefects);
+                    // Native dark candidates and indeterminate cells are display-only, as in local Flow.
+                    var measured = grid == null
+                        ? detection.Centers.Select((p, index) => new RasterizedPoiPoint(p.X, p.Y, $"LED{index + 1:D5}")).ToArray()
+                        : grid.Points.Where(p => p.Status != LightBeadStatus.Unknown)
+                            .Select(p => new RasterizedPoiPoint(p.X, p.Y, $"R{p.Row}C{p.Column}")).ToArray();
+                    double displayRadius = radius;
+                    if (autoFitRadius)
+                    {
+                        double pitch = grid?.Grid is { } spacing
+                            ? Math.Min(double.Hypot(spacing.ColumnX, spacing.ColumnY), double.Hypot(spacing.RowX, spacing.RowY))
+                            : EstimateAlignedPitch(detection.Centers);
+                        displayRadius = Math.Clamp(Math.Floor(pitch / 3), 1, radius);
+                    }
+                    var bitmap = grid == null
+                        ? RasterizedPoiLayer.Rasterize(snapshot.Width, snapshot.Height, displayRadius,
+                            detection.Centers.Select(p => new Point(p.X, p.Y)), detection.DarkCandidates.Select(p => new Point(p.X, p.Y)),
+                            Colors.Red, Colors.Yellow)
+                        : RasterizedPoiLayer.Rasterize(snapshot.Width, snapshot.Height, displayRadius,
+                            grid.Points.Where(p => p.Status == LightBeadStatus.Normal).Select(p => new Point(p.X, p.Y)),
+                            grid.Points.Where(p => p.Status != LightBeadStatus.Normal).Select(p => new Point(p.X, p.Y)),
+                            Colors.LimeGreen, Colors.Red);
+                    return (detection, grid, measured, bitmap);
+                });
                 if (!IsCurrent()) return;
-                var visual = inspection == null
-                    ? new DensePointVisual(result.Centers.Select(point => new Point(point.X, point.Y)),
-                        result.DarkCandidates.Select(point => new Point(point.X, point.Y)), radius, DrawContext.DrawCanvas.Scale)
-                    : new DensePointVisual(inspection.Points.Where(point => point.Status == LightBeadStatus.Normal).Select(point => new Point(point.X, point.Y)),
-                        inspection.Points.Where(point => point.Status != LightBeadStatus.Normal).Select(point => new Point(point.X, point.Y)),
-                        radius, DrawContext.DrawCanvas.Scale, Brushes.LimeGreen, Brushes.Red);
+                LocalAlgorithmPreferences.Current.Commit(config);
+                var visual = new RasterizedPoiLayer(points, diameter, document, revision, mask);
                 if (report == null)
                     DrawContext.DrawCanvas.AddVisualCommand(visual);
-                // Dense tiles can take time to render. Register against the measured frame, never a newer live frame.
                 else if (!ImageContext.TryRegisterAlgorithmOverlay(new(OverlayName, AlgorithmOverlayLifetime.Transient, []),
                     visual, document, revision, out _)) return;
                 if (inspection == null)
@@ -84,122 +107,77 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLightBead
             }
         }
 
+        // Bright-only output has no fitted grid. Use the median of nearby aligned gaps for display
+        // without requiring a regular array or changing any measurement coordinates.
+        private static double EstimateAlignedPitch(IReadOnlyList<LightBeadCenter> centers)
+        {
+            var lastXByY = new Dictionary<int, int>();
+            var lastYByX = new Dictionary<int, int>();
+            var counts = new Dictionary<int, int>();
+            int samples = 0;
+            foreach (var (x, y) in centers)
+            {
+                int dx = lastXByY.TryGetValue(y, out int lastX) ? Math.Abs(x - lastX) : int.MaxValue;
+                int dy = lastYByX.TryGetValue(x, out int lastY) ? Math.Abs(y - lastY) : int.MaxValue;
+                lastXByY[y] = x;
+                lastYByX[x] = y;
+                int gap = Math.Min(dx, dy);
+                if (gap is 0 or int.MaxValue) continue;
+                counts[gap] = counts.GetValueOrDefault(gap) + 1;
+                samples++;
+            }
+            if (samples < centers.Count / 2.0) return double.PositiveInfinity;
+            int middle = samples / 2;
+            foreach (var (gap, count) in counts.OrderBy(pair => pair.Key))
+            {
+                middle -= count;
+                if (middle < 0) return gap;
+            }
+            return double.PositiveInfinity;
+        }
+
         private static unsafe (LightBeadsDetectionResult, LightBeadsInspectionResult?) InspectSnapshot(AlgorithmImageBuffer snapshot,
             RoiRect roi, int threshold, int minSize, int maxSize, int rows, int columns, double dimRatio, bool inspect)
         {
             using var pin = snapshot.Data.Pin();
             var image = new HImage { cols = snapshot.Width, rows = snapshot.Height, channels = snapshot.Format.Channels(),
                 depth = snapshot.Format.BitsPerChannel(), stride = snapshot.Stride, pData = (IntPtr)pin.Pointer, isDispose = true };
-            LightBeadsDetectionResult detection = LightBeadsDetector.Detect(image, roi, threshold, minSize, maxSize);
-            return (detection, inspect ? LightBeadsInspector.Inspect(image, detection.Centers, rows, columns, dimRatio, threshold) : null);
+            return LightBeadsInspector.Locate(image, roi, inspect, threshold, minSize, maxSize, rows, columns, dimRatio);
         }
     }
+
     public class DVCMFindLightBeads : IDVContextMenu
     {
-        public AlgorithmInteractiveGroupPresentation AnalysisGroup => AlgorithmMenuGroups.Localization;
-
         private readonly ImageProcessingContext _imageContext;
-        private readonly DrawEditorContext _drawContext;
-        private readonly ImageViewConfig _config;
 
         public DVCMFindLightBeads(ImageProcessingContext imageContext, DrawEditorContext drawContext, ImageViewConfig config)
-        {
-            _imageContext = imageContext;
-            _drawContext = drawContext;
-            _config = config;
-        }
+            => _imageContext = imageContext;
 
+        public AlgorithmInteractiveGroupPresentation AnalysisGroup => AlgorithmMenuGroups.Localization;
         public Type ContextType => typeof(IRectangle);
 
         public IEnumerable<MenuItem> GetContextMenuItems(object obj)
         {
-            List<MenuItem> menuItems = new();
-            if (obj is not IRectangle dvRectangle) return menuItems;
-
-            using ImageFrameLease? lease = _imageContext.AcquireImageFrame();
-            if (lease == null) return menuItems;
-            HImage hImage = lease.Image;
-            double DpiX = _config.GetProperties<double>("DpiX");
-            double DpiY = _config.GetProperties<double>("DpiY");
-
-            double DpiScaleX = DpiX / 96.0;
-            double DpiScaleY = DpiY / 96.0;
-
-            // 图像尺寸
-            int imgWidth = hImage.cols;
-            int imgHeight = hImage.rows;
-
-            // 用户绘制的矩形
-            int x = (int)Math.Round(dvRectangle.Rect.X * DpiScaleX);
-            int y = (int)Math.Round(dvRectangle.Rect.Y * DpiScaleY);
-            int w = (int)Math.Round(dvRectangle.Rect.Width * DpiScaleX);
-            int h = (int)Math.Round(dvRectangle.Rect.Height * DpiScaleY);
-
-            // 先保证宽高为正
-            if (w <= 0 || h <= 0)
-            {
-                return menuItems;
-            }
-
-            // 与图像交集：裁剪到 [0, imgWidth/Height)
-            int x2 = x + w;
-            int y2 = y + h;
-
-            int roiX = Math.Max(0, x);
-            int roiY = Math.Max(0, y);
-            int roiX2 = Math.Min(imgWidth, x2);
-            int roiY2 = Math.Min(imgHeight, y2);
-
-            int roiW = roiX2 - roiX;
-            int roiH = roiY2 - roiY;
-
-            // 如果没有交集或太小，则直接提示
-            if (roiW <= 0 || roiH <= 0)
-            {
-                return menuItems;
-            }
-
-            var menuItem = new MenuItem { Header = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindLightBeads + "..." };
-            menuItem.Click += (s, e) =>
-            {
-                FindLightBeadsConfig config = new FindLightBeadsConfig();
-                var PropertyEditorWindow = new PropertyEditorWindow(config) { Title = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindLightBeads, Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
-                PropertyEditorWindow.Submitted += async (_, _) =>
-                {
-                    await new FindLightBeads(_imageContext, _drawContext).ExecuteAsync(config, new RoiRect(roiX, roiY, roiW, roiH));
-                };
-                PropertyEditorWindow.ShowDialog();
-            };
-            menuItems.Add(menuItem);
-            return menuItems;
+            if (!WorkbenchRegion.TryRoundedRectangle(_imageContext, obj, out var area, out var scope)) return [];
+            return [WorkbenchRegion.RectangleItem(_imageContext, CMFindLightBeads.ActionId,
+                Properties.Resources.Algorithm_FindLightBeads + "...", WorkbenchRegion.CanvasBounds(area, scope), scope)];
         }
     }
 
     public record class CMFindLightBeads(ImageProcessingContext ImageContext, DrawEditorContext DrawContext) : IIEditorToolContextMenu
     {
-        public List<MenuItemMetadata> GetContextMenuItems()
-        {
-            var MenuItemMetadatas = new List<MenuItemMetadata>();
+        internal const string ActionId = "FindLightBeads";
 
-            RelayCommand FindLightBeadsCommand = new(o =>
-            {
-                FindLightBeadsConfig config = new FindLightBeadsConfig();
-                var PropertyEditorWindow = new PropertyEditorWindow(config) { Title = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindLightBeads, Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
-                PropertyEditorWindow.Submitted += async (_, _) =>
-                {
-                    await new FindLightBeads(ImageContext, DrawContext).ExecuteAsync(config, new RoiRect());
-                };
-                PropertyEditorWindow.ShowDialog();
-            });
-            MenuItemMetadatas.Add(new MenuItemMetadata()
+        public List<MenuItemMetadata> GetContextMenuItems() =>
+        [
+            new()
             {
                 OwnerGuid = AlgorithmMenuGroups.Localization.Id,
-                GuidId = "FindLightBeads",
+                GuidId = ActionId,
                 Order = 3,
-                Header = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindLightBeads + "...",
-                Command = FindLightBeadsCommand
-            });
-            return MenuItemMetadatas;
-        }
+                Header = Properties.Resources.Algorithm_FindLightBeads + "...",
+                Command = new RelayCommand(_ => AnalysisWorkbenchTool.Open(ImageContext, WorkbenchMode.Analysis, ActionId))
+            }
+        ];
     }
 }

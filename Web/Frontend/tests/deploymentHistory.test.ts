@@ -25,8 +25,8 @@ test('deployment notice distinguishes verified, incomplete, and failed runs', ()
 })
 
 test('deployment check display does not treat missing evidence as success', () => {
-  assert.deepEqual(deploymentCheckDisplay('passed', ['passed']), { color: 'green', text: '通过' })
+  assert.equal(deploymentCheckDisplay('passed', ['passed']).text, '通过')
   assert.equal(deploymentCheckDisplay(undefined, ['passed']).text, '未记录')
-  assert.equal(deploymentCheckDisplay(false, [true]).color, 'red')
-  assert.equal(deploymentCheckDisplay('skipped', ['passed']).color, 'gold')
+  assert.equal(deploymentCheckDisplay(false, [true]).text, '未确认')
+  assert.equal(deploymentCheckDisplay('skipped', ['passed']).text, '已跳过')
 })

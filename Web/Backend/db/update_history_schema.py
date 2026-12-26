@@ -33,6 +33,7 @@ def create_update_history_schema(db: sqlite3.Connection) -> None:
             operation_id    TEXT NOT NULL,
             machine_name    TEXT NOT NULL,
             completed_at    TEXT NOT NULL,
+            received_at     TEXT,
             components_json TEXT NOT NULL,
             report_ip       TEXT,
             report_location TEXT,
@@ -52,5 +53,6 @@ def create_update_history_schema(db: sqlite3.Connection) -> None:
             ON update_history_submit_rate_limits(window_start);
         """
     )
+    _add_column_if_missing(db, "update_install_history", "received_at TEXT")
     _add_column_if_missing(db, "update_install_history", "report_ip TEXT")
     _add_column_if_missing(db, "update_install_history", "report_location TEXT")

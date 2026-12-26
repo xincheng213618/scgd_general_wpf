@@ -4,7 +4,9 @@ using ColorVision.Engine.Templates.POI;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Draw;
 using ColorVision.UI;
+using Newtonsoft.Json;
 using System;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
@@ -21,6 +23,39 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
         public bool UseRectangle { get; set; }
         public CircleManagerConfig Circle { get; set; } = new();
         public RectangleManagerConfig Rectangle { get; set; } = new();
+
+        [JsonProperty] internal LumFourColorSelection? LastSelection { get; set; }
+        [JsonProperty] internal LumFourColorRegion? LastRegion { get; set; }
+    }
+
+    internal sealed record LumFourColorSelection(string? CameraCode, string? PhysicalCameraCode, string? SpectrumCode,
+        CalibrationTemplateChoice? Calibration, string? ManualSource, CalibrationTemplateChoice? PoiTemplate);
+
+    internal sealed record CalibrationTemplateChoice(int Id, string Key)
+    {
+        internal static CalibrationTemplateChoice? From(object? item) =>
+            item is Templates.TemplateBase template ? new(template.Id, template.Key) : null;
+
+        internal T? Find<T>(IEnumerable<T> templates) where T : Templates.TemplateBase
+        {
+            var matches = templates.Where(item => item.Id == Id && item.Key == Key).Take(2).ToArray();
+            return matches.Length == 1 ? matches[0] : null;
+        }
+    }
+
+    // Only geometry is reusable. Always sample the new frame, in its original pixel coordinates.
+    internal sealed record LumFourColorRegion(string? CameraCode, string? PhysicalCameraCode, string SourcePath,
+        int ImageWidth, int ImageHeight, PoiMeasurementPoint Point)
+    {
+        internal bool Matches(string? cameraCode, string? physicalCameraCode, string? path) =>
+            CameraCode == cameraCode && PhysicalCameraCode == physicalCameraCode &&
+            string.Equals(SourcePath, path, StringComparison.OrdinalIgnoreCase);
+
+        internal bool Fits(int width, int height) =>
+            width == ImageWidth && height == ImageHeight &&
+            (Point.Shape == PoiMeasurementShape.Rect || (Point.Shape == PoiMeasurementShape.Circle && Point.Width == Point.Height)) &&
+            Point.Width > 0 && Point.Height > 0 && Point.X >= Point.Width / 2 && Point.Y >= Point.Height / 2 &&
+            Point.X - Point.Width / 2 <= width - Point.Width && Point.Y - Point.Height / 2 <= height - Point.Height;
     }
 
     // Owns the calibration view's single ROI; drawing and size editing belong to ImageView.
@@ -38,6 +73,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
         private DispatcherOperation? pending;
         public event Action? TemplateRequested;
         public event Action<bool>? DrawRequested;
+        public event Action<PoiMeasurementPoint?>? ManualPoiChanged;
 
         public LumFourColorPoiEditor(ImageView view, LumFourColorPoiOptions options, Action<string> status)
         {
@@ -191,7 +227,11 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
                         view.ImageShow.RemoveVisual((Visual)old);
                     AttachDrawing(latest);
                 }
-                else if (drawing != null && !view.EditorContext.DrawingVisualLists.Contains(drawing)) DetachDrawing();
+                else if (drawing != null && !view.EditorContext.DrawingVisualLists.Contains(drawing))
+                {
+                    DetachDrawing();
+                    ManualPoiChanged?.Invoke(null);
+                }
             }
             finally { updating = false; }
             RequestMeasurement();
@@ -219,6 +259,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
                 {
                     PoiMeasurementPoint point = GetMeasurementPoint(drawing.BaseAttribute, sample.Frame.Width, sample.Frame.Height);
                     sample.SetCameraMeasurement(point, LumFourColorCieService.Measure(sample.Frame, point));
+                    ManualPoiChanged?.Invoke(point);
                     view.EditorContext.SelectionVisual.SetRender((ISelectVisual)drawing);
                     status("");
                 }
@@ -245,6 +286,12 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
             ClearPoi();
             if (sample?.Frame == null) throw new InvalidOperationException("请先取图。");
             PoiMeasurementPoint point = GetTemplatePoint(template, sample.Frame.Width, sample.Frame.Height);
+            ApplyPoint(point);
+        }
+
+        public void ApplyPoint(PoiMeasurementPoint point)
+        {
+            if (sample?.Frame == null) throw new InvalidOperationException("请先取图。");
             PoiMeasurementResult result = LumFourColorCieService.Measure(sample.Frame, point);
             updating = true;
             try

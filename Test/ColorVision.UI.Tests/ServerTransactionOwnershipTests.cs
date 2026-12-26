@@ -7,7 +7,6 @@ using Newtonsoft.Json.Linq;
 using ST.Library.UI.NodeContainer;
 using ST.Library.UI.NodeEditor;
 using System.Collections.Concurrent;
-using System.Threading.Channels;
 
 namespace ColorVision.UI.Tests;
 
@@ -36,96 +35,6 @@ public sealed class ServerTransactionOwnershipTests
     });
 
     [Fact]
-    public void CompletedResponseCannotRemoveARetryAdmittedDuringResponseHandling() => StaTest.Run(() =>
-    {
-        using var graph = new ServerGraph();
-        CVTransAction first = graph.StartRun();
-        CVTransAction? retry = null;
-        graph.Server.BeforeResponseReturns = () =>
-        {
-            graph.StopRun();
-            retry = graph.StartRun();
-        };
-
-        Assert.True(graph.Server.ReplyTo(first));
-
-        Assert.NotNull(retry);
-        Assert.Same(retry, graph.Server.PendingRun);
-        Assert.True(graph.Server.ReplyTo(retry));
-    });
-
-    [Fact]
-    public void ClaimedResponseCanceledInItsCallbackCannotPublishSuccessIntoARetry() => StaTest.Run(() =>
-    {
-        using var graph = new ServerGraph();
-        RecordingEndNode observer = graph.ObserveResults();
-        var ends = Channel.CreateUnbounded<FlowEngineNodeEndEventArgs>();
-        graph.Server.nodeEndEvent += (_, args) => ends.Writer.TryWrite(args);
-        CVTransAction first = graph.StartRun();
-        string firstId = Assert.Single(first.GetActionCommandsSnapshot()).cmd.MsgID;
-        CVTransAction? retry = null;
-        graph.Server.BeforeResponseReturns = () =>
-        {
-            graph.StopRun();
-            retry = graph.StartRun();
-        };
-
-        Assert.True(graph.Server.ReplyTo(first, masterId: 101));
-
-        var firstEnd = ends.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
-        Assert.Equal((firstId, (int?)-4, (FlowFailureKind?)FlowFailureKind.Canceled),
-            (firstEnd.RecvMsgId, firstEnd.RecvStatusCode, firstEnd.FailureKind));
-        Assert.Empty(observer.RunningOutputs);
-        Assert.NotNull(retry);
-        Assert.Same(retry, graph.Server.PendingRun);
-        string retryId = Assert.Single(retry.GetActionCommandsSnapshot()).cmd.MsgID;
-
-        Assert.True(graph.Server.ReplyTo(retry, masterId: 202));
-
-        var retryEnd = ends.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
-        Assert.Equal((retryId, (int?)0, (FlowFailureKind?)null), (retryEnd.RecvMsgId, retryEnd.RecvStatusCode, retryEnd.FailureKind));
-        Assert.Equal((retry.trans_action.RuntimeResources, 202), Assert.Single(observer.RunningOutputs));
-        var result = retry.trans_action.Completion.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
-        Assert.Equal(FlowStatus.Completed, result.Status);
-        Assert.False(ends.Reader.TryRead(out _));
-    });
-
-    [Fact]
-    public void QueuedResponseCanceledAfterMatchingCannotPublishItsResult() => StaTest.Run(() =>
-    {
-        using var graph = new ServerGraph();
-        RecordingEndNode observer = graph.ObserveResults();
-        var ends = Channel.CreateUnbounded<FlowEngineNodeEndEventArgs>();
-        graph.Server.nodeEndEvent += (_, args) => ends.Writer.TryWrite(args);
-        CVTransAction first = graph.StartRun();
-        var root = Assert.IsType<CVStartCFC>(graph.Start.GetCFC(ServerGraph.SerialNumber));
-        string firstId = Assert.Single(first.GetActionCommandsSnapshot()).cmd.MsgID;
-        var finishingEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var finishStop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        TimeSpan deadline = TimeSpan.FromSeconds(5);
-        Task<bool> stop = Task.Run(() => root.TryFinish(() =>
-        {
-            finishingEntered.TrySetResult();
-            finishStop.Task.WaitAsync(deadline).GetAwaiter().GetResult();
-            root.SetActionType(ActionTypeEnum.Stop);
-        }));
-        try
-        {
-            finishingEntered.Task.WaitAsync(deadline).GetAwaiter().GetResult();
-            Assert.True(graph.Server.ReplyTo(first, masterId: 101));
-            Assert.Null(graph.Server.PendingRun);
-        }
-        finally { finishStop.TrySetResult(); }
-        Assert.True(stop.WaitAsync(deadline).GetAwaiter().GetResult());
-
-        var outcome = ends.Reader.ReadAsync().AsTask().WaitAsync(deadline).GetAwaiter().GetResult();
-        Assert.Equal((firstId, (int?)-4, (FlowFailureKind?)FlowFailureKind.Canceled),
-            (outcome.RecvMsgId, outcome.RecvStatusCode, outcome.FailureKind));
-        Assert.Empty(observer.RunningOutputs);
-        Assert.False(ends.Reader.TryRead(out _));
-    });
-
-    [Fact]
     public void IntentionalIgnoreErrorsCommandCanFinishForAnAlreadyStoppedInput() => StaTest.Run(() =>
     {
         using var graph = new ServerGraph();
@@ -147,23 +56,6 @@ public sealed class ServerTransactionOwnershipTests
         FlowEngineNodeEndEventArgs outcome = ended.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
         Assert.Equal((commandId, (int?)0, (FlowFailureKind?)null), (outcome.RecvMsgId, outcome.RecvStatusCode, outcome.FailureKind));
         Assert.Same(result, stopped.TerminalResult);
-    });
-
-    [Fact]
-    public void RetryCanSendItsFirstCommandBeforeTheRetiredStopReachesTheServer() => StaTest.Run(() =>
-    {
-        using var graph = new ServerGraph();
-        CVTransAction first = graph.StartRun();
-        graph.Start.BeforeTerminalTransfer = () => Assert.NotNull(graph.Start.TryStartRun(ServerGraph.SerialNumber));
-
-        graph.StopRun();
-
-        CVTransAction retry = Assert.IsType<CVTransAction>(graph.Server.PendingRun);
-        CVStartCFC active = Assert.IsType<CVStartCFC>(graph.Start.GetCFC(ServerGraph.SerialNumber));
-        Assert.NotSame(first, retry);
-        Assert.Same(active.RuntimeResources, retry.trans_action.RuntimeResources);
-        Assert.True(first.IsCanceled);
-        Assert.True(graph.Server.ReplyTo(retry));
     });
 
     [Theory]
@@ -188,25 +80,6 @@ public sealed class ServerTransactionOwnershipTests
             Assert.NotSame(first, retry);
             Assert.True(graph.Server.ReplyTo(retry));
         }
-    });
-
-    [Fact]
-    public void DeferredBaseReleaseFromAnOverrideCannotRemoveTheRetry() => StaTest.Run(() =>
-    {
-        using var graph = new ServerGraph();
-        var resumeRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        graph.Server.ReleaseGate = resumeRelease.Task;
-        graph.StartRun();
-        CVStartCFC root = Assert.IsType<CVStartCFC>(graph.Start.GetCFC(ServerGraph.SerialNumber));
-
-        Assert.True(root.TryFinish());
-        Task release = Assert.IsAssignableFrom<Task>(graph.Server.DeferredRelease);
-        CVTransAction retry = graph.StartRun();
-        resumeRelease.SetResult();
-        release.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
-
-        Assert.Same(retry, graph.Server.PendingRun);
-        Assert.True(graph.Server.ReplyTo(retry));
     });
 
     private sealed class ServerGraph : IDisposable

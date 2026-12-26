@@ -47,9 +47,6 @@ namespace ColorVision.Copilot
             if (request == null || request.Mode == CopilotAgentMode.Chat || Application.Current == null)
                 return false;
 
-            if (CopilotFlowCreationSupport.HasCreateIntent(request.UserText))
-                return false;
-
             if (CopilotToolIntentPolicy.NeedsShellExecution(request) && !HasReferencedMenu(request))
                 return false;
 

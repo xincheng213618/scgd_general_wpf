@@ -1,11 +1,12 @@
 #pragma warning disable CA1816,CS8603
+using ColorVision.Engine.Templates.Jsons.DetectScreenDefects;
 using ColorVision.Engine.Templates.Jsons.FindCross;
 using ColorVision.Engine.Templates.Jsons.FOV2;
 using ColorVision.Engine.Templates.Jsons.Ghost2;
 using ColorVision.Engine.Templates.Jsons.KB;
+using ColorVision.Engine.Templates.Jsons.LedCheck2;
 using ColorVision.Engine.Templates.Jsons.MTF2;
 using ColorVision.UI;
-using log4net;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -29,9 +30,11 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
     /// </summary>
     public partial class DisplayAlgorithm : UserControl, IDisPlayControl, IDisposable
     {
-        private static readonly ILog logger = LogManager.GetLogger(typeof(DisplayAlgorithm));
         private static readonly HashSet<Type> HiddenDevicePanelAlgorithms =
-            [typeof(AlgorithmFOV2), typeof(AlgorithmMTF2), typeof(AlgorithmGhost2), typeof(AlgorithmKB), typeof(AlgorithmFindCross)];
+        [
+            typeof(AlgorithmFOV2), typeof(AlgorithmMTF2), typeof(AlgorithmGhost2), typeof(AlgorithmKB),
+            typeof(AlgorithmFindCross), typeof(AlgorithmLedCheck2), typeof(AlgorithmDetectScreenDefects)
+        ];
 
         private bool _isInitialized;
         private bool _isDisposed;
@@ -41,10 +44,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
         public string DisPlayName => Device.Config.Name;
         public string PersistenceKey => Device.Config.Code;
 
-        private readonly Dictionary<Type, IDisplayAlgorithm> _algorithmDict = new();
-        private readonly Dictionary<Type, UserControl> _algorithmViewDict = new();
-        private List<DisplayAlgorithmMeta> _algorithmMetas = new();
-        private DisplayAlgorithmManager? _algorithmManager;
+        private readonly Dictionary<Type, (FrameworkElement Parameters, Button Calculate)> _panelEditors = new();
 
         public DisplayAlgorithm(DeviceAlgorithm device)
         {
@@ -82,14 +82,14 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
 
             _isInitialized = true;
             DataContext = Device;
-            _algorithmManager = DisplayAlgorithmManager.GetInstance();
-            _algorithmMetas = _algorithmManager.AlgorithmMetas
+            var choices = DisplayAlgorithmManager.GetInstance().AlgorithmMetas
                 .Where(meta => !HiddenDevicePanelAlgorithms.Contains(meta.Type))
-                .OrderBy(meta => meta.Order)
-                .ToList();
+                .ToArray();
 
+            CB_Algorithms.ItemsSource = choices;
             CB_Algorithms.SelectionChanged += CB_Algorithms_SelectionChanged;
-            InitializeAlgorithmList();
+            CB_Algorithms.SelectedItem = choices.FirstOrDefault(meta => meta.Name == Device.DisplayConfig.LastSelectTemplate)
+                ?? choices.FirstOrDefault();
 
             this.AddViewConfig(Device.ViewRegistration, DisPlayName);
             this.ApplyChangedSelectedColor(DisPlayBorder);
@@ -100,48 +100,25 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
 
         private void CB_Algorithms_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (_isDisposed || _algorithmManager == null || CB_Algorithms.SelectedItem is not DisplayAlgorithmMeta meta)
+            if (_isDisposed || CB_Algorithms.SelectedItem is not DisplayAlgorithmMeta meta)
             {
                 return;
             }
 
-            if (!_algorithmDict.TryGetValue(meta.Type, out IDisplayAlgorithm? algorithm))
+            if (!_panelEditors.TryGetValue(meta.Type, out var editor))
             {
-                algorithm = _algorithmManager.CreateAlgorithm(meta.Type, Device);
-                _algorithmDict[meta.Type] = algorithm;
+                var algorithm = DisplayAlgorithmManager.GetInstance().CreateAlgorithm(meta.Type, Device);
+                var parameters = new DisplayAlgorithmConfigurationBuilder { ShowTemplateLabels = false }.Build(algorithm.Configuration);
+                // Each in-flight command tracks its own button, even while another algorithm is selected.
+                var calculate = new Button { Content = Properties.Resources.Calculate };
+                calculate.Click += (_, _) => DisplayAlgorithmControl.Calculate(algorithm, calculate);
+                editor = (parameters, calculate);
+                _panelEditors.Add(meta.Type, editor);
             }
 
             Device.DisplayConfig.LastSelectTemplate = meta.Name;
-            if (!_algorithmViewDict.TryGetValue(meta.Type, out UserControl? view))
-            {
-                view = _algorithmManager.CreateView(algorithm);
-                _algorithmViewDict[meta.Type] = view;
-            }
-
-            CB_StackPanel.Children.Clear();
-            CB_StackPanel.Children.Add(view);
-            CalculateAction.Content = null;
-            if (view is DisplayAlgorithmControl control)
-            {
-                CalculateAction.Content = control.DetachCalculateButton();
-            }
-        }
-
-        private void InitializeAlgorithmList()
-        {
-            CB_Algorithms.ItemsSource = _algorithmMetas;
-            CB_Algorithms.DisplayMemberPath = nameof(DisplayAlgorithmMeta.DisplayName);
-
-            DisplayAlgorithmMeta? lastSelectedAlgorithm = _algorithmMetas
-                .FirstOrDefault(a => a.Name == Device.DisplayConfig.LastSelectTemplate);
-            if (lastSelectedAlgorithm != null)
-            {
-                CB_Algorithms.SelectedItem = lastSelectedAlgorithm;
-            }
-            else
-            {
-                CB_Algorithms.SelectedIndex = 0;
-            }
+            PanelParameters.Content = editor.Parameters;
+            CalculateAction.Content = editor.Calculate;
         }
 
         private void UpdateUI(DeviceStatusType status)
@@ -214,12 +191,8 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
 
             CB_Algorithms.ItemsSource = null;
             CalculateAction.Content = null;
-            CB_StackPanel.Children.Clear();
-
-            _algorithmViewDict.Clear();
-            _algorithmDict.Clear();
-            _algorithmMetas.Clear();
-            _algorithmManager = null;
+            PanelParameters.Content = null;
+            _panelEditors.Clear();
             DataContext = null;
             GC.SuppressFinalize(this);
         }

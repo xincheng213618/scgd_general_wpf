@@ -1,4 +1,4 @@
-import type { FeedbackDetail, FeedbackStatus, FeedbackStatusUpdate } from '../types/admin'
+import type { FeedbackDetail, FeedbackFocus, FeedbackInboxFilter, FeedbackMatch, FeedbackSort, FeedbackStatus, FeedbackStatusUpdate } from '../types/admin'
 import { devicesOverviewPath, normalizeUpdateDeviceId, updateDeviceDetailPath } from './updateDevices.ts'
 
 const HOUR_MS = 60 * 60 * 1000
@@ -12,9 +12,12 @@ export function feedbackFilterFromSearch(search: string, defaultToAll = false): 
 }
 
 export function feedbackDetailPath(pathname: string, feedbackId: string, search = ''): string {
-  const params = new URLSearchParams(search)
-  params.delete('device_id')
-  params.delete('legacy_machine')
+  // A shared detail link must not include a workstation, device ID, search terms or unrelated query values.
+  const current = new URLSearchParams(search)
+  const params = new URLSearchParams()
+  if (pathname === '/feedback' && current.get('view') === 'inbox') params.set('view', 'inbox')
+  const status = feedbackFilterFromSearch(search)
+  if (current.get('status') === status) params.set('status', status)
   params.set('id', feedbackId)
   return `${pathname}?${params.toString()}`
 }
@@ -83,6 +86,95 @@ export const feedbackStatusColors: Record<FeedbackStatus, string> = {
   resolved: 'green',
 }
 
+export const feedbackQueueLabels: Record<FeedbackInboxFilter, string> = {
+  open: '未解决', ...feedbackStatusLabels, all: '全部',
+}
+
+export const feedbackFocusLabels: Record<FeedbackFocus, string> = {
+  week_open: '超过 7 天未解决',
+  repeated: '有相同描述',
+  only_files: '仅有附件',
+  has_files: '有附件',
+  no_files: '无附件',
+  no_handling: '未填处理记录',
+  unverified: '已解决未填验证',
+  invalid: '记录异常',
+}
+
+export const feedbackMatchLabels: Record<FeedbackMatch, string> = {
+  message: '问题描述', feedback_id: '编号', user_name: '客户端用户名', owner_username: '提交账号',
+  machine_name: '机器名', app_version: '上报版本', attachment: '附件名称', display_name: '设备显示名',
+  conclusion: '处理结论', fixed_version: '修复版本', verification: '验证结果', editor: '记录修改人',
+}
+
+export interface FeedbackFilters {
+  machine?: string
+  exactMachine?: boolean
+  appVersion?: string
+  exactVersion?: boolean
+  start?: string
+  end?: string
+  focus?: FeedbackFocus
+  sort?: FeedbackSort
+}
+
+// Selecting a shortcut should never combine resolved records with an open-only condition.
+export function statusForFeedbackFocus(status: FeedbackInboxFilter, focus?: FeedbackFocus): FeedbackInboxFilter {
+  if (focus === 'week_open' && status === 'resolved') return 'open'
+  if (focus === 'unverified' && status !== 'all') return 'resolved'
+  return status
+}
+
+function calendarDay(value: string | null) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return undefined
+  const date = new Date(value + 'T00:00:00Z')
+  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value) ? value : undefined
+}
+
+export function feedbackFiltersFromSearch(params: URLSearchParams, queue: boolean): FeedbackFilters {
+  const focus = params.get('focus') as FeedbackFocus | null
+  const sort = params.get('sort')
+  const machine = params.get('machine')?.trim() || undefined
+  const appVersion = params.get('app_version')?.trim() || undefined
+  return {
+    machine, appVersion,
+    exactMachine: !!machine && queue && params.get('exact_machine') === 'true',
+    exactVersion: !!appVersion && queue && params.get('exact_version') === 'true',
+    start: calendarDay(params.get('start')), end: calendarDay(params.get('end')),
+    focus: queue && focus && Object.hasOwn(feedbackFocusLabels, focus) ? focus : undefined,
+    sort: queue && (sort === 'oldest' || sort === 'largest') ? sort : undefined,
+  }
+}
+
+export function applyFeedbackFilters(current: URLSearchParams, filters: FeedbackFilters): URLSearchParams {
+  const next = new URLSearchParams(current)
+  const values = {
+    machine: filters.machine?.trim(), app_version: filters.appVersion?.trim(),
+    exact_machine: filters.machine?.trim() && filters.exactMachine ? 'true' : undefined,
+    exact_version: filters.appVersion?.trim() && filters.exactVersion ? 'true' : undefined,
+    start: filters.start, end: filters.end, focus: filters.focus,
+    sort: filters.sort === 'newest' ? undefined : filters.sort,
+  }
+  for (const [key, value] of Object.entries(values)) {
+    if (value) next.set(key, value)
+    else next.delete(key)
+  }
+  return next
+}
+
+export function feedbackSummaryText(detail: FeedbackDetail) {
+  // The operator chooses when to copy this. Do not include IP, account, device ID or internal notes.
+  return [
+    `反馈编号  ${detail.feedback_id}`,
+    `接收时间  ${feedbackBeijingTime(detail.created_at)}`,
+    `机器  ${detail.machine_name || '未提供'}`,
+    `上报版本  ${detail.app_version || '未提供'}`,
+    `状态  ${feedbackStatusLabels[detail.status]}`,
+    `诊断附件  ${detail.attachment_count} 个`,
+    '', detail.message || '未填写问题描述',
+  ].join('\n')
+}
+
 export function feedbackAgeInfo(
   status: FeedbackStatus,
   createdAt: string,
@@ -110,7 +202,7 @@ export function feedbackAgeInfo(
 
 export function feedbackDateBounds(start?: string, end?: string) {
   const boundary = (date: string | undefined, offset: number) => {
-    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return undefined
+    if (!calendarDay(date ?? null)) return undefined
     const instant = Date.parse(`${date}T00:00:00+08:00`)
     return Number.isFinite(instant) ? new Date(instant + offset).toISOString() : undefined
   }

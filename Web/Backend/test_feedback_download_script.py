@@ -33,11 +33,11 @@ class _FeedbackHandler(BaseHTTPRequestHandler):
                 "created_at": "2026-09-16T06:30:00Z",
                 "message": "fixture",
                 "attachments": [{
-                    "name": "diagnostics.zip",
+                    "name": name,
                     "size_bytes": len(PAYLOAD),
                     "sha256": hashlib.sha256(PAYLOAD).hexdigest(),
                     "modified_at": "2026-09-16T06:30:00+00:00",
-                }],
+                } for name in self.server.attachment_names],
             }
             self._json(payload)
             return
@@ -47,7 +47,7 @@ class _FeedbackHandler(BaseHTTPRequestHandler):
                 {"feedback_id": FEEDBACK_ID, "created_at": "2026-09-16T06:30:00Z", "machine_name": "ARVR-PC", "metadata_valid": True},
             ], "total": 2})
             return
-        if self.path == f"/api/feedback/{FEEDBACK_ID}/attachments/diagnostics.zip":
+        if self.path in {f"/api/feedback/{FEEDBACK_ID}/attachments/{name}" for name in self.server.attachment_names}:
             body = PAYLOAD[:-4] if self.truncate_download else PAYLOAD
             self.send_response(200)
             self.send_header("Content-Type", "application/zip")
@@ -76,6 +76,7 @@ class FeedbackDownloadScriptTests(unittest.TestCase):
         self._temp = tempfile.TemporaryDirectory()
         self.root = Path(self._temp.name)
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), _FeedbackHandler)
+        self.server.attachment_names = ["diagnostics.zip"]
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.base_url = f"http://127.0.0.1:{self.server.server_port}"
@@ -99,6 +100,8 @@ class FeedbackDownloadScriptTests(unittest.TestCase):
         self._temp.cleanup()
 
     def _run(self, *arguments):
+        if "-LocalRoot" not in arguments:
+            arguments = (*arguments, "-LocalRoot", str(self.root / "unused-local-share"))
         command = "& '" + str(self.script).replace("'", "''") + "' "
         command += " ".join(value if value.startswith("-") else "'" + value.replace("'", "''") + "'" for value in arguments)
         return subprocess.run(
@@ -129,6 +132,25 @@ class FeedbackDownloadScriptTests(unittest.TestCase):
         second = self._run(*arguments)
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertEqual(target.read_bytes(), PAYLOAD)
+
+    def test_manifest_avoids_attachment_names_case_insensitively_and_reuses_the_same_path(self):
+        self.server.attachment_names = ["feedback-manifest.json", "FEEDBACK-MANIFEST-1.JSON"]
+        output = self.root / "downloads"
+        directory = output / FEEDBACK_ID
+        for _ in range(2):
+            result = self._run(
+                "-BaseUrl", self.base_url, "-FeedbackId", FEEDBACK_ID,
+                "-OutputDirectory", str(output), "-AllowInsecureLocalhost",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            manifest = Path(json.loads(result.stdout)["Manifest"])
+            self.assertEqual(manifest, directory / "feedback-manifest-2.json")
+            content = json.loads(manifest.read_text(encoding="utf-8"))
+            self.assertEqual(content["feedback_id"], FEEDBACK_ID)
+            self.assertEqual([item["name"] for item in content["attachments"]], self.server.attachment_names)
+            for name in self.server.attachment_names:
+                self.assertEqual((directory / name).read_bytes(), PAYLOAD)
+            self.assertEqual(len(list(directory.iterdir())), 3)
 
     def test_truncated_download_never_becomes_completed_file(self):
         _FeedbackHandler.truncate_download = True
@@ -197,6 +219,33 @@ class FeedbackDownloadScriptTests(unittest.TestCase):
         selected = json.loads(grouped.stdout)
         self.assertEqual(selected["FeedbackId"], "20260919_090000_newer")
         self.assertEqual(Path(selected["Directory"]), renamed)
+
+    def test_dated_machine_group_requires_a_dated_child_with_metadata_and_preserves_flat_records(self):
+        share = self.root / "share"
+        machine = share / "20260919_093958_PC"
+        record = machine / FEEDBACK_ID
+        record.mkdir(parents=True)
+        (record / "feedback.json").write_text(json.dumps({"machineName": machine.name}), encoding="utf-8")
+        flat = share / "20260918_101010_flat"
+        nested = flat / "20260919_101010_logs"
+        nested.mkdir(parents=True)
+        for directory in (flat, nested):
+            (directory / "feedback.json").write_text(json.dumps({"machineName": "FLAT"}), encoding="utf-8")
+        incomplete = share / "20260918_111111_legacy"
+        (incomplete / "logs").mkdir(parents=True)
+        (incomplete / "logs" / "feedback.json").write_text("{}", encoding="utf-8")
+        (incomplete / "20260919_101010_logs").mkdir()
+        (incomplete / "20260919_111111_data" / "feedback.json").mkdir(parents=True)
+
+        result = self._run("-List", "-Source", "Local", "-LocalRoot", str(share))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = json.loads(result.stdout)["items"]
+        self.assertCountEqual([row["feedback_id"] for row in rows], [FEEDBACK_ID, flat.name, incomplete.name])
+        selected = self._run("-Latest", "-Machine", machine.name, "-Source", "Local", "-LocalRoot", str(share))
+        self.assertEqual(selected.returncode, 0, selected.stderr)
+        details = json.loads(selected.stdout)
+        self.assertEqual(Path(details["Directory"]), record)
+        self.assertEqual(details["ReceivedAtBeijing"], "2026-09-16 14:30:00")
 
     def test_explicit_api_key_remains_available(self):
         self.environment["COLORVISION_FEEDBACK_API_KEY"] = "isolated-test-key"

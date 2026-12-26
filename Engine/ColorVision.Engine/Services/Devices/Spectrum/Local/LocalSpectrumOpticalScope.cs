@@ -154,13 +154,13 @@ internal sealed class LocalSpectrumOpticalScope
 // only confirmations from the other wheel on this open connection identify the ND calibration.
 internal sealed class LocalSpectrumDualWheel
 {
-    private readonly LocalCfwPortSession session;
+    private readonly LocalSpectrumWheelBinding binding;
     private readonly int ndStart, ndEnd;
     internal int MeasurementPort { get; }
 
     internal LocalSpectrumDualWheel(LocalSpectrumWheelBinding binding, ConfigSpectrum config)
     {
-        session = binding.Device.LocalSession;
+        this.binding = binding;
         int total = binding.Connection.Ports;
         int split = binding.Device.DisplayConfig.SecondWheelStart;
         MeasurementPort = config.ShutterCfg.MeasurementPort;
@@ -174,9 +174,29 @@ internal sealed class LocalSpectrumDualWheel
 
     internal bool IsNdPort(int port) => port >= ndStart && port < ndEnd;
 
-    internal int ResolveNdPort(int observed) => IsNdPort(observed) ? observed
-        : session.LastConfirmedInRange(ndStart, ndEnd)
-            ?? throw new InvalidOperationException("本次连接尚未确认 ND 轮档位，请先切换到所需 ND 档位再测量。");
+    internal int? ConfirmedNdPort(int observed) => IsNdPort(observed) ? observed
+        : binding.Device.LocalSession.LastConfirmedInRange(ndStart, ndEnd);
+
+    // The selection is only a destination. Never treat it as a readback or default to the first group.
+    internal int InitialNdTarget(ConfigSpectrum config, int[]? autoPorts)
+    {
+        int target;
+        if (autoPorts != null && config.NDConfig.EnableResetND)
+            target = autoPorts[0];
+        else
+        {
+            var groups = config.CalibrationGroups.Where(group =>
+                string.Equals(group.GroupName, config.ActiveCalibrationGroupName, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+            if (string.IsNullOrWhiteSpace(config.ActiveCalibrationGroupName) || groups.Length != 1)
+                throw new InvalidOperationException("本次连接尚未确认 ND 轮档位，请选择唯一的光谱标定分组或手动切换 ND 档位。");
+            target = groups[0].NDHoleIndex;
+        }
+        if (!IsNdPort(target) || binding.Holes.Count(hole => hole.Index == target) != 1)
+            throw new InvalidOperationException("无法确定初始 ND 档位，请检查光谱标定分组关联的 ND 孔位和双轮映射，或手动切换 ND 档位。");
+        if (autoPorts != null && !autoPorts.Contains(target))
+            throw new InvalidOperationException($"初始 ND 孔位 {target} 未配置倍率。");
+        return target;
+    }
 }
 
 internal sealed class LocalSpectrumWheelBinding

@@ -62,13 +62,28 @@ def list_update_requests(get_db, *, machine: str, component_type: str, page: int
     return {"items": [dict(row) for row in rows], "page": page, "pageSize": page_size, "total": total}
 
 
+_APP_CHECK_FILTER = """
+    device_id = ? AND component_type = 'app' AND request_kind = 'check'
+    AND client_version IS NOT NULL AND client_version != ''
+    AND (status BETWEEN 200 AND 299 OR status = 304)
+"""
+
+
+def latest_app_check_source(db, device_id: str) -> dict | None:
+    row = db.execute(f"""
+        SELECT requested_at AS requestedAt, report_ip AS reportIp, report_location AS reportLocation
+        FROM update_request_log
+        WHERE {_APP_CHECK_FILTER} AND report_ip > ''
+        ORDER BY requested_at DESC, id DESC LIMIT 1
+    """, (device_id,)).fetchone()
+    return dict(row) if row else None
+
+
 def _app_version_spans(db, device_id: str):
-    rows = db.execute("""
+    rows = db.execute(f"""
         SELECT id, requested_at, client_version, report_ip, report_location
         FROM update_request_log
-        WHERE device_id = ? AND component_type = 'app' AND request_kind = 'check'
-            AND client_version IS NOT NULL AND client_version != ''
-            AND (status BETWEEN 200 AND 299 OR status = 304)
+        WHERE {_APP_CHECK_FILTER}
         ORDER BY requested_at DESC, id DESC
     """, (device_id,))
     for version, observations in groupby(rows, key=lambda row: row["client_version"]):

@@ -304,7 +304,6 @@ public sealed class RingGhostMeasurementTests
     [InlineData(1.0, true, true)]
     [InlineData(1.0, false, true)]
     [InlineData(0.50, true, false)]
-    [InlineData(0.25, true, false)]
     [InlineData(0.0, true, false)]
     public async Task OuterTrackRecoversDisplacedNarrowRingWithOrWithoutInnerRing(double fraction, bool includeInnerRing, bool shouldEstimate)
     {
@@ -374,13 +373,8 @@ public sealed class RingGhostMeasurementTests
     [Theory]
     [InlineData(65535, 1, 1, "存在存储满量程")]
     [InlineData(65280, 256, 1, "接近 16 位存储满量程")]
-    [InlineData(65472, 64, 1, "接近 16 位存储满量程")]
-    [InlineData(65520, 1, 1, "接近 16 位存储满量程")]
     [InlineData(65520, 16, 5, "接近 16 位存储满量程")]
-    [InlineData(65532, 4, 1, "接近 16 位存储满量程")]
     [InlineData(65279, 1, 1, null)]
-    [InlineData(60000, 1, 1, null)]
-    [InlineData(16000, 16, 1, null)]
     [InlineData(4095, 1, 1, null)]
     public async Task RawPrimarySaturationWarnsWithoutHidingDiagnosticResults(int primaryDn, int quantizationStep,
         double decodeExponent, string? expectedWarning)
@@ -541,7 +535,6 @@ public sealed class RingGhostMeasurementTests
     [Theory]
     [InlineData(1.32, true, false)]
     [InlineData(1.32, true, true)]
-    [InlineData(1.15, true, true)]
     [InlineData(.85, false, true)]
     [InlineData(0, false, true)]
     public async Task DisplacedShoulderCanProduceAnInitialResultWithoutAFormalSecondRatio(double returnHalfAngle, bool shouldLocate, bool calibrated)

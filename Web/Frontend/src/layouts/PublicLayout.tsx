@@ -163,7 +163,7 @@ export function PublicLayout({
                 </button>
               </DisclosureMenu>
             ) : (
-              <Link to="/login?next=/account" className="site-account-button" aria-label={authEntryLabel}>
+              <Link to="/login" className="site-account-button" aria-label={authEntryLabel}>
                 <LoginOutlined aria-hidden />
                 <span className="site-account-label">{authEntryLabel}</span>
               </Link>

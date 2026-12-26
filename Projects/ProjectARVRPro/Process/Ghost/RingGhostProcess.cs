@@ -88,10 +88,12 @@ internal static class RingGhostBatchResults
 
 public sealed class RingGhostProcess : ProcessWithRecipeBase<RingGhostProcessConfig, RingGhostRecipeConfig>
 {
+    internal string OutputKey => KeyedTestResultDictionary.NormalizeKey(Config.OutputKey, "RingGhost");
+
     public override Task<bool> Execute(IProcessExecutionContext ctx)
     {
         if (ctx?.Batch == null || ctx.Result == null || ctx.ObjectiveTestResult == null) return Task.FromResult(false);
-        var saved = new RingGhostViewTestResult { OutputKey = KeyedTestResultDictionary.NormalizeKey(Config.OutputKey, "RingGhost") };
+        var saved = new RingGhostViewTestResult { OutputKey = OutputKey };
         try
         {
             var input = RingGhostBatchResults.Resolve(ctx);
@@ -124,7 +126,7 @@ public sealed class RingGhostProcess : ProcessWithRecipeBase<RingGhostProcessCon
     public override Task<bool> ExecuteFailure(IProcessExecutionContext ctx)
     {
         if (ctx?.Result == null || ctx.ObjectiveTestResult == null) return Task.FromResult(false);
-        Fail(ctx, new() { OutputKey = KeyedTestResultDictionary.NormalizeKey(Config.OutputKey, "RingGhost") },
+        Fail(ctx, new() { OutputKey = OutputKey },
             string.IsNullOrWhiteSpace(ctx.Result.Msg) ? "鬼影流程未成功完成。" : ctx.Result.Msg);
         return Task.FromResult(false);
     }

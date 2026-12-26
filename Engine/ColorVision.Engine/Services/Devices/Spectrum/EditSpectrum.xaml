@@ -7,7 +7,7 @@
         xmlns:hc="https://handyorg.github.io/handycontrol"
         Title="{x:Static properties:Resources.SpectrumEditorTitle}"
         Width="780" Height="560" MinWidth="680" MinHeight="480"
-        WindowStartupLocation="CenterOwner" Background="{DynamicResource GlobalBackground}"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
         SnapsToDevicePixels="True" UseLayoutRounding="True">
     <Window.Resources>
         <ResourceDictionary>

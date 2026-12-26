@@ -8,6 +8,36 @@ namespace ColorVision.UI.Tests;
 
 public sealed class GhostMeasurementTests
 {
+    [Fact]
+    public async Task IsolatedNoiseContributesToOutsideEnergyWithoutSuppressingTheEligibleTarget()
+    {
+        const int width = 256, height = 256, noiseCount = 2048;
+        var pixels = new float[width * height];
+        pixels[128 * width + 128] = .75f;
+        for (int i = 0; i < noiseCount; i++)
+            pixels[2 * (i / 64) * width + 2 * (i % 64)] = .125f;
+        for (int y = 201; y < 206; y++)
+            Array.Fill(pixels, .5f, y * width + 19, 5);
+
+        using var image = new AlgorithmImageBuffer(width, height, width * sizeof(float), AlgorithmImageFormat.Gray32Float,
+            MemoryMarshal.AsBytes(pixels.AsSpan()).ToArray());
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.Ghost, new GhostMeasurementParameters { MinimumArea = 3 }),
+            Inputs = [new AlgorithmInput { Name = "source", Image = image }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local,
+        });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var row = Assert.Single(result.GetArtifact<AlgorithmTableArtifact>("stray-light-candidates")!.Rows);
+        Assert.Equal(25, row["area_px2"].GetInt32());
+        Assert.Equal(21, row["x_px"].GetDouble());
+        Assert.Equal(203, row["y_px"].GetDouble());
+        Assert.Equal(25 * .5 / .75, row["energyOverPrimaryRegion"].GetDouble());
+        var metrics = result.GetArtifact<AlgorithmMeasurementArtifact>("summary-1")!.Measurements;
+        Assert.Equal((noiseCount * .125 + 25 * .5) / .75, metrics.Single(m => m.Name == "outside_integral_over_primary_region").Value);
+    }
+
     [Theory]
     [InlineData(0f)]
     [InlineData(.0625f)]

@@ -171,7 +171,7 @@ public class SMUBaseNode : CVBaseServerNode, ICVLoopNextNode
 	protected override void DispatchRemoteCommand(CVTransAction trans, MQActionEvent action, CVBaseEventCmd command)
 	{
 		var start = trans.trans_action.StartNode;
-		RemoteFlowResultTracking.TrackRegistered(trans.trans_action, start, action, command, RemoteResultBinderOverride);
+		RemoteFlowResultTracking.TrackRegistered(trans.trans_action, start, action, command);
 		CVMQTTRequest request = command.cmd;
 		var target = new RemoteTarget(action.Topic, request.ServiceCode, request.DeviceCode);
 		SMUChannelType? channel = (request.Data as SMUData)?.Channel;
@@ -200,10 +200,10 @@ public class SMUBaseNode : CVBaseServerNode, ICVLoopNextNode
 		});
 	}
 
-	internal static void DispatchRemoteSweep(CVTransAction trans, MQActionEvent action, CVBaseEventCmd command, RemoteFlowResultBinder binder)
+	internal static void DispatchRemoteSweep(CVTransAction trans, MQActionEvent action, CVBaseEventCmd command)
 	{
 		var start = trans.trans_action.StartNode;
-		RemoteFlowResultTracking.TrackRegistered(trans.trans_action, start, action, command, binder);
+		RemoteFlowResultTracking.TrackRegistered(trans.trans_action, start, action, command);
 		var target = new RemoteTarget(action.Topic, command.cmd.ServiceCode, command.cmd.DeviceCode);
 		var channel = (command.cmd.Data as SMUSweepParam)?.DeviceParam?.Channel;
 		start.PublishWithDeferredCleanup(action, (publisher, _) =>

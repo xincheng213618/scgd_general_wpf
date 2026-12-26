@@ -3,8 +3,8 @@ knowledge_id: "projects.arvr-pro-lux-export"
 knowledge_type: "guide"
 status: "current"
 summary: "在 ARVRPro 客户报表中配置 LUX Current/Legacy 逐项 CSV，说明单 SN 文件、默认判定和两种格式的兼容边界。"
-aliases: ["LUX CSV", "LUX Current", "LUX Legacy", "LUX_Current_CSV", "LUX_Legacy_CSV", "旧Lux导出", "CSV导出格式", "保存客户报表", "一个SN一个文件"]
-code_paths: ["Projects/ProjectARVRPro/Exports/Lux/", "Projects/ProjectARVRPro/Exports/CustomTestResultExportService.cs", "Projects/ProjectARVRPro/Exports/ITestResultCustomExporter.cs", "Projects/ProjectARVRPro/Exports/CustomTestResultExportOptions.cs", "Projects/ProjectARVRPro/ARVRWindow.CustomerExports.cs", "Projects/ProjectARVRPro/ARVRWindow.Lux.cs", "Projects/ProjectARVRPro/ViewResultManager.cs"]
+aliases: ["LUX CSV", "LUX Current", "LUX Legacy", "LUX_Current_CSV", "LUX_Legacy_CSV", "SZ_CSV", "狮子报表", "旧Lux导出", "CSV导出格式", "保存客户报表", "一个SN一个文件"]
+code_paths: ["Projects/ProjectARVRPro/Exports/Lux/", "Projects/ProjectARVRPro/Exports/Sz/", "Projects/ProjectARVRPro/Exports/CustomTestResultExportService.cs", "Projects/ProjectARVRPro/Exports/ITestResultCustomExporter.cs", "Projects/ProjectARVRPro/Exports/CustomTestResultExportOptions.cs", "Projects/ProjectARVRPro/ARVRWindow.CustomerExports.cs", "Projects/ProjectARVRPro/ARVRWindow.Lux.cs", "Projects/ProjectARVRPro/ViewResultManager.cs"]
 related: ["projects.lux-protocol", "projects.arvr-pro", "projects.arvr-pro-processes"]
 ---
 
@@ -17,6 +17,8 @@ SZ 启用[杂散光解析](./project-arvr-pro-processes.md#杂散光-poi)后，�
 SZ 导出实测的水平、垂直、对角 FOV，省略未测项。独立绿图按输出 Key 写入 `Test_Screen`，例如 `FOV_Green`。输出 Key 为 `White` 时对应 `W255` 分组。棋盘格优先使用已保存的均值，缺项时按保存的行列、左上角颜色和实测 POI 坐标计算原始白格、黑格均值。无法计算时对应值留空并记 `fail`。对比度沿用流程结果。
 
 SZ 的 `W255` 分组写入 `Maximum_Luminance` 和 `Minimum_Luminance`（`cd/m^2`），沿用已测值、Recipe 限值和判定，历史结果缺项时省略对应行。
+
+狮子（`SZ_CSV`）的 `Test_item` 保留半角括号。点位色度后缀为 `(u)`、`(v)`，例如 `Light_max` 的 `P_9(u)`、`P_9(v)` 和固定白场的 `P9(u)`、`P9(v)`。D65 色差项使用 `Color_Center_RMS_To_D65(DeltaUV)`，避免按不同编码读取时 `Δ` 显示乱码。固定白场和旧结果中带单引号的中心坐标名使用 `Center_CIE_1976Chromatic_Coordinates_u` 和 `Center_CIE_1976Chromatic_Coordinates_v`。按名称取值的程序需同步点位、中心坐标及 D65 色差名称。测量仍使用 CIE 1976 u′、v′，均匀性名称及 LUX Current / Legacy 均保持原样。
 
 ## 现场配置
 
@@ -52,7 +54,7 @@ SZ 的 [MTFHV 0478_5](./project-arvr-pro-processes.md) 默认画面为 `MTFHV047
 
 048、058 流程在客户报表中均只输出所选 LUX 格式的 54 项。水平、垂直平均值沿用当前结果和限值，原始四分量使用本次流程快照中的原值，缺少快照时使用报表默认值。不同处理类型及各次未命名结果分别匹配，058 的自定义输出 Key 取最新快照。采样位置取自流程保存的点位 Key，048 和 058 决定报表点位名称。
 
-W255 的九点取值兼容 `P1` 与 `P_1`。LUX 和 SZ 的 `Average_Luminance` 优先使用快照保存的平均亮度、限值和判定。旧快照缺项时取白场 POI 的 Y 均值，没有 POI 时保持默认值，无效亮度不会被过滤成有效平均值。中心 u′ 统一为 `Center_CIE_1976Chromatic_Coordinates_u'`，只输出一项。棋盘格从本次流程快照读取 POI 明细、对比度和限值，默认分组按点数对应旧 `Chessborad_4x4` / `Chessborad_5x5` / `Chessborad_6x6`，自定义输出 Key 保留。畸变与光学中心保留旧项目名称。
+W255 的九点取值兼容 `P1` 与 `P_1`。LUX 和 SZ 的 `Average_Luminance` 优先使用快照保存的平均亮度、限值和判定。旧快照缺项时取白场 POI 的 Y 均值，没有 POI 时保持默认值，无效亮度不会被过滤成有效平均值。LUX Current 和 Legacy 的中心 u′ 统一为 `Center_CIE_1976Chromatic_Coordinates_u'`，只输出一项。棋盘格从本次流程快照读取 POI 明细、对比度和限值，默认分组按点数对应旧 `Chessborad_4x4` / `Chessborad_5x5` / `Chessborad_6x6`，自定义输出 Key 保留。畸变与光学中心保留旧项目名称。
 
 LUX 和 SZ 将默认视场角合并到 `W255` 分组。仅运行 White 51 时沿用这一分组。同时存在 `White` 和 `W51` 两个视场角画面时，`White` 并入 `W255`，`W51` 单独输出。黑场按输出 Key 分组，默认 `Black`。每个画面只导出一次。
 

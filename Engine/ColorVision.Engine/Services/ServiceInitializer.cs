@@ -1,7 +1,7 @@
 #pragma warning disable CS1998
 using ColorVision.Database;
 using ColorVision.Engine.Messages;
-using ColorVision.Engine.Services.Devices.Camera;
+using ColorVision.Engine.Services.Devices;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.RC;
 using ColorVision.UI;
@@ -66,7 +66,7 @@ namespace ColorVision.Engine.Services
             phaseStopwatch.Restart();
             if (MySqlSetting.IsConnect) cvCameraCSLib.InitResource(IntPtr.Zero, IntPtr.Zero);
             long cameraResourceMilliseconds = phaseStopwatch.ElapsedMilliseconds;
-            await dispatcher.InvokeAsync(() => OpenLocalCamerasAtStartup(serviceManager), DispatcherPriority.Background);
+            await dispatcher.InvokeAsync(() => ConnectLocalDevicesAtStartup(serviceManager), DispatcherPriority.Background);
             totalStopwatch.Stop();
             log.Info($"Service initialization completed. PhysicalCameras={physicalCameraMilliseconds}ms, " +
                 $"Hierarchy={serviceHierarchyMilliseconds}ms, PendingUpdates={pendingUpdatesMilliseconds}ms, " +
@@ -74,7 +74,7 @@ namespace ColorVision.Engine.Services
                 $"Total={totalStopwatch.ElapsedMilliseconds}ms.");
         }
 
-        internal static void OpenLocalCamerasAtStartup(ServiceManager manager)
+        internal static void ConnectLocalDevicesAtStartup(ServiceManager manager)
         {
             // A MySQL workstation can receive its first directory after startup. Never reopen on later refreshes.
             if (!manager.HasLoadedDirectory)
@@ -83,29 +83,31 @@ namespace ColorVision.Engine.Services
                 return;
             }
 
-            foreach (var camera in manager.DeviceServices.OfType<DeviceCamera>())
+            foreach (var device in manager.DeviceServices.ToArray())
             {
-                var backend = camera.CameraBackend;
-                if (camera.IsDisposed || camera.IsConfigurationRetired || !camera.Config.IsAutoOpen ||
-                    !backend.PreferLocal || backend.LocalOwned || backend.VideoOwned || backend.ServiceMayOwnCamera || backend.IsCommandRunning)
-                    continue;
-                try
-                {
-                    var config = camera.Config;
-                    var record = camera.OpenLocalCamera(config.CameraID, config.TakeImageMode, (int)config.ImageBpp);
-                    record.TerminalStateCommitted += state =>
-                    {
-                        if (state != MsgRecordState.Success)
-                            log.Warn($"Local camera startup open failed. Device={camera.Code}, Reason={record.MsgReturn?.Message}");
-                    };
-                }
-                catch (Exception ex) { log.Warn($"Local camera startup open failed. Device={camera.Code}", ex); }
+                if (device.IsConfigurationRetired || device is not ILocalAutoConnect local) continue;
+                _ = ConnectAsync(device, local);
             }
 
             void OnDirectoryLoaded(object? sender, EventArgs args)
             {
                 manager.ServiceChanged -= OnDirectoryLoaded;
-                OpenLocalCamerasAtStartup(manager);
+                ConnectLocalDevicesAtStartup(manager);
+            }
+
+            static async Task ConnectAsync(DeviceService device, ILocalAutoConnect local)
+            {
+                string deviceCode = device.Code;
+                try
+                {
+                    var record = local.TryConnectAtStartup();
+                    if (record == null) return;
+                    log.Info($"Local startup connection requested. Device={deviceCode}");
+                    var state = await (record.WorkerCompletion ?? record.LegacyNotificationCompletion).ConfigureAwait(false);
+                    if (state != MsgRecordState.Success)
+                        log.Warn($"Local startup connection failed. Device={deviceCode}, Reason={record.MsgReturn?.Message}");
+                }
+                catch (Exception ex) { log.Warn($"Local startup connection failed. Device={deviceCode}", ex); }
             }
         }
     }

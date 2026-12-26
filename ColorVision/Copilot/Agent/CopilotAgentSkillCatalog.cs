@@ -31,8 +31,6 @@ namespace ColorVision.Copilot
         internal string SearchRootPath { get; init; } = string.Empty;
 
         internal CopilotAgentSkillSourceKind SourceKind { get; init; }
-
-        internal bool IsBuiltIn => SourceKind == CopilotAgentSkillSourceKind.BuiltIn;
     }
 
     public static class CopilotAgentSkillCatalog

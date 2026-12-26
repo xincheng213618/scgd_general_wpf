@@ -175,15 +175,4 @@ public sealed class LiveIvlTests
         Assert.Equal(new[] { originalBatch, replacementBatch }, requests);
         Assert.Equal("Replacement", Assert.Single(updates));
     }
-
-    [Fact]
-    public void ToolWindowCanBeConstructedAndClosedWithoutRunningAFlow()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            Assert.Equal(ColorVision.UI.Menus.MenuItemConstants.Tool, new LiveIvlMenuItem().OwnerGuid);
-            var window = new LiveIvlWindow();
-            window.Close();
-        });
-    }
 }

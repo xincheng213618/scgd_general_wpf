@@ -167,7 +167,7 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
             FovMeasurement? measurement = saved.Value<string>("MeasurementMode") switch
             {
                 nameof(FovMeasurementMode.CurvedBoundary) when LocalLuminousAreaResultPersistence.ReadBoundary(saved["Boundary"]) is { } boundary =>
-                    FovCalculator.CalculateFromBoundary(boundary, distance, angle, null, string.Empty).Measurement,
+                    FovCalculator.CalculateFromSavedEndpoints(boundary, distance, angle),
                 null or nameof(FovMeasurementMode.FourCorners) when saved["Corners"]?.ToObject<LuminousAreaPoint[]>() is { Length: 4 } corners =>
                     FovCalculator.Calculate(corners, distance, angle),
                 _ => null

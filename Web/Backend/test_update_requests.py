@@ -23,13 +23,15 @@ class UpdateRequestTests(unittest.TestCase):
         self.client = fixture.client
         self.app = fixture.app
         self.config = {"secret_key": "isolated-test-key"}
-        recorder = AccessAnalyticsRecorder(background_worker=False)
+        self.recorder = AccessAnalyticsRecorder(flush_interval_seconds=0.05)
+        self.addCleanup(self.recorder.close)
         register_update_request_tracking(self.app, SimpleNamespace(
-            cache=self.cache, active_config=self.config, access_recorder=recorder, active_db_path=self.cache.db_path,
+            cache=self.cache, active_config=self.config, access_recorder=self.recorder, active_db_path=self.cache.db_path,
         ))
         set_published_app_version(self.cache, fixture.storage, fixture.version)
 
     def rows(self, **filters):
+        self.assertTrue(self.recorder.flush(), self.recorder.status())
         return list_update_requests(
             self.cache.get_read_db, machine=filters.get("machine", ""), component_type="", page=1, page_size=50,
         )["items"]

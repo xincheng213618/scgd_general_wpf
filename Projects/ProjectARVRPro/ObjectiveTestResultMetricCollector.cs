@@ -1,4 +1,6 @@
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.Black;
+using ProjectARVRPro.Process.KeyedResults;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using ProjectARVRPro.Process.OpticCenter;
 using System.Collections;
@@ -55,7 +57,8 @@ namespace ProjectARVRPro
                     continue;
                 }
 
-                if (property.Name == nameof(ObjectiveTestResult.BlackTestResult) && result.HasKeyedBlackResult())
+                if (property.Name == nameof(ObjectiveTestResult.BlackTestResult) &&
+                    KeyedTestResultDictionary.HasValue(result.BlackTestResults, BlackProcessConfig.DefaultKey))
                     continue;
 
                 if (property.Name == nameof(ObjectiveTestResult.ChessboardTestResult) &&
@@ -86,18 +89,34 @@ namespace ProjectARVRPro
             }
 
             CollectDynamicItems(result.DynamicTestResults, addMetric);
+            if (result.Mtf048 != null)
+                foreach (var row in result.Mtf048.GetRows())
+                    addMetric(row.TestScreen, row.TestItem, row.MetricValue);
             CollectKeyedObjects(result.DynamicMTFHV058TestResults, addMetric);
             if (result.MTFHV0478_5TestResults != null)
                 foreach (var (screen, mtf) in result.MTFHV0478_5TestResults)
                     foreach (var item in mtf?.Items ?? [])
                         AddItem(screen, item.Name, item, addMetric);
+            if (result.CustomMTFTestResults != null)
+            {
+                foreach (var (screen, items) in result.CustomMTFTestResults)
+                {
+                    if (items == null) continue;
+                    foreach (var (name, item) in items)
+                        if (item != null)
+                            AddItem(screen, name, item, addMetric);
+                }
+            }
             CollectKeyedObjects(result.MTFH07TestResults, addMetric);
             CollectKeyedObjects(result.MTFV07TestResults, addMetric);
             CollectKeyedObjects(result.LuminanceChromaticityTestResults, addMetric);
             CollectKeyedObjects(result.LuminanceChromaticityYWTestResults, addMetric);
             CollectKeyedObjects(result.FieldOfViewTestResults, addMetric);
             CollectKeyedObjects(result.BlackTestResults, addMetric);
+            CollectKeyedObjects(result.DistortionTestResults, addMetric);
+            CollectKeyedObjects(result.OpticCenterTestResults, addMetric);
             CollectKeyedObjects(result.RingGhostTestResults, addMetric);
+            CollectKeyedObjects(result.LineGhostTestResults, addMetric);
             if (result.StrayLightTestResults != null)
             {
                 foreach (var (screen, item) in result.StrayLightTestResults)
@@ -121,20 +140,26 @@ namespace ProjectARVRPro
 
         private static bool IsSeparatelyCollectedProperty(string propertyName)
         {
-            return propertyName == nameof(ObjectiveTestResult.DynamicTestResults) ||
+            return propertyName == nameof(ObjectiveTestResult.OpticalCalibration) ||
+                   propertyName == nameof(ObjectiveTestResult.Mtf048) ||
+                   propertyName == nameof(ObjectiveTestResult.DynamicTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.DemuraTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.DynamicPoixyuvDatas) ||
                    propertyName == nameof(ObjectiveTestResult.DynamicScreenDefectResults) ||
                    propertyName == nameof(ObjectiveTestResult.DynamicRgbCrossResults) ||
                    propertyName == nameof(ObjectiveTestResult.DynamicMTFHV058TestResults) ||
                    propertyName == nameof(ObjectiveTestResult.MTFHV0478_5TestResults) ||
+                   propertyName == nameof(ObjectiveTestResult.CustomMTFTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.MTFH07TestResults) ||
                    propertyName == nameof(ObjectiveTestResult.MTFV07TestResults) ||
                    propertyName == nameof(ObjectiveTestResult.LuminanceChromaticityTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.LuminanceChromaticityYWTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.FieldOfViewTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.BlackTestResults) ||
+                   propertyName == nameof(ObjectiveTestResult.DistortionTestResults) ||
+                   propertyName == nameof(ObjectiveTestResult.OpticCenterTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.RingGhostTestResults) ||
+                   propertyName == nameof(ObjectiveTestResult.LineGhostTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.StrayLightTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.DragGhostTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.ChessboardTestResults);

@@ -647,16 +647,21 @@ namespace ColorVision.Update
                 yield break;
 
             yield return Path.Combine(directory, canonicalFileName);
-            string canonicalStem = Path.GetFileNameWithoutExtension(canonicalFileName);
             string extension = Path.GetExtension(canonicalFileName);
             foreach (string path in Directory.EnumerateFiles(directory, $"*{extension}", SearchOption.TopDirectoryOnly)
-                .Where(path => DownloadPathResolver.IsCollisionVariant(Path.GetFileName(path), canonicalFileName)
-                    || IsLegacyApplicationDownloadVariant(Path.GetFileNameWithoutExtension(path), canonicalStem))
+                .Where(path => !Path.GetFileName(path).Equals(canonicalFileName, StringComparison.OrdinalIgnoreCase)
+                    && IsApplicationPackageName(Path.GetFileName(path), canonicalFileName))
                 .OrderByDescending(File.GetLastWriteTimeUtc))
             {
                 yield return path;
             }
         }
+
+        internal static bool IsApplicationPackageName(string fileName, string canonicalName) =>
+            string.Equals(fileName, canonicalName, StringComparison.OrdinalIgnoreCase)
+            || DownloadPathResolver.IsCollisionVariant(fileName, canonicalName)
+            || (string.Equals(Path.GetExtension(fileName), Path.GetExtension(canonicalName), StringComparison.OrdinalIgnoreCase)
+                && IsLegacyApplicationDownloadVariant(Path.GetFileNameWithoutExtension(fileName), Path.GetFileNameWithoutExtension(canonicalName)));
 
         private static bool IsLegacyApplicationDownloadVariant(string candidateStem, string canonicalStem)
         {
@@ -845,7 +850,7 @@ namespace ColorVision.Update
             }
         }
 
-        private static Version? GetIncrementalPackageVersion(string filePath)
+        internal static Version? GetIncrementalPackageVersion(string filePath)
         {
             string temporaryDirectory = Path.Combine(Path.GetTempPath(), $"ColorVisionPackageVersion-{Guid.NewGuid():N}");
             try
@@ -953,7 +958,8 @@ namespace ColorVision.Update
             bool restartApplication,
             bool allowElevationFallback,
             bool showErrors,
-            string? historySource = null)
+            string? historySource = null,
+            Version? expectedHostVersion = null)
         {
             string? tempRoot = null;
             ExitUpdateHandoffState? handoffState = null;
@@ -1021,6 +1027,8 @@ namespace ColorVision.Update
 
                 string hostAssembly = Path.Combine(stageDirectory, Path.GetFileName(typeof(AutoUpdater).Assembly.Location));
                 Version? targetHost = File.Exists(hostAssembly) ? AssemblyName.GetAssemblyName(hostAssembly).Version : CurrentVersion;
+                if (expectedHostVersion != null && targetHost != expectedHostVersion)
+                    throw new InvalidDataException(DisplayText.Get("安装包内的主程序版本与所选版本不一致。"));
                 PluginUpdater.ValidateStagedPlugins(manifestPluginStageDirectory, installedPluginsDirectory, manifestPluginIds, targetHost);
 
                 using var operation = ApplicationUpdateOperation.Begin(onExit: !restartApplication);
@@ -1032,10 +1040,7 @@ namespace ColorVision.Update
                 PluginUpdater.PrepareInstalledPluginBackups(installedPluginsDirectory, manifestPluginIds);
 
                 TimeSpan? privilegeTimeout = allowElevationFallback ? null : TimeSpan.FromSeconds(3);
-                string serviceHostPackageDirectory = Path.Combine(stageDirectory, "ServiceHost");
-                string? availableServiceHostPackageDirectory = File.Exists(Path.Combine(serviceHostPackageDirectory, ServiceHostProtocol.ExecutableName))
-                    ? serviceHostPackageDirectory
-                    : null;
+                string? availableServiceHostPackageDirectory = PrepareServiceHostPackage(tempRoot, programDirectory, ServiceHostProtocol.InstallDirectory);
                 bool canUpdateWithoutElevation = ApplicationUpdatePrivilegeBroker.TryPrepareApplicationDirectory(
                     availableServiceHostPackageDirectory,
                     privilegeTimeout);
@@ -1063,7 +1068,7 @@ namespace ColorVision.Update
                     executableName,
                     Environment.ProcessId,
                     handoffState,
-                    repairServiceHost: !canUpdateWithoutElevation,
+                    repairServiceHost: !canUpdateWithoutElevation && availableServiceHostPackageDirectory != null,
                     restartApplication: restartApplication,
                     scanProtectionId: scanProtectionId,
                     installed: installed);
@@ -1110,6 +1115,21 @@ namespace ColorVision.Update
             {
                 log.Debug($"Failed to delete unused update stage '{tempDirectory}': {ex.Message}");
             }
+        }
+
+        internal static string? PrepareServiceHostPackage(string updateRoot, string programDirectory, string installedServiceDirectory)
+        {
+            string stageDirectory = Path.Combine(updateRoot, "ColorVision");
+            string stagedHost = Path.Combine(stageDirectory, "ServiceHost");
+            if (ApplicationUpdateFilePreparation.ShouldKeepNewerServiceHost(stageDirectory, programDirectory, installedServiceDirectory))
+            {
+                // The temporary update root is private to this handoff. Exclude the older package from
+                // the app copy, the self-update request and the elevated repair fallback together.
+                Directory.Move(stagedHost, Path.Combine(updateRoot, "SkippedServiceHost"));
+                log.Info("Keeping the newer ColorVisionServiceHost during application update.");
+                return null;
+            }
+            return File.Exists(Path.Combine(stagedHost, ServiceHostProtocol.ExecutableName)) ? stagedHost : null;
         }
 
         private static int RemoveShellExtensionFilesFromUpdateStage(string stageDirectory)
@@ -1172,9 +1192,21 @@ namespace ColorVision.Update
             sb.AppendLine("if errorlevel 1 goto fail");
             sb.AppendLine();
             ApplicationUpdateJournal.AppendBegin(sb, handoffState);
+
+            // Neither locked-DLL preparation nor a partially completed bulk copy may publish
+            // the new host before its dependencies. CurrentVersion comes from ColorVision.dll.
+            const string hostSuffix = ".cv-update-%UPDATE_TOKEN%.new";
+            string[] hostFiles = new[] { "ColorVision.exe", "ColorVision.dll" }
+                .Where(name => File.Exists(Path.Combine(stageDirectory, name))).ToArray();
+            foreach (string name in hostFiles)
+                sb.AppendLine($"ren \"%STAGE%\\{name}\" \"{name}{hostSuffix}\" || goto fail");
+
             ApplicationUpdateFilePreparation.AppendToBatch(sb);
             sb.AppendLine("call :copy_application_files");
-            sb.AppendLine("if errorlevel 1 goto fail");
+            sb.AppendLine("if not \"%ERRORLEVEL%\"==\"0\" goto fail");
+            foreach (string name in hostFiles)
+                sb.AppendLine($"call :activate_host_file {name} || goto fail");
+
             var pluginTransaction = new StringBuilder();
             PluginUpdater.AppendPreparedManifestDirectoryTransaction(
                 pluginTransaction,
@@ -1204,6 +1236,7 @@ namespace ColorVision.Update
             sb.AppendLine("set \"ROBOCOPY_LOG=%UPDATE_ROOT%\\robocopy.log\"");
             sb.AppendLine("robocopy \"%STAGE%\" \"%TARGET%\" *.* /E /IS /IT /XF ColorVision.ShellExtension* /NDL /NP /NJH /NJS /R:10 /W:1 >\"%ROBOCOPY_LOG%\" 2>&1");
             sb.AppendLine("set \"ROBOCOPY_EXIT=%ERRORLEVEL%\"");
+            sb.AppendLine("if %ROBOCOPY_EXIT% LSS 0 goto copy_application_files_robocopy_failed");
             sb.AppendLine("if %ROBOCOPY_EXIT% GEQ 8 goto copy_application_files_robocopy_failed");
             sb.AppendLine("del /f /q \"%ROBOCOPY_LOG%\" >nul 2>nul");
             sb.AppendLine("exit /b 0");
@@ -1213,8 +1246,30 @@ namespace ColorVision.Update
             sb.AppendLine("exit /b %ROBOCOPY_EXIT%");
             sb.AppendLine(":copy_application_files_xcopy");
             sb.AppendLine("xcopy /y /e /i \"%STAGE%\\*\" \"%TARGET%\\\" >nul");
-            sb.AppendLine("if errorlevel 1 exit /b 1");
+            sb.AppendLine("exit /b %ERRORLEVEL%");
+            sb.AppendLine();
+            sb.AppendLine(":activate_host_file");
+            sb.AppendLine("set \"HOST_FILE=%TARGET%\\%1\"");
+            sb.AppendLine($"set \"HOST_PENDING=%TARGET%\\%1{hostSuffix}\"");
+            sb.AppendLine("set /a HOST_RETRIES=10");
+            sb.AppendLine(":activate_host_retry");
+            sb.AppendLine("if not exist \"%HOST_PENDING%\" goto activate_host_failed");
+            sb.AppendLine("if exist \"%HOST_FILE%\\\" goto activate_host_failed");
+            sb.AppendLine("move /y \"%HOST_PENDING%\" \"%HOST_FILE%\" >nul 2>>\"%UPDATE_LOG%\"");
+            sb.AppendLine("if not errorlevel 1 exit /b 0");
+            sb.AppendLine("if %HOST_RETRIES% LEQ 0 goto compare_locked_host");
+            sb.AppendLine("set /a HOST_RETRIES-=1");
+            sb.AppendLine("ping -n 2 127.0.0.1 >nul");
+            sb.AppendLine("goto activate_host_retry");
+            // The host was renamed before DLL preparation. Keep an identical locked file here too.
+            sb.AppendLine(":compare_locked_host");
+            sb.AppendLine("\"%SystemRoot%\\System32\\fc.exe\" /b \"%HOST_PENDING%\" \"%HOST_FILE%\" >nul 2>nul");
+            sb.AppendLine("if not \"%ERRORLEVEL%\"==\"0\" goto activate_host_failed");
+            sb.AppendLine("del /f /q \"%HOST_PENDING%\" >nul 2>nul");
             sb.AppendLine("exit /b 0");
+            sb.AppendLine(":activate_host_failed");
+            ExternalUpdateBatchScript.AppendLog(sb, "Failed to replace %1 after application file copy.");
+            sb.AppendLine("exit /b 1");
             sb.AppendLine();
             ApplicationUpdateJournal.AppendPhaseFunction(sb);
             AppendServiceHostRepairBatch(sb);
@@ -1228,6 +1283,8 @@ namespace ColorVision.Update
             sb.AppendLine("exit /b 0");
             sb.AppendLine();
             sb.AppendLine(":fail");
+            foreach (string name in hostFiles)
+                sb.AppendLine($"if not exist \"%TARGET%\\{name}{hostSuffix}\\\" del /f /q \"%TARGET%\\{name}{hostSuffix}\" >nul 2>nul");
             ApplicationUpdateJournal.AppendFailure(sb);
             ExternalUpdateBatchScript.AppendLog(sb, "Application update failed.");
             sb.AppendLine("call :complete_handoff");
@@ -1253,6 +1310,14 @@ namespace ColorVision.Update
             sb.AppendLine(":repair_service_host");
             sb.AppendLine("if not \"%REPAIR_SERVICE_HOST%\"==\"1\" exit /b 0");
             sb.AppendLine("if not exist \"%SERVICE_SOURCE%\\%SERVICE_EXE_NAME%\" exit /b 0");
+            // Another installation may have upgraded the shared service while we waited for exit or UAC.
+            sb.AppendLine("if not exist \"%SERVICE_EXE%\" goto repair_service_host_begin");
+            sb.AppendLine("powershell.exe -NoLogo -NoProfile -NonInteractive -Command \"$ErrorActionPreference='Stop'; "
+                + "$source=(Get-Item -LiteralPath (Join-Path $env:SERVICE_SOURCE $env:SERVICE_EXE_NAME)).VersionInfo.FileVersionRaw; "
+                + "$installed=(Get-Item -LiteralPath $env:SERVICE_EXE).VersionInfo.FileVersionRaw; "
+                + "if ($installed -gt $source) { exit 2 }\"");
+            sb.AppendLine("if errorlevel 1 exit /b 0");
+            sb.AppendLine(":repair_service_host_begin");
             sb.AppendLine("if not exist \"%SERVICE_DEST%\" mkdir \"%SERVICE_DEST%\" >nul 2>nul");
             sb.AppendLine("if not exist \"%SERVICE_DEST%\" exit /b 0");
             sb.AppendLine("call :service_host_log \"Repair started.\"");
@@ -1299,7 +1364,7 @@ namespace ColorVision.Update
             _ = TryRestartApplication(downloadPath, showError: true);
         }
 
-        private static bool TryRestartApplication(string downloadPath, bool showError)
+        internal static bool TryRestartApplication(string downloadPath, bool showError)
         {
             ProcessStartInfo startInfo = new()
             {

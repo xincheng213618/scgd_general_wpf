@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Windows;
 
 namespace ColorVision.ImageEditor.Settings
@@ -9,6 +10,12 @@ namespace ColorVision.ImageEditor.Settings
     public sealed record ImageSettingsAction(string Title, Action Execute)
     {
         public object? SavedSource { get; init; }
+
+        public static ImageSettingsAction[] ProfileDefaults<T>(ImageView view) where T : class, INotifyPropertyChanged, new() =>
+        [
+            new(SettingsText.RestoreDefaults, view.Preferences.ResetProfile<T>),
+            new(SettingsText.SetAsDefault, view.Preferences.SetAsDefault<T>) { SavedSource = view.Preferences.Global<T>() }
+        ];
     }
 
     public sealed class ImageViewSettingsEntry

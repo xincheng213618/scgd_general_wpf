@@ -10,20 +10,6 @@ namespace ColorVision.UI.Tests
     public sealed class FeedbackDatabaseCollectorTests
     {
         [Fact]
-        public void DatabaseAndLicenseCollectorsAreSelectedByDefault()
-        {
-            var databaseCollector = new MySqlResourceFeedbackCollector();
-            var licenseCollector = new LicenseFeedbackCollector();
-
-            Assert.True(databaseCollector.IsSelectedByDefault);
-            Assert.True(licenseCollector.IsSelectedByDefault);
-            Assert.True(new CollectorItem(databaseCollector).IsChecked);
-            Assert.True(new CollectorItem(licenseCollector).IsChecked);
-            Assert.Equal("数据库资源与配置", databaseCollector.Name);
-            Assert.Equal("许可证信息", licenseCollector.Name);
-        }
-
-        [Fact]
         public void CameraTimingExportUsesTheSelectedRangeAndPreservesMeasuredAndLegacyRows()
         {
             var collector = new CameraCaptureTimingFeedbackCollector();

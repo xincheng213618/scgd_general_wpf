@@ -29,11 +29,8 @@ New-Item -ItemType Directory -Path $sourceTarget -Force | Out-Null
 foreach ($name in @('FlowPoiClientDemo.exe', 'FlowPoiClientDemo.exe.config', 'ColorVision.FlowPoi.Client.Net48.dll', 'Newtonsoft.Json.dll')) {
     Copy-Item -LiteralPath (Join-Path $binarySource $name) -Destination $binaryTarget
 }
-New-Item -ItemType Directory -Path (Join-Path $binaryTarget 'Samples') -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $sdkRoot 'Samples\flow-poi-response.json') -Destination (Join-Path $binaryTarget 'Samples')
 foreach ($relative in @(
-    'ColorVision.FlowPoi.Client.Net48.csproj', 'FlowPoiClient.cs', 'FlowPoiResponse.cs', 'README.md', 'API.md', 'LICENSE.txt',
-    'Samples\flow-poi-response.json', 'ThirdPartyNotices\Newtonsoft.Json.LICENSE.md',
+    'ColorVision.FlowPoi.Client.Net48.csproj', 'FlowPoiClient.cs', 'FlowPoiResponse.cs',
     'Demo\FlowPoiClientDemo.csproj', 'Demo\Program.cs',
     'Demo\DemoResultFiles.cs', 'Demo\MainWindow.xaml', 'Demo\MainWindow.xaml.cs'
 )) {
@@ -41,20 +38,21 @@ foreach ($relative in @(
     New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $sdkRoot $relative) -Destination $target
 }
-Copy-Item -LiteralPath (Join-Path $sdkRoot 'README.md') -Destination $stagePath
-foreach ($destination in @($stagePath, $binaryTarget)) {
-    Copy-Item -LiteralPath (Join-Path $sdkRoot 'LICENSE.txt') -Destination $destination
+# Either subdirectory may be handed to a developer on its own.
+$guides = @('AGENTS.md', 'README.md', 'API.md', 'LICENSE.txt')
+foreach ($destination in @($stagePath, $sourceTarget, $binaryTarget)) {
+    foreach ($name in $guides) {
+        Copy-Item -LiteralPath (Join-Path $sdkRoot $name) -Destination $destination
+    }
+    $samples = New-Item -ItemType Directory -Path (Join-Path $destination 'Samples')
+    Copy-Item -LiteralPath (Join-Path $sdkRoot 'Samples\flow-poi-response.json') -Destination $samples.FullName
+    $notices = if ($destination -eq $binaryTarget) { $binaryTarget } else {
+        (New-Item -ItemType Directory -Path (Join-Path $destination 'ThirdPartyNotices')).FullName
+    }
+    Copy-Item -LiteralPath (Join-Path $sdkRoot 'ThirdPartyNotices\Newtonsoft.Json.LICENSE.md') -Destination $notices
 }
-Copy-Item -LiteralPath (Join-Path $sdkRoot 'ThirdPartyNotices\Newtonsoft.Json.LICENSE.md') -Destination $binaryTarget
-Copy-Item -LiteralPath (Join-Path $sdkRoot 'API.md') -Destination $stagePath
-New-Item -ItemType Directory -Path (Join-Path $stagePath 'Samples') -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $sdkRoot 'Samples\flow-poi-response.json') -Destination (Join-Path $stagePath 'Samples')
-New-Item -ItemType Directory -Path (Join-Path $stagePath 'ThirdPartyNotices') -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $sdkRoot 'ThirdPartyNotices\Newtonsoft.Json.LICENSE.md') -Destination (Join-Path $stagePath 'ThirdPartyNotices')
-Compress-Archive -LiteralPath @(
-    $binaryTarget, $sourceTarget, (Join-Path $stagePath 'README.md'), (Join-Path $stagePath 'LICENSE.txt'),
-    (Join-Path $stagePath 'API.md'), (Join-Path $stagePath 'Samples'), (Join-Path $stagePath 'ThirdPartyNotices')
-) -DestinationPath $zipPath -CompressionLevel Optimal
+$entries = $guides + @('Binaries', 'Source', 'Samples', 'ThirdPartyNotices')
+Compress-Archive -LiteralPath ($entries | ForEach-Object { Join-Path $stagePath $_ }) -DestinationPath $zipPath -CompressionLevel Optimal
 
 Write-Output "Package: $zipPath"
 Write-Output "Contents: $stagePath"

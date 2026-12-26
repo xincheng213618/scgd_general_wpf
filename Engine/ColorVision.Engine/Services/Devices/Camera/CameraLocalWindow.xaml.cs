@@ -25,8 +25,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
     public partial class CameraLocalWindow : Window, IDisposable
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(CameraLocalWindow));
-        private readonly CameraRealtimeFramePipeline _localRealtimePipeline = new();
-        private readonly CameraPseudoColorRangePreference _pseudoColorRangePreference;
+        private readonly CameraRealtimeFramePipeline _localRealtimePipeline;
         private bool _disposed;
         private bool _isConnected;
         private bool _isRefreshingCameraIds;
@@ -67,13 +66,14 @@ namespace ColorVision.Engine.Services.Devices.Camera
         public CameraLocalWindow(DeviceCamera deviceCamera, LocalCameraNode? sourceNode = null)
         {
             Device = deviceCamera;
+            _localRealtimePipeline = new CameraRealtimeFramePipeline(deviceCamera.DisplayConfig.RealtimeFocus);
             _configurationTarget = deviceCamera.CaptureConfigurationTarget();
             _sourceNode = sourceNode;
             _isInitializingNodeSettings = sourceNode != null;
             ApplyNodeSettingsToWindow();
             InitializeComponent();
             FovImageViewRunner.BindCamera(ImageView, Device);
-            _pseudoColorRangePreference = new(ImageView.EditorContext.ProcessingContext.DisplayEffects.PseudoColor, Device.DisplayConfig);
+            ImageView.ConfigurationCode = Device.ImageViewConfigurationCode;
             ColorVision.Themes.ThemeManagerExtensions.ApplyCaption(this);
             DataContext = Device;
             Closed += (_, _) => Dispose();
@@ -120,7 +120,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
             if (e.PropertyName is nameof(DisplayCameraConfig.UseHikMvs) or nameof(Configs.ConfigCamera.CameraModel) or nameof(Configs.ConfigCamera.CameraMode))
                 Dispatcher.BeginInvoke(() => { if (!_disposed) UpdateConnectionState(Device.CameraBackend.LocalOwned); });
-            if (_sourceNode == null || _isInitializingNodeSettings || e.PropertyName == nameof(DisplayCameraConfig.PseudoColorAutoRange))
+            if (_sourceNode == null || _isInitializingNodeSettings)
             {
                 return;
             }
@@ -320,7 +320,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             }
         }
 
-        private async Task RefreshCameraIdOptionsAsync(bool showFailureMessage)
+        private async void RefreshCameraIds_Click(object sender, RoutedEventArgs e)
         {
             if (_isRefreshingCameraIds || _isConnected)
             {
@@ -339,10 +339,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 if (modelResult?.Success != true)
                 {
                     log.Warn($"Camera ID scan failed. Model={cameraModel}, Error={modelResult?.ErrorMessage}");
-                    if (showFailureMessage)
-                    {
-                        MessageBox1.Show(Application.Current.GetActiveWindow(), $"{Properties.Resources.GetCameraIdFailed}\n{modelResult?.ErrorMessage}", "ColorVision");
-                    }
+                    MessageBox1.Show(Application.Current.GetActiveWindow(), $"{Properties.Resources.GetCameraIdFailed}\n{modelResult?.ErrorMessage}", "ColorVision");
                     return;
                 }
 
@@ -369,10 +366,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             catch (Exception ex)
             {
                 log.Error($"Camera ID scan failed. Model={cameraModel}", ex);
-                if (showFailureMessage)
-                {
-                    MessageBox1.Show(Application.Current.GetActiveWindow(), $"{Properties.Resources.GetCameraIdFailed}\n{ex.Message}", "ColorVision");
-                }
+                MessageBox1.Show(Application.Current.GetActiveWindow(), $"{Properties.Resources.GetCameraIdFailed}\n{ex.Message}", "ColorVision");
             }
             finally
             {
@@ -383,21 +377,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     Close();
                 }
             }
-        }
-
-        private async void RefreshCameraIds_Click(object sender, RoutedEventArgs e)
-        {
-            await RefreshCameraIdOptionsAsync(true);
-        }
-
-        private async void GetID_Click(object sender, RoutedEventArgs e)
-        {
-            await RefreshCameraIdOptionsAsync(true);
-        }
-
-        private async void GetAllID_Click(object sender, RoutedEventArgs e)
-        {
-            await RefreshCameraIdOptionsAsync(true);
         }
 
         private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
@@ -733,7 +712,9 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 };
                 LocalCaptureDisplayResult display = await Task.Run(() => CaptureAndPrepareDisplay(request));
 
-                ShowCapturedFrame(display.Preview, display.RawData);
+                if (!await display.Preview.ShowAsync(ImageView, copyBitmap: false)) return;
+                srcrawArray = display.RawData;
+                rawArray = display.Preview.CieData;
 
                 CaptureStatusText.Text = EngineLocalization.Format($"取图 {display.CaptureTimeMs} ms · 校正 {display.CalibrationTimeMs} ms · 保存 {display.SaveTimeMs} ms · 总计 {display.TotalTimeMs} ms");
             }
@@ -784,15 +765,9 @@ namespace ColorVision.Engine.Services.Devices.Camera
             };
         }
 
-        internal void ShowCapturedFrame(LocalCameraPreview preview, byte[] rawData)
-        {
-            srcrawArray = rawData;
-            rawArray = preview.CieData;
-            preview.Show(ImageView, copyBitmap: false);
-        }
-
         private string BuildAutoExposureConfiguration() =>
-            LocalCameraAutoExposure.BuildDeviceConfiguration(Device.DisplayConfig, _sourceNode?.AutoExposureJson);
+            _sourceNode == null ? LocalAutoExposureTemplate.BuildManualConfiguration(Device.DisplayConfig)
+                : LocalCameraAutoExposure.BuildDeviceConfiguration(Device.DisplayConfig, _sourceNode.AutoExposureJson);
 
         private void EditAutoExposure_Click(object sender, RoutedEventArgs e)
         {
@@ -829,37 +804,13 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     using LocalFlowFrame frame = LocalCameraAutoExposure.MeasureFrame(Device, handle, parameters, configuration);
                     return LocalCameraPreview.Create(frame);
                 }));
+                // The preview owns its bitmap; the native/flow frame is already released.
+                if (!await preview.ShowAsync(ImageView)) return;
                 rawArray = Array.Empty<byte>();
                 srcrawArray = Array.Empty<byte>();
-                // The preview owns its bitmap; the native/flow frame is already released.
-                preview.Show(ImageView);
             }
             catch (Exception ex) { MessageBox1.Show(Application.Current.GetActiveWindow(), ex.Message, "ColorVision"); }
             finally { _isCapturing = false; UpdateConnectionState(Device.CameraBackend.LocalOwned); }
-        }
-
-        private void btn_SetExp_Click(object sender, RoutedEventArgs e)
-        {
-            if (Device.DisplayConfig.ExpTime > 0)
-            {
-                ReportCameraSettingFailure(cvCameraCSLib.CM_SetExpTime(m_hCamHandle, (float)Device.DisplayConfig.ExpTime), "本地相机设置曝光失败", showMessage: true);
-            }
-            else
-            {
-                MessageBox.Show(Properties.Resources.SetCorrectParameters);
-            }
-        }
-
-        private void btn_SetGain_Click(object sender, RoutedEventArgs e)
-        {
-            if (Device.DisplayConfig.Gain >= 0)
-            {
-                ReportCameraSettingFailure(cvCameraCSLib.CM_SetGain(m_hCamHandle, Device.DisplayConfig.Gain), "本地相机设置增益失败", showMessage: true);
-            }
-            else
-            {
-                MessageBox.Show(Properties.Resources.SetCorrectParameters);
-            }
         }
 
         private void btn_reset_Click(object sender, RoutedEventArgs e)
@@ -937,47 +888,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             cb_Channels.SelectedIndex = m_eCameraMode == CameraMode.LV_MODE ? 0 : 1;
         }
 
-        private void checkBox1_CheckedChanged(object sender, RoutedEventArgs e)
-        {
-            if (m_hCamHandle == IntPtr.Zero) return;
-            cvCameraCSLib.CM_SetCameraROI(m_hCamHandle, 500, 200, 800, 700);
-            UInt32 ex = 0; UInt32 ey = 0; UInt32 ew = 0; UInt32 eh = 0;
-            cvCameraCSLib.CM_GetCameraROI(m_hCamHandle, ref ex, ref ey, ref ew, ref eh);
-        }
-
-        private void btn_FOV_Click(object sender, RoutedEventArgs e)
-        {
-        }
-
-        private void btn_SFR_Click(object sender, RoutedEventArgs e)
-        {
-        }
-
-        private void btn_Distortion_Click(object sender, RoutedEventArgs e)
-        {
-        }
-
-        private void button2_Click(object sender, RoutedEventArgs e)
-        {
-        }
-
-        private void Camera_MenuItem_Click(object sender, RoutedEventArgs e)
-        {
-        }
-
-        private void Channels_MenuItem_Click(object sender, RoutedEventArgs e)
-        {
-        }
-
-        private void Calibration_MenuItem_Click(object sender, RoutedEventArgs e)
-        {
-            EditCalibrationTemplate_Click(sender, e);
-        }
-
-        private void ExpTime_MenuItem_Click(object sender, RoutedEventArgs e)
-        {
-        }
-
         private void cb_Channels_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             Device.Config.Channel = GetSelectedChannelCount() == 3 ? ImageChannel.Three : ImageChannel.One;
@@ -1003,12 +913,10 @@ namespace ColorVision.Engine.Services.Devices.Camera
             ReportCameraSettingFailure(cvCameraCSLib.CM_SetGain(m_hCamHandle, Device.DisplayConfig.Gain), "本地相机设置增益失败");
         }
 
-        private void ReportCameraSettingFailure(int errorCode, string operation, bool showMessage = false)
+        private static void ReportCameraSettingFailure(int errorCode, string operation)
         {
-            if (errorCode == cvErrorDefine.CV_ERR_SUCCESS) return;
-            var error = LocalCameraCaptureService.CreateNativeException(operation, errorCode);
-            log.Error(error);
-            if (showMessage) MessageBox1.Show(Application.Current.GetActiveWindow(), error.Message, "ColorVision");
+            if (errorCode != cvErrorDefine.CV_ERR_SUCCESS)
+                log.Error(LocalCameraCaptureService.CreateNativeException(operation, errorCode));
         }
 
         public void Dispose()
@@ -1025,7 +933,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Device.DisplayConfig.PropertyChanged -= CaptureSettings_PropertyChanged;
             Device.Config.PropertyChanged -= CaptureSettings_PropertyChanged;
             _localRealtimePipeline.Dispose();
-            _pseudoColorRangePreference.Dispose();
             ImageView.Dispose();
             rawArray = null;
             srcrawArray = null;

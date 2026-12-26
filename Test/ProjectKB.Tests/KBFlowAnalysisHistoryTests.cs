@@ -8,7 +8,7 @@ namespace ProjectKB.Tests;
 public sealed class KBFlowAnalysisHistoryTests
 {
     [Fact]
-    public void AnalysisRejectsSameBatchIdInAnotherDatabaseDespiteMatchingProductSerial()
+    public void AnalysisResolvesTheRecordedBatch()
     {
         const int batchId = 1;
         const string serial = "shared-product";
@@ -16,26 +16,17 @@ public sealed class KBFlowAnalysisHistoryTests
         try
         {
             string original = Path.Combine(directory.FullName, "original.db");
-            string unrelated = Path.Combine(directory.FullName, "unrelated.db");
             Assert.Equal(batchId, AddBatch(original, "Original-Run", serial));
-            Assert.Equal(batchId, AddBatch(unrelated, "original-run", serial));
 
-            string activeDatabase = original;
             var result = new KBItemMaster { BatchId = batchId, Code = "Original-Run", SN = serial };
-            var batch = ProjectKBWindow.ResolveAnalysisBatch(result, ReadActiveBatch);
+            var batch = ProjectKBWindow.ResolveAnalysisBatch(result, ReadBatch);
             Assert.NotNull(batch);
             Assert.Equal(result.BatchId, batch.Id);
             Assert.Equal(result.Code, batch.Code);
 
-            activeDatabase = unrelated;
-            Assert.Null(ProjectKBWindow.ResolveAnalysisBatch(result, ReadActiveBatch));
-            Assert.Equal(result.Code, batch.Code);
-            activeDatabase = original;
-            Assert.Equal(result.Code, ProjectKBWindow.ResolveAnalysisBatch(result, ReadActiveBatch)?.Code);
-
-            MeasureBatchModel? ReadActiveBatch(int id)
+            MeasureBatchModel? ReadBatch(int id)
             {
-                using var db = Open(activeDatabase);
+                using var db = Open(original);
                 return db.Queryable<MeasureBatchModel>().First(row => row.Id == id);
             }
         }

@@ -81,16 +81,64 @@ public sealed record WhiteFrameChromaticAberrationResult(int ImageWidth, int Ima
 
 public sealed partial class DisplayMetrologyProvider
 {
+    private static int WhiteFrameRadius(int height) => Math.Max(3, (int)Math.Round(height * 0.01));
+
+    private static void AccumulateWhiteFrameRow(ReadOnlySpan<byte> row, int bytesPerPixel, int bytesPerChannel,
+        int channel, double leakage, ushort[] original, ushort[] profile, int[] sums)
+    {
+        bool is16Bit = bytesPerChannel == 2;
+        double fullScale = is16Bit ? ushort.MaxValue : byte.MaxValue;
+        int offset = channel * bytesPerChannel;
+        for (int x = 0; x < profile.Length; x++)
+        {
+            int pixel = x * bytesPerPixel;
+            ushort value = is16Bit ? BinaryPrimitives.ReadUInt16LittleEndian(row[(pixel + offset)..]) : row[pixel + offset];
+            original[x] = value;
+            if (leakage > 0)
+            {
+                int otherOffset = pixel + (2 - channel) * bytesPerChannel;
+                int other = is16Bit ? BinaryPrimitives.ReadUInt16LittleEndian(row[otherOffset..]) : row[otherOffset];
+                // A constant pedestal and positive scale preserve the subpixel center in integer storage.
+                value = (ushort)Math.Round((value + leakage * (fullScale - other)) / (1 + leakage));
+            }
+            profile[x] = value;
+            sums[x] += value;
+        }
+    }
+
+    // The crop starts at SampleTop. Keep the original image's sampling pitch and channel correction.
+    internal static double[][] ReadWhiteFrameBand(AlgorithmImageBuffer band, WhiteFrameChromaticAberrationResult result,
+        WhiteFrameChromaticAberrationParameters parameters, CancellationToken token)
+    {
+        int step = Math.Max(1, WhiteFrameRadius(result.ImageHeight) / 10);
+        int count = 1 + (band.Height - 1) / step;
+        double[] leakage = [parameters.RedIntoBlue, 0, parameters.BlueIntoRed];
+        ushort[] original = new ushort[band.Width], profile = new ushort[band.Width];
+        var rgb = new double[3][];
+        for (int c = 0; c < 3; c++)
+        {
+            int[] sums = new int[band.Width];
+            for (int y = 0; y < band.Height; y += step)
+            {
+                token.ThrowIfCancellationRequested();
+                AccumulateWhiteFrameRow(band.Data.Span[(y * band.Stride)..], band.Format.BytesPerPixel(), band.Format.BitsPerChannel() / 8,
+                    c, leakage[c], original, profile, sums);
+            }
+            rgb[2 - c] = Array.ConvertAll(sums, sum => result.UsedBandProfile ? sum / count : (double)sum / count);
+        }
+        return rgb;
+    }
+
     private static void MeasureWhiteFrame(AlgorithmImageBuffer image, WhiteFrameChromaticAberrationParameters parameters,
         AlgorithmRoi? roi, List<AlgorithmArtifact> artifacts, CancellationToken cancellationToken)
     {
         int width = image.Width, height = image.Height;
-        var (search, hasExplicitRoi) = ResolveWhiteFrameSearchRegion(roi, image);
+        var search = ResolveSearchRegion(roi, image);
         double axisY = parameters.HorizontalAxis * (height - 1);
         if (axisY < search.Top || axisY > search.Bottom - 1)
             throw new MeasurementException("axis_outside_roi", "搜索区域须包含原图的水平测量线，请调整 ROI 或测量线位置。");
         int centerY = (int)Math.Round(axisY);
-        int radius = Math.Max(3, (int)Math.Round(height * 0.01));
+        int radius = WhiteFrameRadius(height);
         int firstRow = Math.Max(search.Top, centerY - radius), lastRow = Math.Min(search.Bottom - 1, centerY + radius);
         int step = Math.Max(1, radius / 10);
         double centerX = parameters.OpticalCenterX * (width - 1);
@@ -103,7 +151,7 @@ public sealed partial class DisplayMetrologyProvider
         int clipThreshold = is16Bit ? RingGhostNearFullScale16 : byte.MaxValue;
         double contrast = parameters.MinimumContrast * fullScale;
         int maxWidth = Math.Max(4, search.Width / 24);
-        var bounds = LocateWhiteFrame(image, search, hasExplicitRoi, centerY, radius, contrast, maxWidth, cancellationToken);
+        var bounds = LocateWhiteFrame(image, search, roi != null, centerY, radius, contrast, maxWidth, cancellationToken);
         if (bounds == null) throw new MeasurementException("white_frame_lines_missing", "未找到与测量轴相交的白框，请检查画面、ROI 或曝光设置。");
         var (leftAnchor, rightAnchor) = bounds.Value;
         int split = Math.Clamp((leftAnchor + rightAnchor) / 2, 4, width - 4);
@@ -135,23 +183,7 @@ public sealed partial class DisplayMetrologyProvider
             for (int c = 0; c < 3; c++)
             {
                 ushort[] profile = profiles[c];
-                int offset = c * bytesPerChannel;
-                for (int x = 0; x < width; x++)
-                {
-                    int pixel = x * bytesPerPixel;
-                    ushort value = is16Bit ? BinaryPrimitives.ReadUInt16LittleEndian(row[(pixel + offset)..]) : row[pixel + offset];
-                    original[x] = value;
-                    if (leakage[c] > 0)
-                    {
-                        int otherOffset = pixel + (2 - c) * bytesPerChannel;
-                        int other = is16Bit ? BinaryPrimitives.ReadUInt16LittleEndian(row[otherOffset..]) : row[otherOffset];
-                        // Subtract the calibrated contribution. A constant pedestal and positive scale
-                        // preserve the subpixel center and keep the signed difference in integer storage.
-                        value = (ushort)Math.Round((value + leakage[c] * (fullScale - other)) / (1 + leakage[c]));
-                    }
-                    profile[x] = value;
-                    sums[c][x] += profile[x];
-                }
+                AccumulateWhiteFrameRow(row, bytesPerPixel, bytesPerChannel, c, leakage[c], original, profile, sums[c]);
                 edges[2 * c] = padLeft + FindWhiteFrameLine(profile.AsSpan(padLeft, split - padLeft), leftAnchor - padLeft,
                     contrast, maxWidth, lineLocator, out int leftPeak, minAllowedPeakX - padLeft, maxAllowedPeakX - padLeft,
                     original: original.AsSpan(padLeft, split - padLeft));
@@ -239,22 +271,6 @@ public sealed partial class DisplayMetrologyProvider
         var (geometryArtifact, overlayArtifact) = WhiteFrameChromaticAberrationOverlayRenderer.CreateArtifacts(result);
         artifacts.Add(geometryArtifact);
         artifacts.Add(overlayArtifact);
-    }
-
-    internal static (OpenCvSharp.Rect Search, bool HasExplicitRoi) ResolveWhiteFrameSearchRegion(AlgorithmRoi? roi, AlgorithmImageBuffer input)
-    {
-        if (roi == null) return (new OpenCvSharp.Rect(0, 0, input.Width, input.Height), false);
-        if (roi is not RectangleAlgorithmRoi rectangle || !rectangle.Validate().IsValid)
-            throw new MeasurementException("rectangle_roi_required", "白框色差仅支持有效的矩形搜索区域。");
-        AlgorithmPoint start = AlgorithmCoordinates.ToPixel(new(rectangle.X, rectangle.Y), rectangle.CoordinateSpace, input.DpiX, input.DpiY);
-        AlgorithmPoint end = AlgorithmCoordinates.ToPixel(new(rectangle.X + rectangle.Width, rectangle.Y + rectangle.Height), rectangle.CoordinateSpace, input.DpiX, input.DpiY);
-        if (start.X < 0 || start.Y < 0 || end.X > input.Width || end.Y > input.Height || !double.IsFinite(end.X) || !double.IsFinite(end.Y))
-            throw new MeasurementException("roi_out_of_bounds", "搜索区域必须完全位于原图内，不自动裁切。");
-        int left = (int)Math.Floor(start.X), top = (int)Math.Floor(start.Y);
-        int right = (int)Math.Ceiling(end.X), bottom = (int)Math.Ceiling(end.Y);
-        if (right - left < 32 || bottom - top < 32)
-            throw new MeasurementException("roi_too_small", "白框搜索区域至少为 32×32 像素。");
-        return (new OpenCvSharp.Rect(left, top, right - left, bottom - top), true);
     }
 
     private readonly record struct HorizontalBorder(int Left, int Right, int LeftY, int RightY);

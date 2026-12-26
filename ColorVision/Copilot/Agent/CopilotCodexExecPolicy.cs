@@ -73,10 +73,6 @@ namespace ColorVision.Copilot
                 : "{" + string.Join("|", element.Alternatives) + "}"));
     }
 
-    internal sealed record CopilotCodexExecPolicyIssue(
-        string SourceFilePath,
-        string Message);
-
     internal sealed record CopilotCodexExecPolicyEvaluation(
         CopilotCodexExecPolicyDecision Decision,
         string Reason,

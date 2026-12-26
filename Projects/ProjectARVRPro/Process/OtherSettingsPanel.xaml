@@ -2,16 +2,101 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:display="clr-namespace:ProjectARVRPro">
+    <UserControl.Resources>
+        <Style x:Key="SettingsSection" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource CV.Surface.Window}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CV.Border.Weak}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="20 18"/>
+        </Style>
+        <Style x:Key="Heading" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}"/>
+            <Setter Property="FontSize" Value="17"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource CV.Text.Secondary}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0 6 0 0"/>
+        </Style>
+        <Style x:Key="CommandCode" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}"/>
+            <Setter Property="FontFamily" Value="Consolas"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+    </UserControl.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="16" MaxWidth="800" HorizontalAlignment="Left">
-            <TextBlock Text="{display:DisplayText Key='LUX 协议'}" FontSize="18" FontWeight="SemiBold"
-                       Foreground="{DynamicResource GlobalTextBrush}" Margin="0 0 0 12"/>
-            <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="12">
-                <StackPanel x:Name="SettingsContent" MinWidth="580"/>
-            </Border>
-            <TextBlock Text="{display:DisplayText Key='VID 对应 T0001，光通量对应 T0031。设备指令不自动弹出检测窗口。'}"
-                       Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0 10 0 0"/>
-            <TextBlock x:Name="StatusText" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" Margin="0 8 0 0"/>
+        <StackPanel Margin="10 8 10 10" MaxWidth="1200">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="2*"/>
+                    <ColumnDefinition Width="14"/>
+                    <ColumnDefinition Width="*" MinWidth="270"/>
+                </Grid.ColumnDefinitions>
+                <Border Style="{StaticResource SettingsSection}">
+                    <StackPanel>
+                        <TextBlock Text="{display:DisplayText Key='VID 测量'}" Style="{StaticResource Heading}"/>
+                        <TextBlock Text="{display:DisplayText Key='JSON MeasureVID 与 LUX T0001 共用以下参数。'}" Style="{StaticResource Hint}"/>
+                        <Grid x:Name="MeasurementFields" Margin="0 20 0 0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="3*"/>
+                                <ColumnDefinition Width="14"/>
+                                <ColumnDefinition Width="2*"/>
+                            </Grid.ColumnDefinitions>
+                        </Grid>
+                        <Grid x:Name="OutputFields" Margin="0 16 0 0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="14"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="14"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                        </Grid>
+                        <TextBlock Text="{display:DisplayText Key='切换单位后请核对上下限。填 0 可关闭对应限值。'}" Style="{StaticResource Hint}"/>
+                        <Border Height="1" Background="{DynamicResource CV.Border.Weak}" Margin="0 20"/>
+                        <TextBlock Text="{display:DisplayText Key='屈光度修正'}" Style="{StaticResource Heading}" FontSize="15"/>
+                        <Grid x:Name="CorrectionFields" Margin="0 12 0 0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="14"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                        </Grid>
+                        <TextBlock Text="{display:DisplayText Key='修正值 (D) = 1000 ÷ 原始距离 (mm) × K + B'}" Style="{StaticResource Hint}"/>
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="2" Style="{StaticResource SettingsSection}" Background="{DynamicResource CV.Surface.Control}">
+                    <StackPanel>
+                        <TextBlock Text="{display:DisplayText Key='LUX 协议'}" Style="{StaticResource Heading}"/>
+                        <TextBlock Text="{display:DisplayText Key='设备号用于 LUX 文本回包的前缀，例如 H03。'}" Style="{StaticResource Hint}"/>
+                        <StackPanel x:Name="DeviceFields" Margin="0 20 0 0"/>
+                        <Border Height="1" Background="{DynamicResource CV.Border.Weak}" Margin="0 20"/>
+                        <TextBlock Text="{display:DisplayText Key='设备指令'}" Style="{StaticResource Heading}" FontSize="15"/>
+                        <Grid Margin="0 14 0 8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="12"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="{display:DisplayText Key='VID 测量'}" Foreground="{DynamicResource CV.Text.Primary}"/>
+                            <TextBlock Grid.Column="1" Text="T0001" Style="{StaticResource CommandCode}"/>
+                            <TextBlock Grid.Row="2" Text="{display:DisplayText Key='光通量'}" Foreground="{DynamicResource CV.Text.Primary}"/>
+                            <TextBlock Grid.Row="2" Grid.Column="1" Text="T0031" Style="{StaticResource CommandCode}"/>
+                        </Grid>
+                        <TextBlock Text="{display:DisplayText Key='设备指令不会自动打开检测窗口。'}" Style="{StaticResource Hint}"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+            <TextBlock x:Name="StatusText" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Polite" Margin="0 8 0 0"/>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

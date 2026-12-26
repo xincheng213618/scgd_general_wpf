@@ -11,7 +11,7 @@ using FlowEngineLib.Algorithm;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.Reflection;
-using System.Runtime.CompilerServices;
+using ColorVision.Engine;
 using System.Runtime.InteropServices;
 using FilterWheelChannel = ColorVision.Engine.Services.PhyCameras.Configs.ChannelCfg;
 
@@ -311,7 +311,8 @@ public class CameraCaptureSettingsTests
 
     private static DeviceCamera CreateCaptureDevice(CameraMode mode, params ImageChannelType[] channels)
     {
-        var device = (DeviceCamera)RuntimeHelpers.GetUninitializedObject(typeof(DeviceCamera));
+        using var workspace = new CalibrationTestWorkspace();
+        var device = WpfTestHost.Invoke(() => new DeviceCamera(new SysResourceModel { Code = "offline-camera" }));
         device.Config = new ConfigCamera
         {
             CameraMode = mode,

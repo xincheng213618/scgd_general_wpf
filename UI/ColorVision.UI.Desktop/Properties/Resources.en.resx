@@ -331,13 +331,13 @@
     <value>Problem description</value>
   </data>
   <data name="FeedbackMessageHint" xml:space="preserve">
-    <value>Include the steps, what happened, and what you expected.</value>
+    <value>Include the time, steps, actual and expected results. Do not include passwords or keys.</value>
   </data>
   <data name="FeedbackNoAttachments" xml:space="preserve">
     <value>No attachments added</value>
   </data>
   <data name="FeedbackDiagnosticsHint" xml:space="preserve">
-    <value>Selected items are packaged automatically when you send. You can also package them first to copy offline.</value>
+    <value>Sending includes selected diagnostics such as logs and messages. Pack first to review or copy offline.</value>
   </data>
   <data name="FeedbackDiagnosticsSummary" xml:space="preserve">
     <value>{0} of {1} items selected</value>
@@ -346,7 +346,7 @@
     <value>Remove attachment</value>
   </data>
   <data name="FeedbackPackageReadyHint" xml:space="preserve">
-    <value>The diagnostic package is attached. If you change the diagnostic options, remove the old package and create a new one.</value>
+    <value>The attached package will be used as is. To include current diagnostics, pack them manually.</value>
   </data>
   <data name="FeedbackPlaceholder" xml:space="preserve">
     <value>Describe the issue or suggestion...</value>
@@ -453,6 +453,36 @@
   <data name="FeedbackUploadPaused" xml:space="preserve">
     <value>Paused. Resume to check the server offset.</value>
   </data>
+  <data name="FeedbackPackageIncomplete" xml:space="preserve"><value>The archive is incomplete. Check the available disk space and try again.</value></data>
+  <data name="FeedbackResumeHint" xml:space="preserve"><value>Resuming uses the original message and verifies the saved attachments.</value></data>
+  <data name="FeedbackNoDiagnostics" xml:space="preserve"><value>No diagnostics selected. Only the message and attached files will be sent.</value></data>
+  <data name="FeedbackRepack" xml:space="preserve"><value>Repack</value></data>
+  <data name="FeedbackReviewChanged" xml:space="preserve"><value>The collection settings changed. The previous package was detached.</value></data>
+  <data name="FeedbackReservePackageSlot" xml:space="preserve"><value>The package needs one attachment slot. Remove a file or deselect all diagnostics.</value></data>
+  <data name="FeedbackPackageEmpty" xml:space="preserve"><value>No package was created. Check the sources, repack, or send only the message and existing attachments.</value></data>
+  <data name="FeedbackPackedAt" xml:space="preserve"><value>Packaged at {0:T} · {1}</value></data>
+  <data name="FeedbackMessageTooLong" xml:space="preserve"><value>Shorten the description to {0} characters or fewer.</value></data>
+  <data name="FeedbackReceiptDetails" xml:space="preserve"><value>{0} · Version {1} · Attachments {2}</value></data>
+  <data name="FeedbackReceiptId" xml:space="preserve"><value>Feedback ID</value></data>
+  <data name="FeedbackCopyReceipt" xml:space="preserve"><value>Copy ID</value></data>
+  <data name="FeedbackReceiptHint" xml:space="preserve"><value>Give this ID to support when following up.</value></data>
+  <data name="FeedbackReceiptCopied" xml:space="preserve"><value>Feedback ID copied.</value></data>
+  <data name="FeedbackReceiptCopyFailed" xml:space="preserve"><value>Clipboard unavailable. Copy the selected ID manually.</value></data>
+  <data name="FeedbackReviewPackage" xml:space="preserve"><value>Review package</value></data>
+  <data name="FeedbackReviewBeforeSend" xml:space="preserve"><value>Review before sending</value></data>
+  <data name="FeedbackReviewFiles" xml:space="preserve"><value>Archive paths and uncompressed sizes</value></data>
+  <data name="FeedbackReviewNoFiles" xml:space="preserve"><value>No files returned</value></data>
+  <data name="FeedbackReviewHint" xml:space="preserve"><value>Select a source to see what was included. A source may be disabled, have no records or be unreadable.</value></data>
+  <data name="FeedbackReviewSummary" xml:space="preserve"><value>Files included {0} · Sources to check {1} · Empty sources {2}</value></data>
+  <data name="FeedbackCollectorInterrupted" xml:space="preserve"><value>Collection interrupted</value></data>
+  <data name="FeedbackSkippedFiles" xml:space="preserve"><value>Files skipped {0}</value></data>
+  <data name="FeedbackCollectorError" xml:space="preserve"><value>Source reported an error</value></data>
+  <data name="FeedbackCollectorPartial" xml:space="preserve"><value>Partial export</value></data>
+  <data name="FeedbackCheckReport" xml:space="preserve"><value>Check collection report</value></data>
+  <data name="FeedbackSourceFiles" xml:space="preserve"><value>Files {0} · {1}</value></data>
+  <data name="FeedbackReturnToEdit" xml:space="preserve"><value>Back to edit</value></data>
+  <data name="FeedbackSendWithoutPackage" xml:space="preserve"><value>Send without package</value></data>
+  <data name="FeedbackReviewSendHint" xml:space="preserve"><value>Go back to change the selected sources or rebuild the package.</value></data>
   <data name="FeedbackTooManyFiles" xml:space="preserve">
     <value>Feedback supports up to 10 attachments.</value>
   </data>

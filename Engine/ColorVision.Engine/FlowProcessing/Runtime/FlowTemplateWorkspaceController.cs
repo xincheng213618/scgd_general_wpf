@@ -26,7 +26,6 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
     private readonly Action _resetNodeTitleProgress;
     private readonly Action<CVCommonNode> _unsubscribeNodeEvents;
     private readonly Action<CVCommonNode> _subscribeNodeEvents;
-    private readonly Func<bool> _confirmDocumentReplacement;
     private readonly FlowTemplateRefreshGate _refreshGate = new();
     private readonly FlowTemplateWorkspaceState _workspaceState = new();
     private readonly object _selectionSync = new();
@@ -47,8 +46,7 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
         Action invalidateExecutionPresentation,
         Action resetNodeTitleProgress,
         Action<CVCommonNode> unsubscribeNodeEvents,
-        Action<CVCommonNode> subscribeNodeEvents,
-        Func<bool>? confirmDocumentReplacement = null)
+        Action<CVCommonNode> subscribeNodeEvents)
     {
         _flowEngineManager = flowEngineManager;
         _view = view;
@@ -59,7 +57,6 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
         _resetNodeTitleProgress = resetNodeTitleProgress;
         _unsubscribeNodeEvents = unsubscribeNodeEvents;
         _subscribeNodeEvents = subscribeNodeEvents;
-        _confirmDocumentReplacement = confirmDocumentReplacement ?? view.ConfirmDocumentReplacement;
     }
 
     public void InitializeSelection()
@@ -329,7 +326,7 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
                     IsConfirmingDocumentReplacement = true;
                     try
                     {
-                        replace = _confirmDocumentReplacement();
+                        replace = _view.ConfirmDocumentReplacement();
                     }
                     finally
                     {
@@ -438,7 +435,6 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
                 _subscribeNodeEvents(node);
             }
             _view.STNodeEditorMain.Invalidate();
-            _flowEngineManager.Copilot.PublishContext();
             CompleteLoadedSelection(generation, flowParam, selectedTemplate);
             _view.FitLoadedFlowToViewport(FlowDisplayPreferenceStore.TemplateKey(flowParam));
             return LoadedSelectionResult(generation, flowParam);
@@ -734,7 +730,6 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
                 _flowEngineManager.TemplateFlowParamsIndex = -1;
         }
         _view.STNodeEditorMain.Invalidate();
-        _flowEngineManager.Copilot.PublishContext();
     }
 
     private void RestorePreviousCanvas(byte[] previousCanvasData)

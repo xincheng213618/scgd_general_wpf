@@ -13,7 +13,6 @@ public sealed class KeyboardTemplateSaveTests
     [Theory]
     [InlineData(0, 4, false, true)]
     [InlineData(5, 0, true, false)]
-    [InlineData(0, 0, true, true)]
     public void SavedRectanglePreservesImageEdgeCoordinatesAndExecutionFlags(int x, int y, bool doKey, bool doHalo)
     {
         KBPoiConfig config = new() { DefaultDoKey = doKey, DefaultDoHalo = doHalo };

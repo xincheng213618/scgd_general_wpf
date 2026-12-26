@@ -34,7 +34,7 @@ public partial class FlowEditorCanvas
     private Popup? _flowStepPicker;
     private string? _flowDocumentViewKey;
     private bool? _flowDocumentViewChoice;
-    private FlowDisplayPreferenceStore _flowViewPreferences = FlowDisplayPreferenceStore.Default;
+    private FlowDisplayPreferenceStore FlowViewPreferences { get; } = FlowDisplayPreferenceStore.Default;
 
     // These controls belong to the list template's own namescope. Graph-only editors never create it.
     private Grid FlowListLayout = null!;
@@ -65,19 +65,6 @@ public partial class FlowEditorCanvas
 
     internal bool IsListView { get; private set; }
     internal FlowNodeContextMenuService? NodeContextMenus { get; set; }
-    internal FlowDisplayPreferenceStore FlowViewPreferences
-    {
-        get => _flowViewPreferences;
-        set
-        {
-            if (ReferenceEquals(_flowViewPreferences, value))
-                return;
-
-            _flowViewPreferences.PreferencesReset -= FlowViewPreferencesReset;
-            _flowViewPreferences = value;
-            _flowViewPreferences.PreferencesReset += FlowViewPreferencesReset;
-        }
-    }
 
     internal void SetFlowDocumentViewKey(string? key, bool carryExplicitChoice = false)
     {

@@ -51,19 +51,7 @@ namespace ColorVision.Copilot
                     ["additionalProperties"] = false,
                 }));
 
-        private readonly CopilotBackgroundShellCommandRegistry _registry;
-
-        public CopilotMonitorBackgroundShellCommandOutputTool()
-            : this(CopilotBackgroundShellCommandRegistry.Shared)
-        {
-        }
-
-        internal CopilotMonitorBackgroundShellCommandOutputTool(
-            CopilotBackgroundShellCommandRegistry registry)
-        {
-            _registry = registry
-                ?? throw new ArgumentNullException(nameof(registry));
-        }
+        private readonly CopilotBackgroundShellCommandRegistry _registry = CopilotBackgroundShellCommandRegistry.Shared;
 
         public string Name => "MonitorBackgroundShellCommandOutput";
 
@@ -324,19 +312,7 @@ namespace ColorVision.Copilot
                     ["additionalProperties"] = false,
                 }));
 
-        private readonly CopilotBackgroundShellCommandRegistry _registry;
-
-        public CopilotStopBackgroundShellCommandOutputMonitorTool()
-            : this(CopilotBackgroundShellCommandRegistry.Shared)
-        {
-        }
-
-        internal CopilotStopBackgroundShellCommandOutputMonitorTool(
-            CopilotBackgroundShellCommandRegistry registry)
-        {
-            _registry = registry
-                ?? throw new ArgumentNullException(nameof(registry));
-        }
+        private readonly CopilotBackgroundShellCommandRegistry _registry = CopilotBackgroundShellCommandRegistry.Shared;
 
         public string Name =>
             "StopBackgroundShellCommandOutputMonitor";
@@ -359,9 +335,7 @@ namespace ColorVision.Copilot
                     .NeedsBackgroundShellExecution(request)
                 || CopilotToolIntentPolicy
                     .NeedsBackgroundShellInspection(request)
-                || _registry.GetOutputMonitorSnapshots(
-                        request?.ConversationId)
-                    .Any());
+                || _registry.GetOutputMonitorSnapshots(request?.ConversationId).Count > 0);
 
         public string GetConcurrencyKey(
             CopilotAgentRequest request,

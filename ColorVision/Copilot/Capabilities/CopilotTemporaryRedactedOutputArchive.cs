@@ -51,7 +51,6 @@ namespace ColorVision.Copilot
         private readonly int _maximumCharacters;
         private readonly StringBuilder _pendingRaw = new();
         private FileStream? _stream;
-        private long _observedCharacters;
         private int _archivedCharacters;
         private SensitiveValueTerminator _sensitiveValueTerminator;
         private bool _isTruncated;
@@ -75,15 +74,6 @@ namespace ColorVision.Copilot
             {
                 lock (_syncRoot)
                     return _available && !_disposed;
-            }
-        }
-
-        public long ObservedCharacters
-        {
-            get
-            {
-                lock (_syncRoot)
-                    return _observedCharacters;
             }
         }
 
@@ -192,9 +182,6 @@ namespace ColorVision.Copilot
 
             lock (_syncRoot)
             {
-                _observedCharacters = SaturatingAdd(
-                    _observedCharacters,
-                    observed.Length);
                 if (!_available
                     || _disposed
                     || _stream == null
@@ -503,11 +490,6 @@ namespace ColorVision.Copilot
 
             _stream = null;
         }
-
-        private static long SaturatingAdd(long value, int increment) =>
-            value > long.MaxValue - increment
-                ? long.MaxValue
-                : value + increment;
 
         public void Dispose()
         {

@@ -77,6 +77,16 @@ export interface DeviceInstalledUpdate {
 
 export type DeviceUpdateTimelineItem = DeviceInstalledUpdate | (DeviceReportedAppVersion & { kind: 'observed' })
 
+export interface DeviceVersionRecord {
+  id: number | string
+  kind: 'check' | 'installed'
+  recordedAt: string
+  timeSource: 'received' | 'completed'
+  version: string | null
+  reportIp: string | null
+  reportLocation: string | null
+}
+
 export interface DeviceUpdateRequestItem {
   id: number
   requestedAt: string
@@ -101,11 +111,17 @@ export interface DeviceUpdateOverviewItem {
   requestCount: number
   downloadCount: number
   lastReportedAppVersion: string | null
+  installedAppVersionAfterReport?: string | null
   latestDownload: Pick<DeviceUpdateHistoryItem, 'updatedAt' | 'fromVersion' | 'toVersion' | 'componentType' | 'componentId'> | null
   latestUpdateSource?: {
     kind: 'installed' | 'observed' | 'baseline'
     updatedAt: string
     reportIp: string | null
+    reportLocation: string | null
+  } | null
+  fallbackCheckSource?: {
+    requestedAt: string
+    reportIp: string
     reportLocation: string | null
   } | null
   feedbackSummary?: { count: number, legacyCount?: number, machineDisplayName?: string } | null
@@ -715,6 +731,18 @@ export interface PublishDraftFormValues {
 
 export type FeedbackStatus = 'new' | 'in_progress' | 'resolved'
 export type FeedbackInboxFilter = 'all' | 'open' | FeedbackStatus
+export type FeedbackFocus = 'week_open' | 'only_files' | 'has_files' | 'no_files' | 'no_handling' | 'unverified' | 'invalid' | 'repeated'
+export type FeedbackSort = 'newest' | 'oldest' | 'largest'
+export type FeedbackMatch = 'feedback_id' | 'user_name' | 'owner_username' | 'machine_name' | 'app_version'
+  | 'message' | 'attachment' | 'display_name' | 'conclusion' | 'fixed_version' | 'verification' | 'editor'
+
+export interface FeedbackBreakdown {
+  daily: Array<{ date: string; count: number }>
+  machines: Array<{ value: string; label?: string | null; count: number }>
+  versions: Array<{ value: string; count: number }>
+  machine_count: number
+  version_count: number
+}
 
 export interface FeedbackAttachment {
   name: string
@@ -734,6 +762,16 @@ export interface FeedbackItem {
   owner_username: string
   ownership: 'account' | 'legacy_unbound'
   machine_name: string
+  machine_display_name?: string
+  matched_field?: FeedbackMatch
+  same_description?: { other_count: number; resolved_count: number }
+  handling_invalid?: boolean
+  handling_summary?: {
+    recorded: boolean
+    fixed_version: string
+    verification_recorded: boolean
+    editor: string
+  }
   update_device_id?: string | null
   app_version: string
   message_preview: string
@@ -799,6 +837,8 @@ export interface FeedbackBulkStatusResponse {
 
 export interface FeedbackInboxResponse {
   items: FeedbackItem[]
+  focus_counts?: Record<FeedbackFocus, number>
+  breakdown?: FeedbackBreakdown
   total: number
   limit: number
   offset: number

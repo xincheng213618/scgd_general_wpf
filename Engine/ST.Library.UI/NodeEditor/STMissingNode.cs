@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Drawing;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 
 namespace ST.Library.UI.NodeEditor;
 
@@ -32,7 +33,7 @@ public sealed class STMissingNode : STNode
 
     public string MissingDescription => HasSavedPortLayout
         ? "缺失结点，仅供查看。请恢复所需组件，或删除、替换后再运行。"
-        : "缺失结点，仅供查看。旧格式没有保存端口定义，原连线已封存，需恢复组件或重新连线。";
+        : "缺失结点，仅供查看。旧格式没有保存端口定义，无法确定端点的连线已封存，需恢复组件或重新连线。";
 
     public string SavedContent => string.Join(Environment.NewLine + Environment.NewLine,
         STNodeSavedState.Parse(GetSaveData()).Properties.Where(pair => !pair.Key.StartsWith("__STNode.", StringComparison.Ordinal))
@@ -44,7 +45,9 @@ public sealed class STMissingNode : STNode
         OriginalTypeKey = state.TypeKey;
         properties = state.Properties.ToDictionary(pair => pair.Key, pair => (byte[])pair.Value.Clone(), StringComparer.Ordinal);
         properties.Remove(STNodeSavedState.LegacyConnectionsKey);
-        layout = STNodeSavedState.ReadPortLayout(properties);
+        layout = state.ReadPortLayout();
+        if (layout != null && !properties.ContainsKey(STNodeSavedState.PortLayoutKey))
+            properties.Add(STNodeSavedState.PortLayoutKey, JsonSerializer.SerializeToUtf8Bytes(layout));
         Title = ReadText("Title") ?? layout?.Title ?? ReadText("NodeName") ?? OriginalModelKey.Split('|').Last();
         Create();
         OnLoadNode(properties);
@@ -59,29 +62,30 @@ public sealed class STMissingNode : STNode
             AddPorts(InputOptions, layout.Inputs);
             AddPorts(OutputOptions, layout.Outputs);
         }
-        Height = Math.Max(90, 46 + Math.Max(InputOptions.Count, OutputOptions.Count) * 20);
-        Width = 220;
     }
 
     private static void AddPorts(STNodeOptionCollection options, IEnumerable<STNodeSavedPort> ports)
     {
         foreach (STNodeSavedPort port in ports)
-            options.Add(port.IsEmpty ? STNodeOption.Empty : new STNodeOption(port.Name ?? string.Empty, typeof(object), port.IsSingle));
+            options.Add(port.IsEmpty ? STNodeOption.Empty : new STNodeOption(port.Name ?? string.Empty,
+                STNodeTypeRegistry.GetMissingPortType(port.TypeName), port.IsSingle));
     }
 
     public override string OnGetDrawTitle() => "[缺失] " + Title;
 
+    protected override int? CompactWidth => StandardWidth;
+
     protected override Size GetDefaultNodeSize(Graphics graphics)
     {
         Size size = base.GetDefaultNodeSize(graphics);
-        return new Size(Math.Max(size.Width + 40, 220), Math.Max(size.Height + 26, 90));
+        return new Size(size.Width, Math.Max(size.Height + 26, 80));
     }
 
     protected override void OnDrawBody(DrawingTools dt)
     {
         base.OnDrawBody(dt);
         dt.SolidBrush.Color = Color.FromArgb(255, 200, 120);
-        dt.Graphics.DrawString("仅供查看 · 不可执行", Font, dt.SolidBrush, Left + 8, Top + Height - 22);
+        dt.Graphics.DrawString("不可执行", Font, dt.SolidBrush, Left + 8, Top + Height - 22);
     }
 
     protected internal override bool OnInputDataTransfer(STNodeOption input, STNodeOptionEventArgs e) => false;
@@ -93,6 +97,7 @@ public sealed class STMissingNode : STNode
         foreach (var pair in data.Where(pair => properties.ContainsKey(pair.Key)))
             properties[pair.Key] = (byte[])pair.Value.Clone();
         base.OnLoadNode(data);
+        SetAutoSize(true);
     }
 
     public override byte[] GetSaveData()
@@ -101,7 +106,8 @@ public sealed class STMissingNode : STNode
         saved["Guid"] = Guid.ToByteArray();
         saved["Left"] = BitConverter.GetBytes(Left);
         saved["Top"] = BitConverter.GetBytes(Top);
-        if (!HasSavedPortLayout) saved[STNodeSavedState.LegacyPlaceholderKey] = new byte[] { 1 };
+        if (HasSavedPortLayout) saved.Remove(STNodeSavedState.LegacyPlaceholderKey);
+        else saved[STNodeSavedState.LegacyPlaceholderKey] = new byte[] { 1 };
         // Keep opaque business data, including the original AutoSize and dimensions.
         return STNodeSavedState.Write(OriginalModelKey, OriginalTypeKey, saved);
     }

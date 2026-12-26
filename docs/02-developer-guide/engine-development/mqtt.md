@@ -4,7 +4,7 @@ knowledge_type: "guide"
 status: "current"
 summary: "Engine MQTT 的连接与订阅、异步发送、请求状态、迟到回包和 MsgID 复用限制；区分 Flow 客户端池与设备命令链。"
 aliases: ["MQTT请求发出为什么没有结果","MQTTControl","MQTTServiceBase","MsgRecord","MsgID","MsgReturnReceived","MQTTClientPool","MQTT迟到回包","MQTT消息超时","SubscribeCache"]
-code_paths: ["Engine/ColorVision.Engine/MQTT/MQTTControl.cs","Engine/ColorVision.Engine/MQTT/MqttInitializer.cs","Engine/ColorVision.Engine/Services/Devices/MQTTDeviceService.cs","Engine/FlowEngineLib/MQTTHelper.cs","Engine/ColorVision.Engine/Services/Core/MQTTServiceBase.cs","Engine/ColorVision.Engine/Messages/MsgRecordDataBaseHelper.cs","Engine/FlowEngineLib/MQTTClientPool.cs"]
+code_paths: ["Engine/ColorVision.Engine/MQTT/MQTTControl.cs","Engine/ColorVision.Engine/MQTT/MqttInitializer.cs","Engine/ColorVision.Engine/Services/Devices/MQTTDeviceService.cs","Engine/FlowEngineLib/MQTTHelper.cs","Engine/ColorVision.Engine/Services/Core/MQTTServiceBase.cs","Engine/ColorVision.Engine/Messages/MsgReturn.cs","Engine/ColorVision.Engine/Services/Results/MeasurementFailure.cs","Engine/ColorVision.Engine/Messages/MsgRecordDataBaseHelper.cs","Engine/FlowEngineLib/MQTTClientPool.cs"]
 related: ["engine.index","engine.devices","engine.rc-registration","flow.runtime"]
 ---
 
@@ -21,7 +21,7 @@ Engine 设备与注册中心通过 `MQTTControl` 共用 broker 连接；设备�
 | 全局连接 | `MQTTControl` | 复用一个 `IMqttClient`，固定匿名连接 `127.0.0.1:1883`，负责断线重连、订阅缓存、发布消息和最近 200 条 trace |
 | 启动 | `MqttInitializer` | 先连接本机 broker，失败时检查 `mosquitto` Windows 服务。服务停止或暂停时，只有权限服务就绪才尝试启动并重连 |
 | 设备命令 | `MQTTServiceBase` | 构造 `MsgRecord`，发送 `MsgSend`，按 `MsgID` 匹配 `MsgReturn`，处理超时 |
-| 设备配置绑定 | `MQTTDeviceService<T>` | 从设备 `Config` 读取 `SendTopic`、`SubscribeTopic` |
+| 设备通信 | `MQTTDeviceService<T>` | 设备编码取自 `Config.Code`，收发主题和服务令牌取自 `MQTTServiceBase` |
 | 消息类型 | `MsgSend`、`MsgReturn`、`MQTTMessageLib/*EventEnum` | EventName、DeviceCode、Token、参数和返回码 |
 | Flow 连接 | `MQTTHelper`、`MQTTClientPool` | 按连接身份复用客户端，管理引用、topic 订阅与重连；通过该 Helper 运行的节点沿此链排查 |
 | 旧 Flow MQTT 节点 | `FlowEngineLib/MQTT/`、`MQTTCustom*Node.cs` | 4 个旧节点已标记 `Obsolete`，保留旧流程加载兼容，见 [Flow 节点兼容](../../04-api-reference/engine-components/FlowEngineLib.md#弃用节点兼容) |
@@ -37,7 +37,7 @@ Engine 不读取旧 MQTT 设置段，历史地址、端口和凭据不影响连�
 5. 远端服务处理请求后向返回主题发布消息，broker 将它转发给订阅者。`MQTTControl` 记录 RECV 并触发 `ApplicationMessageReceivedAsync`。
 6. 普通设备回执按当前 `SubscribeTopic` 解析 `MsgReturn`，再按 `MsgID` 更新等待记录。`DeviceCode` 和 `EventName` 的业务校验由具体设备处理器承担。
 
-本地光谱借用服务滤轮时，校零命令固定发送主题、回执主题和已连接的 MQTT 会话。回复须匹配记录的主题及 `MsgID`。配置改动后恢复动作使用原路由，重连或释放后原路由失效，原命令按失败结算或等待原超时。普通设备命令继续使用当前配置。
+本地光谱借用服务滤轮时，校零命令固定发送主题、回执主题和已连接的 MQTT 会话。回复须匹配记录的主题及 `MsgID`。RC 更新后恢复动作使用原路由，重连或释放后原路由失效，原命令按失败结算或等待原超时。普通设备命令在发送时一起读取当前主题和服务令牌。
 
 ### 请求状态与迟到回包
 
@@ -49,7 +49,9 @@ Engine 不读取旧 MQTT 设置段，历史地址、端口和凭据不影响连�
 | `Code == 102` | 中间回包交给设备处理器，命令继续按原定时限等待最终结果 |
 | `Timeout` | 本地计时到期并移除等待记录；不发送取消命令，也不停止远端已开始的动作 |
 
-普通当前主题的 `MsgReturnReceived` 在未找到等待记录时仍会触发。迟到回包可能影响设备状态或界面，接收器应按业务规则校验。等待中的固定路由回执仅交给对应命令。
+相机取图、校正、算法计算、源表和光谱测量的最终回包带正整数 `Data.MasterId` 时，客户端按 ID 查库，成功和失败记录都进入本设备的结果列表。失败命令仍为 `Fail`，失败记录不更新源表读数或光谱积分时间。`Code=102` 表示进行中，连续光谱和 EQE 推送可用它携带单次采样。
+
+等待中的固定路由回执仅交给对应命令，使用提交时的结果库。当前主题的其他回包进入 `MsgReturnReceived`，使用接收时的结果库。命令结束后再次投递的回包按新通知处理。旧 Flow 不再额外推送同一条持久化结果。
 
 重试应使用新的 `MsgID`，并先确认设备是否允许重复执行。若调用者复用旧 ID，新请求可能被旧的迟到响应匹配；超时清理没有提供防重放或业务幂等保证。同一 ID 的并发请求还会与计时器字典键冲突。
 
@@ -63,7 +65,7 @@ Engine 不读取旧 MQTT 设置段，历史地址、端口和凭据不影响连�
 | --- | --- | --- |
 | 改连接和重连 | `MQTTControl.cs`、`MqttInitializer.cs` | 断线后订阅恢复，trace 仍可读 |
 | 新增设备命令 | 对应 `Services/Devices/*/MQTT*.cs` | `EventName`、参数 JSON、超时、返回码 |
-| 改设备 topic | `DeviceServiceConfig`、设备配置 UI | `SendTopic` 和 `SubscribeTopic` 不要写反 |
+| 核对设备 topic | `TerminalService`、`MqttRCService` | RC 的 `UpChannel` 用于发送，`DownChannel` 用于订阅。检查终端 Code 和实际订阅 |
 | 改返回处理 | `MQTTServiceBase` 或具体 `MQTT*` 回调 | `MsgID` 匹配、失败码、超时状态 |
 | 旧 Flow MQTT 节点兼容 | `FlowEngineLib/MQTT/`、`MQTTCustom*Node.cs` | 只维护旧流程反序列化和运行兼容，不再作为可新建节点暴露 |
 

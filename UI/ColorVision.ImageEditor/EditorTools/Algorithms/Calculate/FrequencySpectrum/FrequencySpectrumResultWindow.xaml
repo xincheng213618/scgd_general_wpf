@@ -4,7 +4,7 @@
              xmlns:display="clr-namespace:ColorVision.ImageEditor"
         xmlns:ScottPlot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
         Title="{display:DisplayText Key='FFT / 频域分析结果'}" Width="1080" Height="760" MinWidth="820" MinHeight="580"
-        WindowStartupLocation="CenterOwner" Background="{DynamicResource GlobalBackground}">
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}">
     <Grid Margin="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>

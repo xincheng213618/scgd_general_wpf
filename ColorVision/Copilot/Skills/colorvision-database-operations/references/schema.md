@@ -34,7 +34,6 @@ All tools use ColorVision's configured MySQL connection; they do not accept cred
 
 | Tool | Inputs and defaults | Use |
 | --- | --- | --- |
-| `QueryFlowExecutionStats` | `period`: `today`, `yesterday`, or `last7days` | Flow execution aggregates; application-local calendar days, with `last7days` including today and the preceding six days |
 | `QueryDatabaseSql` | Required `sql`; `maxRows` 1–500, default 100; `timeoutSeconds` 1–30, default 15 | One read-only statement, including schema discovery |
 | `ExecuteDatabaseSql` | Required `sql`; `timeoutSeconds` 1–60, default 30 | One explicitly requested service-configuration mutation or result cleanup through the native approval path |
 

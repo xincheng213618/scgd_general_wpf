@@ -5,10 +5,9 @@ using ColorVision.UI.Marketplace;
 using log4net;
 using ProjectARVRPro.PluginConfig;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
-
-#pragma warning disable CA1001 // CancellationTokenSource follows the WPF Loaded/Unloaded lifecycle.
 
 namespace ProjectARVRPro.Integration;
 
@@ -24,7 +23,6 @@ public partial class IntegrationDemoPanel : UserControl
     private CancellationTokenSource? _metadataCancellation;
     private IntegrationDemoReleaseInfo? _latestRelease;
     private bool _metadataLoaded;
-    private bool _isLoading;
     private bool _isDownloading;
 
     public IntegrationDemoPanel()
@@ -47,8 +45,8 @@ public partial class IntegrationDemoPanel : UserControl
     private void UserControl_Unloaded(object sender, RoutedEventArgs e)
     {
         _metadataCancellation?.Cancel();
-        _metadataCancellation?.Dispose();
         _metadataCancellation = null;
+        CommandFeedback.Text = string.Empty;
     }
 
     private void UserControl_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -64,21 +62,25 @@ public partial class IntegrationDemoPanel : UserControl
 
     private async Task RefreshReleaseAsync(bool force)
     {
-        if (_isLoading || (!force && _metadataLoaded))
+        if (_metadataCancellation != null || _isDownloading || (!force && _metadataLoaded))
             return;
 
-        _metadataCancellation?.Cancel();
-        _metadataCancellation?.Dispose();
-        _metadataCancellation = new CancellationTokenSource();
-        _isLoading = true;
+        using var request = new CancellationTokenSource();
+        _metadataCancellation = request;
+        _metadataLoaded = false;
+        _latestRelease = null;
+        Activity.Visibility = Visibility.Visible;
         RefreshButton.IsEnabled = false;
         DownloadButton.IsEnabled = false;
         CopyDownloadLinkButton.IsEnabled = false;
-        StatusText.Text = LocalizedText.Get("正在检查 Demo 最新版本…");
+        LatestVersionText.Text = string.Empty;
+        ReleaseDetails.Visibility = Visibility.Collapsed;
+        SetStatus(LocalizedText.Get("正在检查 Demo 最新版本…"));
 
         try
         {
-            IntegrationDemoReleaseInfo release = await _releaseClient.GetLatestAsync(_metadataCancellation.Token);
+            IntegrationDemoReleaseInfo release = await _releaseClient.GetLatestAsync(request.Token);
+            if (request.IsCancellationRequested) return;
             _latestRelease = release;
             _metadataLoaded = true;
             LatestVersionText.Text = release.Version;
@@ -86,28 +88,27 @@ public partial class IntegrationDemoPanel : UserControl
             ProtocolVersionText.Text = release.ProtocolVersion;
             RuntimeText.Text = string.IsNullOrWhiteSpace(release.RequiresDotNetFramework) ? ".NET Framework 4.8" : ".NET Framework " + release.RequiresDotNetFramework;
             ReleaseNotesText.Text = string.IsNullOrWhiteSpace(release.ReleaseNotes) ? LocalizedText.Get("本版本未提供更新说明。") : release.ReleaseNotes;
-            StatusText.Text = LocalizedText.Format($"可下载 {release.FileName}（{FormatBytes(release.SizeBytes)}），下载后将自动校验 SHA-256。");
+            ReleaseDetails.Visibility = Visibility.Visible;
+            SetStatus(LocalizedText.Format($"可下载 {release.FileName}（{FormatBytes(release.SizeBytes)}），下载后将自动校验 SHA-256。"));
             DownloadButton.IsEnabled = !_isDownloading;
             CopyDownloadLinkButton.IsEnabled = true;
         }
-        catch (OperationCanceledException)
-        {
-        }
         catch (Exception ex)
         {
-            _latestRelease = null;
-            _metadataLoaded = false;
+            // 仅离开页面会主动取消。下载服务超时也会抛出 OperationCanceledException，需要显示重试提示。
+            if (request.IsCancellationRequested) return;
             LatestVersionText.Text = LocalizedText.Get("暂不可用");
-            VerifiedPluginVersionText.Text = "—";
-            ProtocolVersionText.Text = "—";
-            ReleaseNotesText.Text = "—";
-            StatusText.Text = LocalizedText.Get("未能获取 Demo 发布信息。可能尚未发布，或当前无法连接下载服务。");
+            SetStatus(LocalizedText.Get("未能获取 Demo 发布信息。可能尚未发布，或当前无法连接下载服务。"), error: true);
             Log.Warn("获取 ProjectARVRPro IntegrationDemo 发布信息失败。", ex);
         }
         finally
         {
-            _isLoading = false;
-            RefreshButton.IsEnabled = true;
+            if (_metadataCancellation == request)
+            {
+                _metadataCancellation = null;
+                Activity.Visibility = Visibility.Hidden;
+                RefreshButton.IsEnabled = true;
+            }
         }
     }
 
@@ -127,13 +128,12 @@ public partial class IntegrationDemoPanel : UserControl
         IDownloadService? downloadService = AssemblyHandler.GetInstance().LoadImplementations<IDownloadService>().FirstOrDefault();
         if (downloadService == null)
         {
-            StatusText.Text = LocalizedText.Get("下载服务不可用，请复制下载链接后在浏览器中打开。");
+            SetStatus(LocalizedText.Get("下载服务不可用，请复制下载链接后在浏览器中打开。"), error: true);
             return;
         }
 
-        _isDownloading = true;
-        DownloadButton.IsEnabled = false;
-        StatusText.Text = LocalizedText.Format($"正在下载 {release.FileName}…");
+        SetDownloading(true);
+        SetStatus(LocalizedText.Format($"正在下载 {release.FileName}…"));
         try
         {
             Directory.CreateDirectory(_downloadDirectory);
@@ -145,9 +145,8 @@ public partial class IntegrationDemoPanel : UserControl
         }
         catch (Exception ex)
         {
-            _isDownloading = false;
-            DownloadButton.IsEnabled = true;
-            StatusText.Text = LocalizedText.Get("启动 Demo 下载失败：") + ex.Message;
+            SetDownloading(false);
+            SetStatus(LocalizedText.Get("启动 Demo 下载失败：") + ex.Message, error: true);
             Log.Error("启动 ProjectARVRPro IntegrationDemo 下载失败。", ex);
         }
     }
@@ -158,11 +157,11 @@ public partial class IntegrationDemoPanel : UserControl
         {
             if (string.IsNullOrWhiteSpace(filePath))
             {
-                StatusText.Text = LocalizedText.Get("Demo 下载失败，请检查下载窗口和网络状态后重试。");
+                SetStatus(LocalizedText.Get("Demo 下载失败，请检查下载窗口和网络状态后重试。"), error: true);
                 return;
             }
 
-            StatusText.Text = LocalizedText.Get("下载完成，正在校验文件…");
+            SetStatus(LocalizedText.Get("下载完成，正在校验文件…"));
             (bool IsValid, string Error) verification = await Task.Run(() =>
             {
                 bool isValid = IntegrationDemoReleaseClient.VerifyPackage(filePath, release, out string error);
@@ -171,23 +170,36 @@ public partial class IntegrationDemoPanel : UserControl
             if (!verification.IsValid)
             {
                 TryDeleteInvalidDownload(filePath);
-                StatusText.Text = LocalizedText.Get("Demo 文件校验失败：") + verification.Error;
+                SetStatus(LocalizedText.Get("Demo 文件校验失败：") + verification.Error, error: true);
                 return;
             }
 
-            StatusText.Text = LocalizedText.Format($"Demo {release.Version} 下载并校验完成：{filePath}");
+            SetStatus(LocalizedText.Format($"Demo {release.Version} 下载并校验完成：{filePath}"));
             PlatformHelper.OpenFolder(Path.GetDirectoryName(filePath));
         }
         catch (Exception ex)
         {
-            StatusText.Text = LocalizedText.Get("处理 Demo 下载文件失败：") + ex.Message;
+            SetStatus(LocalizedText.Get("处理 Demo 下载文件失败：") + ex.Message, error: true);
             Log.Error("处理 ProjectARVRPro IntegrationDemo 下载文件失败。", ex);
         }
         finally
         {
-            _isDownloading = false;
-            DownloadButton.IsEnabled = _latestRelease != null;
+            SetDownloading(false);
         }
+    }
+
+    private void SetDownloading(bool busy)
+    {
+        _isDownloading = busy;
+        Activity.Visibility = busy ? Visibility.Visible : Visibility.Hidden;
+        RefreshButton.IsEnabled = !busy;
+        DownloadButton.IsEnabled = !busy && _latestRelease != null;
+    }
+
+    private void SetStatus(string message, bool error = false)
+    {
+        StatusText.SetResourceReference(TextBlock.ForegroundProperty, error ? "CV.Status.Error" : "CV.Text.Secondary");
+        StatusText.Text = message;
     }
 
     private void CopyDownloadLinkButton_Click(object sender, RoutedEventArgs e)
@@ -195,8 +207,7 @@ public partial class IntegrationDemoPanel : UserControl
         if (_latestRelease == null)
             return;
 
-        Clipboard.SetText(_releaseClient.GetDownloadUrl(_latestRelease));
-        StatusText.Text = LocalizedText.Get("Demo 下载链接已复制。");
+        CopyText(_releaseClient.GetDownloadUrl(_latestRelease), LocalizedText.Get("Demo 下载链接已复制。"), StatusText);
     }
 
     private void OpenDownloadDirectoryButton_Click(object sender, RoutedEventArgs e)
@@ -207,9 +218,23 @@ public partial class IntegrationDemoPanel : UserControl
 
     private void CopyCommandButton_Click(object sender, RoutedEventArgs e)
     {
-        string text = (sender as Button)?.Tag as string == "Parse" ? ParseCommandTextBox.Text : RunAllCommandTextBox.Text;
-        Clipboard.SetText(text);
-        StatusText.Text = LocalizedText.Get("命令已复制。");
+        if (sender is Button { CommandParameter: string command })
+            CopyText(command, LocalizedText.Get("命令已复制。"), CommandFeedback);
+    }
+
+    private static void CopyText(string text, string confirmation, TextBlock feedback)
+    {
+        try
+        {
+            Clipboard.SetText(text);
+            feedback.SetResourceReference(TextBlock.ForegroundProperty, "CV.Status.Success");
+            feedback.Text = confirmation;
+        }
+        catch (ExternalException)
+        {
+            feedback.SetResourceReference(TextBlock.ForegroundProperty, "CV.Status.Error");
+            feedback.Text = LocalizedText.Get("无法写入剪贴板，请稍后重试。");
+        }
     }
 
     private static void TryDeleteInvalidDownload(string filePath)

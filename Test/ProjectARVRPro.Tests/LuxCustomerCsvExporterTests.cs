@@ -20,6 +20,180 @@ namespace ProjectARVRPro.Tests;
 
 public sealed class LuxCustomerCsvExporterTests
 {
+    [Fact]
+    public void GeometryCopiesUseThePublishedScreenAndItemAfterReloadRegardlessOfFormattingOrOrder()
+    {
+        var result = new ObjectiveTestResult
+        {
+            DistortionTestResult = new() { HorizontalTVDistortion = Item("HorizontalTVDistortion", 0.25) }
+        };
+        result.DistortionTestResults["Distortion"] = result.DistortionTestResult;
+        var center = new OpticCenterTestResult
+        {
+            Key = "Center_R", OptCenterXTilt = Item("OptCenterXTilt", 1), OptCenterYTilt = Item("OptCenterYTilt", 2)
+        };
+        result.OpticCenterTestResults[center.Key] = center;
+        result.DynamicTestResults[center.Key] = [center.OptCenterYTilt, Item("OtherMetric", 42), center.OptCenterXTilt];
+
+        var saved = JsonConvert.DeserializeObject<ObjectiveTestResult>(JsonConvert.SerializeObject(result))!;
+        saved.DistortionTestResults["Distortion"].HorizontalTVDistortion.TestValue = "0.2500%";
+        saved.OpticCenterTestResults["Center_R"].OptCenterXTilt.UpLimit = 3;
+        var standard = ObjectiveTestResultCsvExporter.CollectRows(saved, true);
+        Assert.Equal(new[] { "HorizontalTVDistortion", "OptCenterYTilt", "OtherMetric", "OptCenterXTilt" },
+            standard.Select(row => row.TestItem));
+        Assert.All(CustomerRows(saved), rows =>
+            Assert.Equal(new[] { "SMIA_TV_Distortion_Horizontal", "OptCenterYTilt", "OtherMetric", "OptCenterXTilt" },
+                rows.Select(row => row.TestItem)));
+    }
+
+    [Fact]
+    public void PartialDynamicScreenKeepsItsOrderAndAddsOnlyTheMissingKeyedMeasurement()
+    {
+        var result = new ObjectiveTestResult();
+        result.DynamicTestResults["Panel"] = [Item("OpticDistortion", 1), Item("OtherMetric", 42)];
+        result.DistortionTestResults["Panel"] = new() { MaximumTiltDegrees = Item("MaximumTiltDegrees", 2) };
+        var customerRows = CustomerRows(result);
+        result.DistortionTestResults["Panel"].OpticDistortion = Item("OpticDistortion", 1);
+
+        string[] expected = ["OpticDistortion", "OtherMetric", "MaximumTiltDegrees"];
+        Assert.Equal(expected, ObjectiveTestResultCsvExporter.CollectRows(result, true).Select(row => row.TestItem));
+        foreach (var (original, actual) in customerRows.Zip(CustomerRows(result)))
+            Assert.Equal(original.ToArray(), actual.ToArray());
+        Assert.Equal(expected.Select(name => "Panel_" + name), ObjectiveTestResultMetricCollector.Collect(result).Select(metric => metric.Header));
+    }
+
+    [Fact]
+    public void TypedDistortionCopiesKeepTheExistingCustomerRowsAndOrderAfterReload()
+    {
+        var horizontal = Item("HorizontalTVDistortion", 0.25, 0, 0.2);
+        horizontal.Unit = "%";
+        var angle = Item("MaximumTiltDegrees", 1.5);
+        angle.Unit = "°";
+        var result = new ObjectiveTestResult { DistortionTestResult = new() { HorizontalTVDistortion = horizontal } };
+        result.DynamicTestResults["Other"] = [Item("OtherMetric", 2)];
+        result.DynamicTestResults["Distortion_R"] = [angle];
+        var expected = CustomerRows(result);
+
+        result.DistortionTestResults["Distortion"] = result.DistortionTestResult;
+        result.DistortionTestResults["Distortion_R"] = new() { MaximumTiltDegrees = angle };
+        var restored = JsonConvert.DeserializeObject<ObjectiveTestResult>(JsonConvert.SerializeObject(result))!;
+        foreach (var (oldRows, newRows) in expected.Zip(CustomerRows(restored)))
+        {
+            Assert.Equal(oldRows.ToArray(), newRows.ToArray());
+            Assert.Equal("Distortion,SMIA_TV_Distortion_Horizontal,0.25,%,0,0.2,fail", newRows[0].ToCsvLine());
+            Assert.Equal("Distortion_R,MaximumTiltDegrees,1.5,degree,0,0,pass", newRows[^1].ToCsvLine());
+        }
+    }
+
+    [Fact]
+    public void TypedOnlyDistortionIsReadableEvenWhenAnotherMeasurementUsesTheSameScreen()
+    {
+        var result = new ObjectiveTestResult();
+        var vertical = Item("VerticalTVDistortion", 0.75);
+        vertical.Unit = "%";
+        var unrelated = Item("OtherMetric", 42);
+        result.DistortionTestResults["Distortion_G"] = new() { VerticalTVDistortion = vertical };
+        result.DynamicTestResults["Distortion_G"] = [unrelated];
+        var resolver = new ObjectiveTestResultValueResolver(result);
+        Assert.Same(vertical, resolver.Find("distortion_g", "VerticalTVDistortion"));
+        Assert.Same(unrelated, resolver.Find("Distortion_G", "OtherMetric"));
+        Assert.All(CustomerRows(result), rows =>
+        {
+            Assert.Equal("Distortion_G,SMIA_TV_Distortion_Vertical,0.75,%,0,0,pass",
+                Assert.Single(rows, row => row.TestItem == "SMIA_TV_Distortion_Vertical").ToCsvLine());
+            Assert.Single(rows, row => row.TestScreen == "Distortion_G" && row.TestItem == "OtherMetric" && row.TestValue == "42");
+        });
+    }
+
+    [Theory]
+    [InlineData("Optical_Center")]
+    [InlineData("LuxCenter")]
+    public void TypedCenterCopiesKeepFixedAxisAliasesAndIndependentDynamicRowsAfterReload(string fixedScreen)
+    {
+        var single = new OpticCenterTestResult
+        {
+            Key = fixedScreen,
+            OptCenterXTilt = Item("OptCenterXTilt", 0.25),
+            OptCenterYTilt = Item("OptCenterYTilt", -0.5),
+            OptCenterRotation = Item("OptCenterRotation", 1)
+        };
+        var result = new ObjectiveTestResult { OpticCenterTestResult = single };
+        var tilt = Item("OptCenterXTilt", 1.5);
+        var image = Item("ImageCenterRotation", 2);
+        tilt.Unit = image.Unit = "degree";
+        result.DynamicTestResults["Optical_Center_R"] = [tilt, image];
+        var expected = CustomerRows(result);
+        result.OpticCenterTestResults[fixedScreen] = single;
+        result.OpticCenterTestResults["Optical_Center_R"] = new() { Key = "Optical_Center_R", OptCenterXTilt = tilt, ImageCenterRotation = image };
+
+        var restored = JsonConvert.DeserializeObject<ObjectiveTestResult>(JsonConvert.SerializeObject(result))!;
+        foreach (var (oldRows, newRows) in expected.Zip(CustomerRows(restored)))
+        {
+            Assert.Equal(oldRows.ToArray(), newRows.ToArray());
+            Assert.Equal(new[] { "Tilt_x", "Tilt_y", "Rotation", "OptCenterXTilt", "ImageCenterRotation" }, newRows.Select(row => row.TestItem));
+            Assert.All(newRows, row => Assert.Equal("degree", row.Unit));
+            Assert.Equal(fixedScreen, newRows[0].TestScreen);
+            Assert.Equal("Optical_Center_R", newRows[^1].TestScreen);
+        }
+    }
+
+    [Fact]
+    public void KeyedCentersRetainAllMeasuredItemsAndOnlyLuxReplyStepsUseTheFixedAxisNames()
+    {
+        var result = new ObjectiveTestResult();
+        var center = new OpticCenterTestResult
+        {
+            Key = "Panel", OptCenterXTilt = Item("OptCenterXTilt", 0), OptCenterYTilt = Item("OptCenterYTilt", 1),
+            OptCenterRotation = Item("OptCenterRotation", 2), ImageCenterRotation = Item("ImageCenterRotation", 3),
+            OptCenterX = Item("OptCenterX", 0), OptCenterY = Item("OptCenterY", 61.5)
+        };
+        center.OptCenterX.Unit = center.OptCenterY.Unit = "px";
+        result.OpticCenterTestResults[center.Key] = center;
+        Assert.All(CustomerRows(result), rows => Assert.Equal(
+            new[] { "OptCenterXTilt", "OptCenterYTilt", "OptCenterRotation", "ImageCenterRotation", "OptCenterX", "OptCenterY" },
+            rows.Select(row => row.TestItem)));
+        var step = new ProjectARVRReuslt { FlowStatus = FlowStatus.Completed };
+        ResultProcessResolver.Capture(step, new OpticCenterLuxProcess { Config = new() { Key = center.Key } });
+        var reports = new[]
+        {
+            LuxCsvProjector.CollectRows(result, LuxCsvFormat.Current, [step]),
+            SzCsvProjector.CollectRows(result, [step], UniformityDisplayFormat.Percentage)
+        };
+        foreach (var rows in reports)
+        {
+            Assert.Equal(new[] { "Tilt_x", "Tilt_y", "Rotation", "OptCenterX", "OptCenterY" }, rows.Select(row => row.TestItem));
+            Assert.Equal("Panel,OptCenterX,0,px,0,0,pass", rows[3].ToCsvLine());
+        }
+    }
+
+    [Fact]
+    public void TypedCenterWithoutItsFixedCopyUsesTheCustomerAxisNamesAndLeavesOtherMetricsAlone()
+    {
+        var result = new ObjectiveTestResult();
+        var x = Item("OptCenterXTilt", 0.75);
+        var unrelated = Item("OtherMetric", 42);
+        result.OpticCenterTestResults["Optical_Center"] = new()
+        {
+            OptCenterXTilt = x, OptCenterYTilt = Item("OptCenterYTilt", -0.25), OptCenterRotation = Item("OptCenterRotation", 1)
+        };
+        result.DynamicTestResults["Optical_Center"] = [unrelated];
+        var resolver = new ObjectiveTestResultValueResolver(result);
+        Assert.Same(x, resolver.Find("optical_center", "OptCenterXTilt"));
+        Assert.Same(unrelated, resolver.Find("Optical_Center", "OtherMetric"));
+        Assert.All(CustomerRows(result), rows =>
+        {
+            Assert.Equal("Optical_Center,Tilt_x,0.75,degree,0,0,pass", Assert.Single(rows, r => r.TestItem == "Tilt_x").ToCsvLine());
+            Assert.Single(rows, r => r.TestScreen == "Optical_Center" && r.TestItem == "OtherMetric" && r.TestValue == "42");
+        });
+    }
+
+    private static IReadOnlyList<ObjectiveTestCsvRow>[] CustomerRows(ObjectiveTestResult result) =>
+    [
+        LuxCsvProjector.CollectRows(result, LuxCsvFormat.Current),
+        LuxCsvProjector.CollectRows(result, LuxCsvFormat.Legacy),
+        SzCsvProjector.CollectRows(result, null, UniformityDisplayFormat.Percentage)
+    ];
+
     [Theory]
     [InlineData(LuxCsvFormat.Current, "%", false, "P1")]
     [InlineData(LuxCsvFormat.Current, "%", false, "P_1")]
@@ -380,11 +554,17 @@ public sealed class LuxCustomerCsvExporterTests
     }
 
     [Fact]
-    public void SzCustomerReportStartsWithTheLuxCurrentLayoutAndIncludesRingGhostAndWhiteFrameColorDifference()
+    public void SzCustomerReportKeepsLuxCurrentLayoutWithSzWhiteLabelsAndMeasuredAnglesOnly()
     {
         var result = new ObjectiveTestResult
         {
-            W255TestResult = new() { LuminanceUniformity = Item("LuminanceUniformity", 0.8, 0.9, 1) },
+            W255TestResult = new()
+            {
+                PoixyuvDatas = [new() { Name = "P_9", u = 0.2, v = 0.47 }],
+                CenterCIE1976ChromaticCoordinatesu = Item("Center_CIE_1976Chromatic_Coordinates_u'", 0.21),
+                CenterCIE1976ChromaticCoordinatesv = Item("Center_CIE_1976Chromatic_Coordinates_v'", 0.48),
+                LuminanceUniformity = Item("LuminanceUniformity", 0.8, 0.9, 1)
+            },
             MTFHV048TestResults = [new() { MTF_HV_H_LeftUp_0_4F = Item("mtf", 0.53, 0.4) }],
             RingGhostTestResults =
             {
@@ -417,8 +597,14 @@ public sealed class LuxCustomerCsvExporterTests
             string[] szLines = File.ReadAllLines(expectedPath);
             Assert.Contains("W255,Horizontal_Field_Of_View_Angle,0,degree,0,0,pass", luxLines);
             Assert.Contains("W255,Vertical_Field of_View_Angle,0,degree,0,0,pass", luxLines);
-            Assert.Equal(luxLines.Where(line => !line.StartsWith("W255,Horizontal_Field_", StringComparison.Ordinal)
-                && !line.StartsWith("W255,Vertical_Field ", StringComparison.Ordinal)), szLines);
+            var expected = luxLines.Where(line => !line.StartsWith("W255,Horizontal_Field_", StringComparison.Ordinal)
+                && !line.StartsWith("W255,Vertical_Field ", StringComparison.Ordinal))
+                .Select(line => line.Replace("u'", "u", StringComparison.Ordinal).Replace("v'", "v", StringComparison.Ordinal));
+            Assert.Equal(expected, szLines);
+            Assert.Contains("W255,P9(u),0.2,,0,0,pass", szLines);
+            Assert.Contains("W255,P9(v),0.47,,0,0,pass", szLines);
+            Assert.Contains("W255,Center_CIE_1976Chromatic_Coordinates_u,0.21,,0,0,pass", szLines);
+            Assert.Contains("W255,Center_CIE_1976Chromatic_Coordinates_v,0.48,,0,0,pass", szLines);
             Assert.Equal("RingGhost,GMR1,0.75,%,0,1,pass", Assert.Single(szLines, line => line.StartsWith("RingGhost,GMR1,", StringComparison.Ordinal)));
             Assert.Equal("RingGhost,GMR2,0.625,%,0,0.5,fail", Assert.Single(szLines, line => line.StartsWith("RingGhost,GMR2,", StringComparison.Ordinal)));
             Assert.Equal("LCA,DeltaA,0.18,degree,0,0.18,fail", Assert.Single(szLines, line => line.StartsWith("LCA,DeltaA,", StringComparison.Ordinal)));

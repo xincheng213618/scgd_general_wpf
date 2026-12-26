@@ -4,13 +4,15 @@ knowledge_type: "topic"
 status: "current"
 summary: "独立 PluginKit 的项目命名、CLI/config 参数、构建与发布模式、包内容和失败排查；显式 config 的上传行为与无参数运行不同。"
 aliases: ["ColorVision.PluginKit","cvplugin","cvplugin.exe","pluginkit.config.json","插件 SDK","外部插件 SDK","PluginKit SDK打包","auto_mode","keepPackageAfterUpload","buildCommand","buildWorkingDir","pluginName","srcDir","sharedFiles","targetHostVersion","远端共享清单","check-shared-files","Plugin DLL not found","Cannot read version from","No .csproj file found under"]
-code_paths: ["SDK/ColorVision.Plugin.SDK.md","SDK/ColorVision.PluginKit/README.md","SDK/ColorVision.PluginKit/docs/ColorVision.Plugin.SDK.md","SDK/ColorVision.PluginKit/examples/YoloWpfDemo.Commands.md","SDK/ColorVision.PluginKit/scripts/package_cvxp.py","SDK/ColorVision.PluginKit/scripts/shared_manifest.py","SDK/ColorVision.PluginKit/cvplugin.spec","SDK/ColorVision.PluginKit/build.bat"]
+code_paths: ["SDK/ColorVision.Plugin.SDK.md","SDK/ColorVision.PluginKit/AGENTS.md","SDK/ColorVision.PluginKit/README.md","SDK/ColorVision.PluginKit/docs/ColorVision.Plugin.SDK.md","SDK/ColorVision.PluginKit/examples/YoloWpfDemo.Commands.md","SDK/ColorVision.PluginKit/scripts/package_sdk.py","SDK/ColorVision.PluginKit/scripts/package_cvxp.py","SDK/ColorVision.PluginKit/scripts/shared_manifest.py","SDK/ColorVision.PluginKit/cvplugin.spec","SDK/ColorVision.PluginKit/build.bat"]
 related: ["plugins.getting-started","delivery.scripts"]
 ---
 
 # PluginKit SDK 打包器
 
-`SDK/ColorVision.PluginKit/` 向独立插件作者提供 `cvplugin.exe` 和 Python 源码入口。包内 `README.md` 与 `docs/ColorVision.Plugin.SDK.md` 保留独立分发所需的项目模板、依赖和使用说明；本主题负责易混淆的实际打包/发布契约。
+在 `SDK/ColorVision.PluginKit/` 运行 `python .\scripts\package_sdk.py`，用标准库生成本地 `dist/ColorVision.PluginKit.zip`。包内只有 `AGENTS.md`、`README.md`、`LICENSE.txt` 和 `docs/ColorVision.Plugin.SDK.md`。开发者按指南用 .NET SDK、PowerShell 和 ZIP API 即可制作本地 `.cvxp`，无需安装打包器或访问上传服务。SDK ZIP 供开发者使用，宿主安装的是插件作者生成的 `.cvxp`。
+
+下文介绍可选工具 `cvplugin.exe` 及其 Python 源码入口。通过 `cvplugin.spec` 构建时也会在 exe 旁生成上述指南和 SDK ZIP。只分发 exe 会缺少 AI 开发指南与许可文件。
 
 SDK 的 `scripts/package_cvxp.py` 与仓库根 `Scripts/package_cvxp.py` 是不同实现。根打包器的 manifest 身份、版本同步、验证模式和正式 wrapper 规则见[插件产物、安装与交付](./getting-started.md)，不能因为脚本同名或共享清单相同就套用到 SDK。
 

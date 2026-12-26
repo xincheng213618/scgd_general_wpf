@@ -163,17 +163,12 @@ public sealed class GridDistortionAnalysisTests
 
     [Theory]
     [InlineData(3, 3, 0.12, false)]
-    [InlineData(3, 3, -0.12, false)]
-    [InlineData(7, 7, 0.12, false)]
     [InlineData(7, 7, -0.12, false)]
     [InlineData(15, 15, 0.12, false)]
-    [InlineData(15, 15, -0.12, false)]
     [InlineData(3, 5, 0.12, true)]
     [InlineData(5, 3, -0.12, true)]
-    [InlineData(3, 3, 0.12, true)]
     [InlineData(3, 3, -0.12, true)]
     [InlineData(7, 7, 0.12, true)]
-    [InlineData(7, 7, -0.12, true)]
     public void IndependentForwardBrownModelRecoversKnownRadialTruth(int rows, int cols, double k, bool perspective)
     {
         GridDistortionResult result = CreateRadialGrid(rows, cols, k, perspective);

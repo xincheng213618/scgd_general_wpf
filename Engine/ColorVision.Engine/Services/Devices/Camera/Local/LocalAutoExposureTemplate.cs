@@ -1,3 +1,4 @@
+using ColorVision.Database;
 using ColorVision.Engine.Services.Devices.Camera.Templates.AutoExpTimeParam;
 using Newtonsoft.Json.Linq;
 using System;
@@ -7,6 +8,23 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
 {
     internal static class LocalAutoExposureTemplate
     {
+        internal const string Kind = "camera.auto-exposure";
+        internal const int SchemaVersion = 1;
+        internal static LocalTemplateStore Store { get; } = new(LocalTemplateStore.DefaultDatabasePath);
+
+        internal static LocalTemplateDocument[] List() =>
+            Store.List(Kind).Where(item => item.SchemaVersion == SchemaVersion).ToArray();
+
+        internal static string BuildManualConfiguration(DisplayCameraConfig display)
+        {
+            if (!string.IsNullOrWhiteSpace(display.LocalAutoExposureJson) || List().FirstOrDefault() is not { } first)
+                return LocalCameraAutoExposure.BuildDeviceConfiguration(display);
+
+            if (string.IsNullOrWhiteSpace(first.Payload))
+                throw new InvalidOperationException($"本地自动曝光模板“{first.Name}”为空。");
+            return LocalCameraAutoExposure.BuildConfiguration(first.Payload, display.LocalAutoExposureConfig);
+        }
+
         internal static string BuildFlowConfiguration(string? templateName, DisplayCameraConfig display)
         {
             if (string.IsNullOrWhiteSpace(templateName))

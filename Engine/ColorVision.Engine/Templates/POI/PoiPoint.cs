@@ -20,6 +20,8 @@ namespace ColorVision.Engine.Templates.POI
         {
         }
 
+        internal PoiPoint Copy() => (PoiPoint)MemberwiseClone();
+
         public PoiPoint(int? id, int pid, string? name, PoiShape pointType, double pixelX, double pixelY, double width, double height)
         {
             Id = id ?? -1;

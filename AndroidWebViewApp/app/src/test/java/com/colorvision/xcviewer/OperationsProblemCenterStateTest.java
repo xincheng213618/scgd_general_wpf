@@ -53,12 +53,14 @@ public final class OperationsProblemCenterStateTest {
         OperationsProblemCenterState state = new OperationsProblemCenterState();
         state.enter("workstation-a", false, new JSONObject());
         OperationsProblemCenterState.Request previous = state.beginRefresh();
-        assertFalse(state.isFor("workstation-b", false));
-        assertFalse(state.isFor("workstation-a", true));
+        assertEquals("workstation-a", previous.hostId);
+        assertFalse(previous.relay);
 
         JSONObject relayReport = new JSONObject();
         state.enter("workstation-b", true, relayReport);
-        assertTrue(state.isFor("workstation-b", true));
+        OperationsProblemCenterState.Request current = state.beginRefresh();
+        assertEquals("workstation-b", current.hostId);
+        assertTrue(current.relay);
         assertFalse(state.finish(previous, new JSONObject(), null));
         assertSame(relayReport, state.report());
     }

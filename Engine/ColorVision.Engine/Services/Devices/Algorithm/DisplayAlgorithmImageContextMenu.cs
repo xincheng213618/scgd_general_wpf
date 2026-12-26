@@ -1,5 +1,7 @@
 using ColorVision.Common.MVVM;
 using ColorVision.ImageEditor;
+using ColorVision.ImageEditor.Algorithms;
+using ColorVision.ImageEditor.Tooling;
 using ColorVision.UI.Menus;
 using System;
 using System.Collections.Generic;
@@ -9,9 +11,18 @@ using System.Windows;
 
 namespace ColorVision.Engine.Services.Devices.Algorithm
 {
-    public sealed class DisplayAlgorithmImageContextMenu(EditorContext context) : IIEditorToolContextMenu
+    public sealed class DisplayAlgorithmImageContextMenu(EditorContext context) : IIEditorToolContextMenu, IServiceWorkbenchProvider
     {
-        private const string RootGuid = "DisplayAlgorithm.Recalculate";
+        private const string RootGuid = AlgorithmMenuGroups.ServiceRootId;
+        private static string ActionId(DisplayAlgorithmMeta meta) => $"{RootGuid}.Algorithm.{meta.Type.FullName}";
+
+        public IServiceWorkbenchEditor? CreateServiceEditor(string actionId)
+        {
+            if (!TryGetImageFilePath(out string path)) return null;
+            var meta = DisplayAlgorithmManager.GetInstance().AlgorithmMetas.FirstOrDefault(item => ActionId(item) == actionId);
+            return meta == null ? null : new DisplayAlgorithmEditor(meta, DisplayAlgorithmManager.GetDevices(), path, IsImageFilePathCurrent);
+        }
+
         public List<MenuItemMetadata> GetContextMenuItems()
         {
             if (!TryGetImageFilePath(out string imageFilePath))
@@ -63,7 +74,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
                     menuItems.Add(new MenuItemMetadata
                     {
                         OwnerGuid = groupGuid,
-                        GuidId = $"{RootGuid}.Algorithm.{meta.Type.FullName}",
+                        GuidId = ActionId(meta),
                         Order = meta.Order,
                         Header = meta.DisplayName,
                         Command = command,
@@ -91,13 +102,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
                 return;
             }
 
-            DisplayAlgorithmManager.GetInstance().OpenWindow(
-                new DisplayAlgorithmParam
-                {
-                    Type = meta.Type,
-                    ImageFilePath = imageFilePath
-                },
-                context.OwnerWindow);
+            context.OpenWorkbench(WorkbenchMode.Service, ActionId(meta));
         }
 
         private bool TryGetImageFilePath(out string imageFilePath)
@@ -108,7 +113,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
 
         private bool IsImageFilePathCurrent(string imageFilePath)
         {
-            return context.IImageOpen != null &&
+            return context.IImageOpen != null && !context.ImageView.IsDisplayingPreviousImage &&
                    context.ImageView.ViewBitmapSource != null &&
                    !string.IsNullOrWhiteSpace(imageFilePath) &&
                    string.Equals(context.Config.FilePath, imageFilePath, StringComparison.OrdinalIgnoreCase);

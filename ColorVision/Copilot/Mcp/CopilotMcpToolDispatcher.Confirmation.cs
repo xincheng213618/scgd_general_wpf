@@ -113,15 +113,6 @@ namespace ColorVision.Copilot.Mcp
             return CopilotApprovalReversibility.Unknown;
         }
 
-        private static bool IsConfirmationRequiredResult(CopilotMcpToolCallResult result)
-        {
-            return !result.Success
-                && (string.Equals(result.ErrorCode, "confirmation_required", StringComparison.OrdinalIgnoreCase)
-                    || result.Text.Contains("confirmation_required", StringComparison.OrdinalIgnoreCase)
-                    || result.Text.Contains("risk_level=confirmation-required", StringComparison.OrdinalIgnoreCase)
-                    || result.Text.Contains("risk_level: confirmation-required", StringComparison.OrdinalIgnoreCase));
-        }
-
         private static bool IsConfirmationRequiredResult(CopilotCapabilityResult result)
         {
             return !result.Success

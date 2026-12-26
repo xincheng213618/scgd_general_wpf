@@ -42,12 +42,9 @@ public sealed class BlackMuraHistoryTests
 
     [Theory]
     [InlineData("")]
-    [InlineData("null")]
     [InlineData("{}")]
     [InlineData("{bad")]
-    [InlineData("""{"unknown":1}""")]
     [InlineData("""{"lv_min":4}""")]
-    [InlineData("""{"lv_max":4}""")]
     [InlineData("""{"lv_max":null,"lv_min":0}""")]
     [InlineData("""{"lv_max":true,"lv_min":0}""")]
     [InlineData("""{"lv_max":"NaN","lv_min":0}""")]

@@ -58,25 +58,25 @@ related: ["ui.image-editor", "ui.discovery", "ui.configuration", "algorithms.pla
 - `SetImageMetadata`、`SetViewState`、`SetOpenerRuntime` 共用 `SetProperty`；同名键会覆盖原值及 scope/owner/description。scope 和 owner 是说明元数据，不是命名空间或权限隔离。新键应避免与已有键冲突。
 - `GetProperties<T>` 只接受值本身属于 `T`，否则返回默认值，不自动转换。直接写公开 `Properties` 字典可能绕过或留下旧的分类元数据；没有分类记录的条目在 `GetPropertyEntries` 中归为 `ViewState`。
 - `ClearProperties` 清空文件路径、全部属性及分类记录，再触发 `Cleared`，不是只清 `ImageMetadata`。`ClearCommand` 本身只发 `Cleared` 通知，并不调用 `ClearProperties`；实际后果还取决于订阅者。
-- `Configs` 是另一份按精确 `Type` 缓存的 `IImageEditorConfig` 字典，`GetRequiredService<T>` 缺项时构造并缓存。`ClearProperties` 不清这份字典；它也不等于全局 `ConfigService` 的配置实例或保存入口。`Properties` 与分类记录标了 `JsonIgnore`，不能把临时属性写入当成已保存。
+- `Properties` 与分类记录使用 `JsonIgnore`。持久偏好由 `ImageView.Preferences` 提供，换图清理临时属性时不会丢失。
 
-`ImageViewConfig.Calibration` 是当前视图的独立标定状态，比例尺和尺子从同一上下文读取。显示滤镜在构造时复制默认值，普通调整不回写默认；CVCIE 探针缓存于 `Configs`。设置的范围、保存和兼容契约见[图像设置](../../02-developer-guide/core-concepts/image-editor-settings-plan.md)。
+`ImageViewConfig.Calibration` 是当前视图的独立标定状态，比例尺和尺子从同一上下文读取。显示滤镜参数、伪彩配色和 CVCIE 探针使用窗口配置。设置的范围、保存和兼容契约见[图像设置](../../02-developer-guide/core-concepts/image-editor-settings-plan.md)。
 
 ### 关闭编辑服务也会改变图像文档
 
 `SetImageSource(source)` 使用视图的 `EnableEditorImageServices`，并启用默认图层控制器；三参入口 `(source, enableEditorImageServices, configureDefaultLayerController)` 可分别指定这两个行为。它总会先登记 `ImageSourceReplaced`、重置伪彩并清旧源，再检查/设置新像素源。`enableEditorImageServices=false` 主要关闭图层选择以及本次伪彩图像配置和当前视图标定应用，不会跳过文档版本推进、源替换、像素元数据、加载通知或状态栏刷新。不支持的像素格式可能在旧源已清除后抛出异常。
 
-伪彩换图保留配色与自动范围偏好，关闭效果并重新计算图像相关范围；自动范围在新源赋值后计算。`Presentation/PseudoColor` 持有伪彩控制器、`PseudoColorState` 和默认配置，`PseudoColorEditorTool` 仅绑定控件及操作同一能力；释放工具不释放 controller。连续帧通过 `DisplayEffects.TryCapturePseudoColorRequest` 取得参数，并统一由 `StreamPresentation` 提交源与显示结果，不提供另一条外部处理结果发布路径。默认配置类型保留原完整类型名作为已有用户配置的稳定持久键，运行状态不依赖工具实例。静态图预览、连续帧 native 处理和显示 shader 保持各自输入与数值契约，不能因同属“效果”就视为等价算法。
+伪彩换图保留配色与自动范围偏好，关闭效果并重新计算图像相关范围；自动范围在新源赋值后计算。`Presentation/PseudoColor` 持有伪彩控制器、`PseudoColorState`  和 `PseudoColorPreferences`，`PseudoColorEditorTool` 仅绑定控件及操作同一能力；释放工具不释放 controller。连续帧通过 `DisplayEffects.TryCapturePseudoColorRequest` 取得参数，并统一由 `StreamPresentation` 提交源与显示结果，不提供另一条外部处理结果发布路径。运行状态不依赖工具实例。静态图预览、连续帧 native 处理和显示 shader 保持各自输入与数值契约，不能因同属“效果”就视为等价算法。
 
-在 ImageView 设置「伪彩色 → 自动范围」中选择自动或手动范围。新视图默认选择自动范围，并遵循「默认显示与标注 → 伪彩默认偏好」中已有保存值。可在当前视图用「将当前设为默认」保存偏好。
+“伪彩色 → 自动范围”默认开启，切换只影响本视图。相同编号共用配色方案。未指定编号时，配色只在当前视图有效。“将当前设为默认”只复制配色方案。
 
 静态伪彩首个有效结果发布前显示原图。`TaskConflator` 串行合并滑块请求，只保留最新待执行请求。已进入 native 的操作可能仍运行。 [统一算法平台](../../02-developer-guide/core-concepts/image-algorithm-platform-v1.md)
 
-静态图的通道选择与伪彩开关分别保留状态：普通关闭伪彩会重新呈现当前所选图层，例如 Red 单通道，不强制切回 Composite。支持的 8/16 位 RGB 单通道先在后台准备独立冻结显示，再于同一 UI 调用中取消伪彩并恢复该通道，避免取消后等待提取期间停留在全彩图；取消中的同步原图显示通知仍会发生，不代表从未发布过原图事件。默认位图图层的 Bgr24/Bgr32/Bgra32/Rgb24/Rgb48 源在仍属于当前伪彩会话时，关闭复用其只读 canonical 输入，避免再次创建 native 源缓存；Pbgra32 的 canonical 已反预乘，不能据此还原原始通道。自定义图层或没有有效会话输入时保留原取帧路径。准备期间换图、切换通道、发布其它显示或建立新算法 owner，会使旧准备失效。同一源图内，开启伪彩时通过默认位图图层选择器切换通道，若当前静态伪彩会话仍拥有预览，则复用会话及其独立 canonical 输入，保留旧伪彩直到新结果，不并行准备普通灰度显示。自动范围模式仍取得所需 native 源帧并计算新通道范围，手动模式保留当前上下限，两种模式都重绘伪彩。这类通道请求在接纳与实际发布时核验源、版本及归属，过期请求不能夺回后继显示或算法 owner。RGB 单通道预览只改变显示，不改文档源像素或 revision。关闭过程若有同步回调换图、发布其它显示或建立新算法 owner，则保留后继操作。换图 Reset，以及效果关闭时的范围和配色配置，不触发图层重选。
+静态图的通道选择与伪彩开关分别保留状态：普通关闭伪彩会重新呈现当前所选图层，例如 Red 单通道，不强制切回原图。支持的 8/16 位 RGB 单通道先在后台准备独立冻结显示，再于同一 UI 调用中取消伪彩并恢复该通道，避免取消后等待提取期间停留在全彩图；取消中的同步原图显示通知仍会发生，不代表从未发布过原图事件。默认位图图层的 Bgr24/Bgr32/Bgra32/Rgb24/Rgb48 源在仍属于当前伪彩会话时，关闭复用其只读 canonical 输入，避免再次创建 native 源缓存；Pbgra32 的 canonical 已反预乘，不能据此还原原始通道。自定义图层或没有有效会话输入时保留原取帧路径。准备期间换图、切换通道、发布其它显示或建立新算法 owner，会使旧准备失效。同一源图内，开启伪彩时通过默认位图图层选择器切换通道，若当前静态伪彩会话仍拥有预览，则复用会话及其独立 canonical 输入，保留旧伪彩直到新结果，不并行准备普通灰度显示。自动范围模式仍取得所需 native 源帧并计算新通道范围，手动模式保留当前上下限，两种模式都重绘伪彩。这类通道请求在接纳与实际发布时核验源、版本及归属，过期请求不能夺回后继显示或算法 owner。RGB 单通道预览只改变显示，不改文档源像素或 revision。关闭过程若有同步回调换图、发布其它显示或建立新算法 owner，则保留后继操作。换图 Reset，以及效果关闭时的范围和配色配置，不触发图层重选。
 
 静态算法输入已归一为 BGR/BGRA，因此伪彩在 UI 捕获请求时，将 `Rgb24/Rgb48/Rgba64` 的源通道 0、2 交换为 canonical 通道索引；公开连续帧请求和自动范围仍使用源通道索引。 使用实际 native 输出核对配色数值。
 
-`ImageShaderPresentation` 在创建视图时复制默认状态，在支持着色器且滤镜已启用时才创建该视图的 effect。按当前模式加载着色器，使用伪彩映射时才读取色表。跨视图复用冻结后的 `PixelShader` 与色表画刷，各视图的参数独立。关闭期间的修改在再次启用时一起应用。滤镜与伪彩的右键菜单在第一次打开时填充，伪彩范围控件在第一次启用时创建。工具负责界面与显式持久化。
+`ImageShaderPresentation` 绑定窗口配置，在支持着色器且滤镜已启用时才创建该视图的 effect。按当前模式加载着色器，使用伪彩映射时才读取色表。跨视图复用冻结后的 `PixelShader` 与色表画刷，启用开关独立。关闭期间的修改在再次启用时一起应用。滤镜与伪彩的右键菜单在第一次打开时填充，伪彩范围控件在第一次启用时创建。参数由 ImageView 自动保存。
 
 显示白平衡提供范围为 `-1..1`、默认 `0` 的色温与色调控制，并与手动 RGB 增益组合；显示滤镜不重排颜色通道。以上变化都不提交或改写源像素。滤镜沿用完整画布的 `SceneEffect` 范围，包含图像和叠加内容；没有静默缩小成只处理底图。关闭时仅在当前 effect 仍是自身对象时恢复先前 effect。
 
@@ -106,7 +106,7 @@ related: ["ui.image-editor", "ui.discovery", "ui.configuration", "algorithms.pla
 
 这些边界不要求每项功能新增一个接口，也不要求把 `ImageView` 变成通用服务容器。优先复用已有上下文，只有确实存在不同实现或需要隔离外部资源时才引入新的替换接缝。
 
-`EditorToolFactory.cs` 中的 `IEditorToolFactory` 是类。每个视图创建工厂时取一次 `IAssemblyService`，从同一发现范围装配各类扩展，沿用各自构造约束。
+`EditorToolFactory.cs` 中的 `IEditorToolFactory` 是类。每个视图创建工厂时取一次 `IAssemblyService`，从同一发现范围装配各类扩展。相机、算法页和独立看图都在 `IImageComponent.Execute` 前装配全局工具和菜单提供者。组件可直接枚举全局工具，无需等待读图或先查询工具。依赖具体图像的工具随打开器或内容能力切换。
 
 | 扩展点 | 当前构造约束 |
 | --- | --- |

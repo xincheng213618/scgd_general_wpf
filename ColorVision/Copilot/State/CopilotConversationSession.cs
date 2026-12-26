@@ -5,17 +5,12 @@ namespace ColorVision.Copilot
 {
     internal readonly record struct CopilotConversationSelectionResult(
         bool IsAccepted,
-        CopilotConversationRecord? PreviousConversation,
         CopilotConversationRecord? SelectedConversation,
         CopilotProfileConfig? PreviousProfile,
         CopilotProfileConfig? SelectedProfile,
         bool ConversationChanged,
-        bool ProfileChanged,
         bool ConversationProfileChanged,
-        bool StateChanged)
-    {
-        public bool Changed => ConversationChanged || ProfileChanged || StateChanged;
-    }
+        bool StateChanged);
 
     internal readonly record struct CopilotProfileSelectionResult(
         CopilotProfileConfig? PreviousProfile,
@@ -108,11 +103,9 @@ namespace ColorVision.Copilot
                 return new CopilotConversationSelectionResult(
                     IsAccepted: false,
                     previousConversation,
-                    previousConversation,
                     previousProfile,
                     previousProfile,
                     ConversationChanged: false,
-                    ProfileChanged: false,
                     ConversationProfileChanged: false,
                     StateChanged: false);
             }
@@ -151,12 +144,10 @@ namespace ColorVision.Copilot
                 || conversationProfileChanged;
             return new CopilotConversationSelectionResult(
                 IsAccepted: true,
-                previousConversation,
                 SelectedConversation,
                 previousProfile,
                 SelectedProfile,
                 !ReferenceEquals(previousConversation, SelectedConversation),
-                !ReferenceEquals(previousProfile, SelectedProfile),
                 conversationProfileChanged,
                 stateChanged);
         }

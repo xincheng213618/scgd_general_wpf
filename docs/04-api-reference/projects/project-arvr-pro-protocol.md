@@ -311,10 +311,23 @@ AOI 使用本地 Flow 的「外部切图」节点（右键添加节点 → Proje
 | White 51 | `FieldOfViewTestResults["W51"]` | `W51TestResult` |
 | 视场角 | `FieldOfViewTestResults["White"]` | `W51TestResult` |
 | 黑画面 | `BlackTestResults["Black"]` | `BlackTestResult` |
+| 五点重影检测（线图） | `LineGhostTestResults["LineGhostV"]`（竖线测 X）、`LineGhostTestResults["LineGhostH"]`（横线测 Y） | 无 |
+| 畸变 | `DistortionTestResults["Distortion"]` | `DistortionTestResult` |
+| 光学中心 | `OpticCenterTestResults["Optical_Center"]` | `OpticCenterTestResult` |
 | 亮色度 | `LuminanceChromaticityTestResults["White"]` | `W255TestResult` |
 | 棋盘格（按 Key） | `ChessboardTestResults["Chessboard"]` | `ChessboardTestResult` |
 
-White 51 和视场角均以默认 Key 执行时，字典保留两份结果，兼容字段取后写入的一份。White 51 显式配置为 `White` 也会更新兼容字段。其他自定义画面从字典读取。黑场每项包含 `PoixyuvDatas` 和可空的 `FOFOContrast`，未测得对比度时不能按零处理。没有黑场结果时可省略 `BlackTestResults`。
+White 51 和视场角均以默认 Key 执行时，字典保留两份结果，兼容字段取后写入的一份。White 51 显式配置为 `White` 也会更新兼容字段。其他自定义画面从字典读取。黑场每项包含 `PoixyuvDatas` 和可空的 `FOFOContrast`，未测得对比度时不能按零处理。无结果时 `BlackTestResults` 和 `LineGhostTestResults` 保留空对象 `{}`，读取旧版本回包时也要兼容字段缺失。
+
+五点重影只写 `LineGhostTestResults[Key]`。自定义 Key 不追加方向后缀，横竖两步应使用不同的 Key。`P1`～`P5` 依次为左上、右上、中心、左下、右下。先检查 `MeasurementUnavailable`，为真时按缺测处理。有效的 `Value` 为主、副线间距（相机原图 px）。独立峰按亮度质心测量，部分重叠时可用增强后的拟合线测量。0 表示未分辨出稳定副线。定位标记不参与测量。
+
+启用光机标定时，`Data.OpticalCalibration` 保存本轮 `Id`、`Name`、`Version`、光通量 `FluxLumens`、均匀性比例 `Uniformity` 和 P1～P9 的 `Points`（H、V、Average）。只标定光通量或均匀性时点表为空。W255 和按 Key 亮色度新增可选 `WaveguideEfficiency`（nit/lm）和 `WaveguideUniformity`（比例），沿用原项目的显示单位规则。Legacy 回包不扩展。
+
+分图 048 保留 `DynamicTestResults` 的逐点判定。`Data.Mtf048.H` 与 `V` 各带 `OutputKey`、九项 `Module`、`Waveguide` 和两个最小值 `ModuleMin`、`WaveguideMin`。最小值含 `Point` 和 `Value`。无基准的波导值为 null，基准不全不报对应的波导最小值。仅同轮单组 H、V 且输出 Key 不同时，`Data.Mtf048` 下的最小值汇总两方向。完整标定时标准 CSV 增加扣除前后数值、最小值和点号。
+
+畸变和光学中心的 Key 为空、缺省或仅大小写与默认名不同时，统一为表中默认名，同时写入字典和旧字段。自定义画面只写入 `DistortionTestResults[Key]` 或 `OpticCenterTestResults[Key]`，包括光学中心（回包）和 FOV + 十字中的十字分支。对接端应从这两个字典读取，`DynamicTestResults[Key]` 仅用于兼容历史几何结果或其他动态测量。无结果时省略相应字典。
+
+十字中心有效时，光学中心结果增加 `OptCenterX`、`OptCenterY`，单位 px，零值有效。缺测时省略两项，不采用 `ImageCenter` 或双目融合数据补值。LUX 三轴回包不含像素坐标。Legacy 扁平模式仍只取默认画面的 `HorizontalTVDistortion`、`VerticalTVDistortion`、`FlowDistortionTestReslut`、`XTilt`、`YTilt`、`Rotation` 和 `FlowOpticCenterTestReslut`。
 
 固定 W255 从项目包 1.1.8.140 起在 `Data.W255TestResult` 中同时输出 `AverageLuminance`、`MaximumLuminance` 和 `MinimumLuminance`，单位为 nit。读取平均亮度用 `Data.W255TestResult.AverageLuminance.Value`，旧报文缺项时保留空值。按 Key 亮色度在对应画面下输出这三项，`White` 同步到 `W255TestResult`。
 
@@ -327,6 +340,17 @@ W128 文件可能达到数 MB，调用端应按「TCP 消息边界」累计接�
 客户程序应在所选 schema 中验证必需字段、服务端确认的 SN 和明确的最终判定后，再执行产线放行动作。Demo 和 SemiAuto 的联机 CLI 用匹配启动请求的回复取得服务端 SN，跳过携带其他 SN 的终态，并要求 `Data.TotalResult` 明确为 `true` 才成功退出。终态先到时暂存。旧端始终未给出可用确认时，收到断开、等待超时或到达消息上限后会处理首条暂存终态。空 SN 终态仍按兼容方式接收。
 
 两个 WPF 客户端主动启动时，收到原请求 `EventName` 和 `MsgID` 均匹配的负 `Code` 即结束接收并丢弃暂存终态。初始化拒绝的事件为 `ProjectARVRInit`，成功的首条回复为 `SwitchPG`。
+
+### 自定义 MTF
+
+新增流程、切换处理类型或编辑解析映射时，选 **ARVR → MTF → MTF 自定义组合**，在右侧 **处理配置** 点 **编辑视场与点位**。套用 0478_5 布局后，把左右两点所在行改成 `0.65`，四角行改成 `0.8`，或直接套用狮子布局。点 **应用配置** 预览当前草稿，再点外层 **保存** 生效。外层取消会放弃本次修改。已保存的步骤也可在流程右侧直接编辑。配置只解析已有测量结果，采样区域和图卡仍须在上游 Flow 中核实。
+
+- H、V 读取 MTF 2.0 的 `result[].mtfValue`。HV 按组读取 `resultChild[].horizontalAverage`、`verticalAverage`。如批次中多个结果都匹配，填写唯一的 MTF 结果名称。
+- 默认源点名如 `Left_0.65F`，单向追加 `_H` 或 `_V`，也可映射到 `P_9` 等名称。原始值按结果参数转换为比例，再乘 K 加 B。每个方向独立判定，等于任一限值或缺测均失败。先检查 `MeasurementUnavailable` 再读取 `Value`。
+- 标准回包按 `Data.CustomMTFTestResults[画面 Key][指标名]` 返回 `ObjectiveTestItem`。标准和 SZ CSV 分别以画面 Key 和指标名作为画面和测试项。未使用该处理类型时省略此字段。Legacy 和 LUX 定制报表不扩展。
+- 每个启用步骤使用不同画面 Key。**导出解析** 合并当前步骤和同组其他启用的自定义 MTF 画面。独立解析映射只导出当前画面。同名结果类须有相同的指标集合。修改方向、位置、视场或画面 Key 后重新导出，更新接收端的 C# 定义。
+
+例如 `MTF048S` 和 `MTF048T` 可共用 `MTF048TestResult`，狮子画面使用 `MTFLionTestResult`。生成代码可直接访问 `reply.Data?.CustomMTFTestResults?.MTF_Lion?.MTF_H_Left_0_65F`。含特殊字符的 Key 由生成代码映射到 C# 属性。
 
 ## 错误与无响应排查
 

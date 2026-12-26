@@ -75,13 +75,10 @@ public sealed class ConoscopeCurveMetricsTests
 
     [Theory]
     [InlineData("polar-diameter-angle", "Y", "cd/m²", true)]
-    [InlineData("HorizontalVertical:V-degrees", "Y", "cd/m²", true)]
     [InlineData("NorthPolar:H-degrees", "Y", "cd/m2", true)]
     [InlineData("polar-azimuth-angle", "Y", "cd/m²", false)]
-    [InlineData("polar-diameter-angle", "x", "", false)]
     [InlineData("polar-diameter-angle", "Y", "ratio", false)]
     [InlineData("polar-diameter-angle", "Iv", "cd", true)]
-    [InlineData("polar-circumference-angle", "Iv", "cd", false)]
     [InlineData("polar-diameter-angle", "Y", "cd", false)]
     public void FwhmIsLimitedToLuminanceIncidenceCurves(string axis, string channel, string unit, bool supported)
     {

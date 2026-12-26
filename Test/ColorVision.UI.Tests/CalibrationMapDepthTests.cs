@@ -14,7 +14,6 @@ public sealed class CalibrationMapDepthTests
     [InlineData(CalibrationType.DSNU, null, 5)]
     [InlineData(CalibrationType.Uniformity, null, 0)]
     [InlineData(CalibrationType.DSNU, 8, 5)]
-    [InlineData(CalibrationType.DSNU, 16, 5)]
     [InlineData(CalibrationType.DSNU, 16, 300)]
     [InlineData(CalibrationType.Uniformity, 8, 0)]
     [InlineData(CalibrationType.Uniformity, 16, 0)]

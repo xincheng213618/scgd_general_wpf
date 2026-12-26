@@ -42,7 +42,6 @@ internal static class HotkeyDispatchGate
     private static int _captureCount;
     private static readonly HashSet<Key> HeldKeys = new();
     private static DispatcherTimer? _releaseTimer;
-    internal static Func<Key, bool> KeyStateReader { get; set; } = Keyboard.IsKeyDown;
     internal static bool HasPendingKeyRelease => HeldKeys.Count > 0;
     internal static bool IsSuspended => Volatile.Read(ref _captureCount) > 0;
     internal static void Enter() => Interlocked.Increment(ref _captureCount);
@@ -52,7 +51,7 @@ internal static class HotkeyDispatchGate
         // A modal editor may close on key down. Do not dispatch the same gesture's
         // trailing key-up (or a global auto-repeat) after the capture lease ends.
         foreach (Key key in Enum.GetValues<Key>().Distinct())
-            if (key is not (Key.None or Key.System or Key.ImeProcessed or Key.DeadCharProcessed) && KeyStateReader(key))
+            if (key is not (Key.None or Key.System or Key.ImeProcessed or Key.DeadCharProcessed) && Keyboard.IsKeyDown(key))
                 HeldKeys.Add(key);
         if (HeldKeys.Count == 0) return;
         _releaseTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(50), DispatcherPriority.ContextIdle,
@@ -70,7 +69,7 @@ internal static class HotkeyDispatchGate
 
     private static void RemoveReleasedKeys()
     {
-        HeldKeys.RemoveWhere(key => !KeyStateReader(key));
+        HeldKeys.RemoveWhere(key => !Keyboard.IsKeyDown(key));
         if (HeldKeys.Count == 0) _releaseTimer?.Stop();
     }
 }

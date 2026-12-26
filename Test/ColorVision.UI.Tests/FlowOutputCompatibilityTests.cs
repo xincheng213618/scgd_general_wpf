@@ -9,10 +9,6 @@ public class FlowOutputCompatibilityTests
     {
         nameof(FlowParam.ResourceId),
         nameof(FlowParam.ResourceCode),
-        nameof(FlowParam.FlowKey),
-        nameof(FlowParam.TemplateRevision),
-        nameof(FlowParam.TemplateContentHash),
-        nameof(FlowParam.LoadedContentHash),
     };
 
     [Theory]

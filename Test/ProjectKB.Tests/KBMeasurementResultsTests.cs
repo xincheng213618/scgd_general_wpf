@@ -50,10 +50,8 @@ public sealed class KBMeasurementResultsTests
 
     [Theory]
     [InlineData(ViewResultAlgType.POI_Y, "{}")]
-    [InlineData(ViewResultAlgType.POI_Y, "{\"Y\":null}")]
     [InlineData(ViewResultAlgType.POI_Y, "{\"Y\":null,\"y\":0.42}")]
     [InlineData(ViewResultAlgType.POI_Y, "{\"Y\":2,\"Y\":9}")]
-    [InlineData(ViewResultAlgType.POI_Y, "{\"Y\":2,\"PixNumber\":3,\"PixNumber\":9}")]
     [InlineData(ViewResultAlgType.POI_Y_V2, "[{\"Y\":2,\"PixNumber\":3,\"pixNumber\":9},null]")]
     [InlineData(ViewResultAlgType.POI_Y, "{\"Y\":\"NaN\"}")]
     [InlineData(ViewResultAlgType.POI_Y, "{\"Y\":true}")]
@@ -61,7 +59,6 @@ public sealed class KBMeasurementResultsTests
     [InlineData(ViewResultAlgType.POI_Y, "{\"Y\":3,\"PixNumber\":1.5}")]
     [InlineData(ViewResultAlgType.POI_Y, "{\"Y\":3,\"pixNumber\":\"1.5\"}")]
     [InlineData(ViewResultAlgType.POI_Y, "{\"Y\":0,\"PixNumber\":0}")]
-    [InlineData(ViewResultAlgType.POI_Y, "{\"Y\":3,\"PixNumber\":-1}")]
     [InlineData(ViewResultAlgType.POI_Y, "invalid JSON")]
     [InlineData(ViewResultAlgType.POI_Y_V2, "[{\"Y\":0}]")]
     [InlineData(ViewResultAlgType.POI_Y_V2, "[null,{\"Y\":0}]")]

@@ -1,5 +1,4 @@
 using LocalizedText = global::ColorVision.DisplayText;
-using ColorVision.Engine.Templates;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -11,7 +10,6 @@ namespace ColorVision.Copilot
 {
     public enum CopilotComposerReferenceKind
     {
-        Template = 0,
         Menu = 1,
         File = 2,
         Skill = 3,
@@ -35,7 +33,6 @@ namespace ColorVision.Copilot
 
         public string KindLabel => Kind switch
         {
-            CopilotComposerReferenceKind.Template => LocalizedText.Get("模板"),
             CopilotComposerReferenceKind.Menu => LocalizedText.Get("菜单"),
             CopilotComposerReferenceKind.Skill => "Skill",
             _ => LocalizedText.Get("文件"),
@@ -43,7 +40,6 @@ namespace ColorVision.Copilot
 
         public string IconGlyph => Kind switch
         {
-            CopilotComposerReferenceKind.Template => "\uE8A5",
             CopilotComposerReferenceKind.Menu => "\uE700",
             CopilotComposerReferenceKind.Skill => "\uE943",
             _ => "\uE8A5",
@@ -57,7 +53,6 @@ namespace ColorVision.Copilot
     internal static class CopilotComposerReferenceCatalog
     {
         private const int MaximumIndexedWorkspaceFiles = 20000;
-        private const int MaximumTemplateReferences = 2048;
         private const int MaximumSuggestions = 12;
         private const int MaximumMentionQueryCharacters = 80;
         private static readonly object FileIndexLock = new();
@@ -217,8 +212,6 @@ namespace ColorVision.Copilot
             var normalizedQuery = (query ?? string.Empty).Trim();
             var candidates = new List<CopilotComposerReferenceItem>();
             AddActiveDocument(candidates, activeDocumentPath);
-            if (CanIncludeReferenceKind(CopilotComposerReferenceKind.Template, includeUnifiedReferences))
-                AddTemplates(candidates, normalizedQuery);
             if (CanIncludeReferenceKind(CopilotComposerReferenceKind.Menu, includeUnifiedReferences))
                 AddMenus(candidates, normalizedQuery);
             if (CanIncludeReferenceKind(CopilotComposerReferenceKind.Skill, includeUnifiedReferences))
@@ -320,91 +313,6 @@ namespace ColorVision.Copilot
 
             var fullPath = Path.GetFullPath(activeDocumentPath);
             candidates.Add(CreateFileReference(fullPath, "当前编辑文件"));
-        }
-
-        private static void AddTemplates(List<CopilotComposerReferenceItem> candidates, string query)
-        {
-            try
-            {
-                foreach (var template in TemplateControl.ITemplateNames.Values
-                    .Where(template => template is { IsRetired: false })
-                    .Distinct()
-                    .Take(256))
-                {
-                    var title = FirstNonEmpty(template.Title, template.Name, template.Code, template.GetType().Name);
-                    var code = FirstNonEmpty(template.Code, template.Name, template.GetType().Name);
-                    var typeSearchText = string.Join(' ', title, code, template.TemplateDicId);
-                    if (query.Length == 0 || Score(query, typeSearchText) > 0)
-                    {
-                        candidates.Add(new CopilotComposerReferenceItem
-                        {
-                            Kind = CopilotComposerReferenceKind.Template,
-                            Title = title,
-                            Subtitle = $"模板类型 · 代码 {code} · 字典 {template.TemplateDicId}",
-                            Value = "type:" + code,
-                            SourceId = "composer-template-type:" + NormalizeSourceId(code),
-                            ContextContent = string.Join(Environment.NewLine, new[]
-                            {
-                                "[ColorVision template type reference]",
-                                $"Template type: {title}",
-                                $"Code: {code}",
-                                $"Template dictionary id: {template.TemplateDicId}",
-                                $"Read tool arguments: template_code={code}",
-                                "The user referenced this template type, not a specific saved template. Call the read-only InspectTemplateType tool before describing its fields or loaded saved templates.",
-                            }),
-                        });
-                    }
-
-                    IReadOnlyList<string> savedTemplateNames;
-                    try
-                    {
-                        savedTemplateNames = template.GetTemplateNames()
-                            .Where(name => !string.IsNullOrWhiteSpace(name))
-                            .Select(name => name.Trim())
-                            .Distinct(StringComparer.OrdinalIgnoreCase)
-                            .ToArray();
-                    }
-                    catch
-                    {
-                        continue;
-                    }
-
-                    foreach (var savedTemplateName in savedTemplateNames)
-                    {
-                        if (candidates.Count >= MaximumTemplateReferences)
-                            return;
-                        if (query.Length > 0
-                            && Score(query, string.Join(' ', savedTemplateName, title, code)) == 0)
-                        {
-                            continue;
-                        }
-
-                        var value = $"saved:{code}:{savedTemplateName}";
-                        candidates.Add(new CopilotComposerReferenceItem
-                        {
-                            Kind = CopilotComposerReferenceKind.Template,
-                            Title = savedTemplateName,
-                            Subtitle = $"{title} · {code} · 已保存模板",
-                            Value = value,
-                            SourceId = "composer-template:" + NormalizeSourceId(value),
-                            ContextContent = string.Join(Environment.NewLine, new[]
-                            {
-                                "[ColorVision saved template reference]",
-                                $"Saved template name: {savedTemplateName}",
-                                $"Template type: {title}",
-                                $"Template code: {code}",
-                                $"Template dictionary id: {template.TemplateDicId}",
-                                $"Read tool arguments: template_code={code}; template_name={savedTemplateName}",
-                                "The user referenced this exact saved template. Call the read-only InspectSavedTemplate tool with template_code and template_name before describing values or proposing changes.",
-                            }),
-                        });
-                    }
-                }
-            }
-            catch
-            {
-                // Template discovery is optional while the application is still initializing.
-            }
         }
 
         private static void AddMenus(List<CopilotComposerReferenceItem> candidates, string query)

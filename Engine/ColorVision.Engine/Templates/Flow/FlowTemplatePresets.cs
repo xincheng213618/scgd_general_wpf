@@ -1,6 +1,8 @@
 using ColorVision.Engine.FlowProcessing.Editor;
 using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.MQTT;
+using ColorVision.Engine.Services.Devices.Algorithm;
+using ColorVision.Engine.Services.Devices.Camera;
 using FlowEngineLib;
 using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
@@ -14,6 +16,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using static ColorVision.Engine.FlowProcessing.Nodes.LocalDeviceFlowNodeBase;
 
 namespace ColorVision.Engine.Templates.Flow;
 
@@ -64,6 +67,8 @@ public static class FlowTemplatePresets
                 // No live canvas or connected options are used while preparing the example.
                 // In particular, connection events cannot subscribe services or send messages.
                 node.Create();
+                // Match right-click creation, keeping the recipe defaults if no valid camera settings are available.
+                CameraNodeCreationDefaults.InitializeFromCurrentCamera(node);
                 // These service nodes use NodeName for routing, so the recipe stage name is only a lookup key.
                 if (node is not (LVCameraNode or BuildPOINode or AlgorithmNode or Algorithm2InNode))
                     ((CVCommonNode)node).NodeName = names[index];
@@ -131,17 +136,17 @@ public static class FlowTemplatePresets
         // No reflection-based type loading or arbitrary property assignment from the catalog.
         return stage.Type switch
         {
-            "camera" => new LocalCameraNode { DeviceCode = string.Empty, CalibTempName = string.Empty, ExpTime = stage.ExposureMs ?? 15.67f, Gain = 0, AvgCount = 1, IsAutoExp = false },
+            "camera" => new LocalCameraNode { CalibTempName = string.Empty, ExpTime = stage.ExposureMs ?? 15.67f, Gain = 0, AvgCount = 1, IsAutoExp = false },
             "image" => new TestMessageBoxNode { ImageFileUrl = string.Empty },
             "poi" => new LocalPoiNode { POITempName = string.Empty },
-            "analysis" => new POIAnalysisNode { DeviceCode = string.Empty, TempName = string.Empty, ContinueOnFail = false },
+            "analysis" => new POIAnalysisNode { DeviceCode = GetFirstAvailableDeviceCode<DeviceAlgorithm>(), TempName = string.Empty, ContinueOnFail = false },
             "mtf" => new LocalMtfNode { ResultName = "MTF", ResultDirectory = string.Empty },
             "luminous" => new LocalFindLuminousAreaNode { SavePOITempName = string.Empty },
-            "sensor" => new LocalSensorNode { DeviceCode = string.Empty, TemplateName = string.Empty },
-            "lv-camera" => new LVCameraNode { DeviceCode = string.Empty },
-            "build-poi" => new BuildPOINode { DeviceCode = string.Empty },
-            "ai-distortion" => new AlgorithmNode { DeviceCode = string.Empty },
-            "ai-mtf-roi" => new Algorithm2InNode { DeviceCode = string.Empty },
+            "sensor" => new LocalSensorNode { TemplateName = string.Empty },
+            "lv-camera" => new LVCameraNode { DeviceCode = GetFirstAvailableDeviceCode<DeviceCamera>() },
+            "build-poi" => new BuildPOINode { DeviceCode = GetFirstAvailableDeviceCode<DeviceAlgorithm>() },
+            "ai-distortion" => new AlgorithmNode { DeviceCode = GetFirstAvailableDeviceCode<DeviceAlgorithm>() },
+            "ai-mtf-roi" => new Algorithm2InNode { DeviceCode = GetFirstAvailableDeviceCode<DeviceAlgorithm>() },
             _ => throw new InvalidDataException($"不支持的基础流程步骤：{stage.Type}")
         };
     }

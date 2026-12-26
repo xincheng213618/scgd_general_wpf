@@ -22,7 +22,7 @@ namespace ColorVision.Core
         public required LuminousAreaPoint Right { get; init; }
         public required LuminousAreaPoint Top { get; init; }
         public required LuminousAreaPoint Bottom { get; init; }
-        /// <summary>NW, NE, SE, SW intersections of the two centre lines parallel to the contour bounding-box diagonals; these are not corners.</summary>
+        /// <summary>LT, RT, RB, LB endpoints. FOV uses four distinct contour tips when available, otherwise the measured centre chords.</summary>
         public required IReadOnlyList<LuminousAreaPoint> DiagonalPoints { get; init; }
     }
 
@@ -52,6 +52,7 @@ namespace ColorVision.Core
         public LuminousAreaDetectionResult? Detection { get; init; }
         public LuminousAreaDetectionResult? CoarseDetection { get; init; }
         public bool UsedProvidedCorners { get; init; }
+        public bool UsedContourCorners { get; init; }
         public double LuminanceBoundaryRatio { get; init; }
         public string BoundaryMode => Measurement.Mode == FovMeasurementMode.CurvedBoundary
             ? "CurvedBoundary" : UsedProvidedCorners ? "UpstreamCorners" : "RobustV2";
@@ -149,6 +150,28 @@ namespace ColorVision.Core
             double? edgeContrast,
             string diagnostic)
         {
+            ValidateBoundary(geometry, fovDist, cameraDegrees);
+            var corners = FindDistinctCorners(geometry);
+            if (corners != null) geometry = geometry with { DiagonalPoints = corners };
+
+            return new FovCalculationResult
+            {
+                Measurement = MeasureEndpoints(geometry, fovDist, cameraDegrees),
+                UsedContourCorners = corners != null,
+                Detection = new LuminousAreaDetectionResult(true, "CurvedBoundary", null, edgeContrast, null, string.Empty, null,
+                    diagnostic: $"{diagnostic} Diagonal={(corners != null ? "ContourCorners" : "CenterLines")}.")
+            };
+        }
+
+        /// <summary>Replay the actual endpoint pairs saved with a measurement, including legacy centre chords.</summary>
+        public static FovMeasurement CalculateFromSavedEndpoints(FovBoundaryGeometry geometry, double fovDist, double cameraDegrees)
+        {
+            ValidateBoundary(geometry, fovDist, cameraDegrees);
+            return MeasureEndpoints(geometry, fovDist, cameraDegrees);
+        }
+
+        private static void ValidateBoundary(FovBoundaryGeometry geometry, double fovDist, double cameraDegrees)
+        {
             ArgumentNullException.ThrowIfNull(geometry);
             ValidateCalibration(fovDist, cameraDegrees);
             if (geometry.Contour is not { Count: >= 3 } || !geometry.Contour.All(IsFinitePoint)
@@ -156,28 +179,130 @@ namespace ColorVision.Core
                 || !IsFinitePoint(geometry.Center) || !IsFinitePoint(geometry.Left) || !IsFinitePoint(geometry.Right)
                 || !IsFinitePoint(geometry.Top) || !IsFinitePoint(geometry.Bottom))
                 throw new ArgumentException("FOV contour or measurement endpoints are invalid.", nameof(geometry));
+        }
 
+        private static FovMeasurement MeasureEndpoints(FovBoundaryGeometry geometry, double fovDist, double cameraDegrees)
+        {
             double diagonal1 = PixelDistanceToDegrees(Distance(geometry.DiagonalPoints[3], geometry.DiagonalPoints[1]), fovDist, cameraDegrees);
             double diagonal2 = PixelDistanceToDegrees(Distance(geometry.DiagonalPoints[0], geometry.DiagonalPoints[2]), fovDist, cameraDegrees);
-            return new FovCalculationResult
+            return new FovMeasurement
             {
-                Measurement = new FovMeasurement
-                {
-                    Corners = Array.Empty<LuminousAreaPoint>(),
-                    Mode = FovMeasurementMode.CurvedBoundary,
-                    Boundary = geometry,
-                    FovDist = fovDist,
-                    CameraDegrees = cameraDegrees,
-                    HorizontalFovDegrees = PixelDistanceToDegrees(geometry.Contour.Max(point => point.X) - geometry.Contour.Min(point => point.X), fovDist, cameraDegrees),
-                    VerticalFovDegrees = PixelDistanceToDegrees(geometry.Contour.Max(point => point.Y) - geometry.Contour.Min(point => point.Y), fovDist, cameraDegrees),
-                    DirectionalHorizontalFovDegrees = PixelDistanceToDegrees(Distance(geometry.Left, geometry.Right), fovDist, cameraDegrees),
-                    DirectionalVerticalFovDegrees = PixelDistanceToDegrees(Distance(geometry.Top, geometry.Bottom), fovDist, cameraDegrees),
-                    DiagonalFovDegrees = (diagonal1 + diagonal2) / 2,
-                    LeftDownToRightUpDegrees = diagonal1,
-                    LeftUpToRightDownDegrees = diagonal2
-                },
-                Detection = new LuminousAreaDetectionResult(true, "CurvedBoundary", null, edgeContrast, null, string.Empty, null, diagnostic: diagnostic)
+                Corners = Array.Empty<LuminousAreaPoint>(),
+                Mode = FovMeasurementMode.CurvedBoundary,
+                Boundary = geometry,
+                FovDist = fovDist,
+                CameraDegrees = cameraDegrees,
+                HorizontalFovDegrees = PixelDistanceToDegrees(geometry.Contour.Max(point => point.X) - geometry.Contour.Min(point => point.X), fovDist, cameraDegrees),
+                VerticalFovDegrees = PixelDistanceToDegrees(geometry.Contour.Max(point => point.Y) - geometry.Contour.Min(point => point.Y), fovDist, cameraDegrees),
+                DirectionalHorizontalFovDegrees = PixelDistanceToDegrees(Distance(geometry.Left, geometry.Right), fovDist, cameraDegrees),
+                DirectionalVerticalFovDegrees = PixelDistanceToDegrees(Distance(geometry.Top, geometry.Bottom), fovDist, cameraDegrees),
+                DiagonalFovDegrees = (diagonal1 + diagonal2) / 2,
+                LeftDownToRightUpDegrees = diagonal1,
+                LeftUpToRightDownDegrees = diagonal2
             };
+        }
+
+        // The contour is sampled at variable angular intervals, with extra samples
+        // around folds. Compare chords in pixels, never offsets in the point list.
+        private static IReadOnlyList<LuminousAreaPoint>? FindDistinctCorners(FovBoundaryGeometry geometry)
+        {
+            IReadOnlyList<LuminousAreaPoint> ring = geometry.Contour;
+            LuminousAreaPoint center = geometry.Center;
+            if (ring.Count < 4) return null;
+
+            // Two opposite ends of the field split the remaining arc into two
+            // sides. Use a support direction local to each bend, so a rotated
+            // field can have two tips in the same image quadrant.
+            var first = ring.MaxBy(p => Distance(center, p));
+            var third = ring.MaxBy(p => Distance(first, p));
+            double Side(LuminousAreaPoint p) =>
+                (p.X - first.X) * (third.Y - first.Y) - (p.Y - first.Y) * (third.X - first.X);
+            LuminousAreaPoint[] seed = [first, ring.MaxBy(Side), third, ring.MinBy(Side)];
+            var tips = new LuminousAreaPoint[4];
+            Span<int> indices = stackalloc int[4];
+            double shortSide = double.MaxValue;
+            for (int i = 0; i < 4; i++)
+            {
+                var p = seed[i];
+                var a = seed[(i + 3) % 4];
+                var b = seed[(i + 1) % 4];
+                double left = Distance(p, a), right = Distance(p, b);
+                if (left < 1 || right < 1) return null;
+                shortSide = Math.Min(shortSide, right);
+                double x = (p.X - a.X) / left + (p.X - b.X) / right;
+                double y = (p.Y - a.Y) / left + (p.Y - b.Y) / right;
+                int best = 0;
+                for (int j = 1; j < ring.Count; j++)
+                    if ((ring[j].X - ring[best].X) * x + (ring[j].Y - ring[best].Y) * y > 0) best = j;
+                indices[i] = best;
+                tips[i] = ring[best];
+            }
+
+            // An extremum of an ellipse is smooth. A chamfer usually splits a
+            // right angle into two 45-degree turns. Require one concentrated
+            // turn at both scales, with stable approaches on the two sides.
+            // A short chord spans 2% of a side, with an eight-pixel floor for blur and pixel steps.
+            double near = Math.Max(8, 0.02 * shortSide);
+            double far = 3 * near;
+            if (shortSide <= 2 * far) return null;
+            foreach (int index in indices)
+            {
+                LuminousAreaPoint point = ring[index];
+                var before = ChordEnd(index, -1, near);
+                var after = ChordEnd(index, 1, near);
+                var left = ChordEnd(index, -1, far);
+                var right = ChordEnd(index, 1, far);
+                // Blur spreads the turn at an obtuse corner. Require at least
+                // 60 degrees overall, with three quarters of the turn (up to
+                // 60 degrees) already visible on the shorter chords.
+                double nearTurn = Math.PI - Angle(before, point, after);
+                double farTurn = Math.PI - Angle(left, point, right);
+                if (farTurn < Math.PI / 3 || nearTurn < Math.Min(Math.PI / 3, 0.75 * farTurn)
+                    || Angle(left, point, before) > Math.PI / 6 || Angle(after, point, right) > Math.PI / 6)
+                    return null;
+            }
+
+            // A fifth distinct bend (including an inward notch) makes the
+            // four-corner interpretation ambiguous. Retain both centre lines.
+            for (int i = 0; i < ring.Count; i++)
+            {
+                LuminousAreaPoint point = ring[i];
+                if (Distance(point, tips[0]) <= far || Distance(point, tips[1]) <= far
+                    || Distance(point, tips[2]) <= far || Distance(point, tips[3]) <= far) continue;
+                if (Angle(ChordEnd(i, -1, near), point, ChordEnd(i, 1, near)) <= 5 * Math.PI / 6
+                    && Angle(ChordEnd(i, -1, far), point, ChordEnd(i, 1, far)) <= 5 * Math.PI / 6)
+                    return null;
+            }
+
+            var ordered = LuminousAreaResultParser.OrderCorners(tips);
+            return LuminousAreaResultParser.TryValidateOrderedCorners(ordered, out _) ? ordered : null;
+
+            LuminousAreaPoint ChordEnd(int start, int direction, double reach)
+            {
+                LuminousAreaPoint origin = ring[start], last = origin;
+                double distance = 0;
+                int i = start;
+                for (int step = 1; step < ring.Count; step++)
+                {
+                    i = (i + direction + ring.Count) % ring.Count;
+                    LuminousAreaPoint next = ring[i];
+                    double length = Distance(origin, next);
+                    if (length >= reach)
+                    {
+                        double fraction = (reach - distance) / (length - distance);
+                        return new(last.X + fraction * (next.X - last.X), last.Y + fraction * (next.Y - last.Y));
+                    }
+                    last = next;
+                    distance = length;
+                }
+                return origin;
+            }
+
+            static double Angle(LuminousAreaPoint a, LuminousAreaPoint b, LuminousAreaPoint c)
+            {
+                double x = a.X - b.X, y = a.Y - b.Y, u = c.X - b.X, v = c.Y - b.Y;
+                return Math.Atan2(Math.Abs(x * v - y * u), x * u + y * v);
+            }
         }
 
         private static bool IsFinitePoint(LuminousAreaPoint point) => double.IsFinite(point.X) && double.IsFinite(point.Y);

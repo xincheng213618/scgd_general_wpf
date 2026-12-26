@@ -130,11 +130,6 @@ namespace ColorVision.UI.Views
         public Action<Control>? ActiveViewHandler { get; set; }
 
         /// <summary>
-        /// 仅切换可见标签页但不激活（不抢焦点）的回调
-        /// </summary>
-        public Action<Control>? SelectViewHandler { get; set; }
-
-        /// <summary>
         /// 新视图注册后的回调。用于宿主在延迟创建视图时补建文档标签页。
         /// </summary>
         public Action<Control>? ViewAddedHandler { get; set; }
@@ -248,18 +243,6 @@ namespace ColorVision.UI.Views
             if (control != null)
                 LastActiveView = control;
             ActiveViewChanged?.Invoke(control);
-        }
-
-        /// <summary>
-        /// 仅切换到指定视图的标签页，不激活（不抢焦点）
-        /// </summary>
-        public void SelectView(Control control)
-        {
-            if (!IsViewVisible(control)) return;
-            if (!Views.Contains(control))
-                AddView(control);
-            SelectViewHandler?.Invoke(control);
-            LastActiveView = control;
         }
 
         /// <summary>

@@ -23,7 +23,7 @@ public sealed class LocalFindCrossDatabaseTests
     [InlineData(true, false, false)]
     [InlineData(false, true, false)]
     [InlineData(false, false, true)]
-    public void ImagesTemplatesResultsAndNotificationsStayWithTheBoundBatchAfterReconnect(bool detectionFailed, bool detailWriteFailed, bool replacesCurrentImage)
+    public void FindCrossPersistsResultsAndPublishesNotifications(bool detectionFailed, bool detailWriteFailed, bool replacesCurrentImage)
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-find-cross-db-");
         string resultsDirectory = Path.Combine(directory.FullName, "results");
@@ -31,33 +31,22 @@ public sealed class LocalFindCrossDatabaseTests
         {
             StaTest.Run(() =>
             {
-                MySqlConnectedEndpoint? current = null;
-                MySqlConnectedEndpoint Endpoint(string file) => new(candidate => ReferenceEquals(candidate, current),
+                var endpoint = new MySqlConnectedEndpoint(_ => true,
                     () => new SqlSugarClient(new ConnectionConfig
                     {
-                        ConnectionString = $"Data Source={Path.Combine(directory.FullName, file)};Pooling=False",
+                        ConnectionString = $"Data Source={Path.Combine(directory.FullName, "find-cross.db")};Pooling=False",
                         DbType = DbType.Sqlite,
                         InitKeyType = InitKeyType.Attribute,
                         IsAutoCloseConnection = true,
-                    }), new("TEST", 3306, file));
-                var first = Endpoint("a.db");
-                var second = Endpoint("b.db");
-                current = first;
-                using var a = first.CreateDbClient();
-                using var b = second.CreateDbClient();
+                    }), new("TEST", 3306, "find-cross"));
+                using var db = endpoint.CreateDbClient();
                 var action = new CVStartCFC($"find-cross-db-{Guid.NewGuid():N}") { PersistResults = true };
                 using var resources = action.RuntimeResources;
-                string pathA = Path.Combine(directory.FullName, "camera-a.tif");
-                string pathB = Path.Combine(directory.FullName, "camera-b.tif");
-                File.WriteAllBytes(pathA, [0]);
-                File.WriteAllBytes(pathB, [0]);
-                int imageId = Seed(a, pathA, 2);
-                Assert.Equal(imageId, Seed(b, pathB, 4));
-                var batchA = new MeasureBatchModel { Code = action.SerialNumber, Name = action.SerialNumber };
-                FlowMeasurementBatch.Insert(batchA, first).Bind(resources);
-                var batchB = new MeasureBatchModel { Code = action.SerialNumber, Name = action.SerialNumber, Result = "untouched B" };
-                FlowMeasurementBatch.Insert(batchB, second);
-                Assert.Equal(batchA.Id, batchB.Id);
+                string imagePath = Path.Combine(directory.FullName, "camera.tif");
+                File.WriteAllBytes(imagePath, [0]);
+                int imageId = Seed(db, imagePath);
+                var batch = new MeasureBatchModel { Code = action.SerialNumber, Name = action.SerialNumber };
+                FlowMeasurementBatch.Insert(batch, endpoint).Bind(resources);
                 if (replacesCurrentImage)
                 {
                     LocalFlowFrame previous = LocalFlowFrame.Allocate(new LocalFrameMetadata
@@ -74,9 +63,9 @@ public sealed class LocalFindCrossDatabaseTests
                     MasterId = imageId, MasterResultType = (int)CVCommCore.CVResultType.Camera_Img,
                 }));
                 if (detailWriteFailed)
-                    a.Ado.ExecuteCommand("CREATE TRIGGER reject_detail BEFORE INSERT ON t_scgd_algorithm_result_detail_common BEGIN SELECT RAISE(ABORT, 'synthetic detail failure'); END");
+                    db.Ado.ExecuteCommand("CREATE TRIGGER reject_detail BEFORE INSERT ON t_scgd_algorithm_result_detail_common BEGIN SELECT RAISE(ABORT, 'synthetic detail failure'); END");
 
-                var services = new TestCrossServices(detectionFailed, LocalPoiSearchRegionTests.ServiceTemplates(directory.FullName, first));
+                var services = new TestCrossServices(detectionFailed, LocalPoiSearchRegionTests.ServiceTemplates(directory.FullName, endpoint));
                 var node = new LocalFindCrossNode(services) { SearchRegionPoiTemplate = "Search", ResultDirectory = resultsDirectory };
                 List<ResultMessage> notifications = [];
                 using var subscription = ResultMessageBus.Default.Subscribe(message =>
@@ -85,13 +74,12 @@ public sealed class LocalFindCrossDatabaseTests
                         notifications.Add(message);
                 });
 
-                current = second;
                 if (detailWriteFailed)
                 {
                     Exception error = Assert.ThrowsAny<Exception>(() => node.ExecuteSynchronously(action));
                     Assert.Contains("synthetic detail failure", error.ToString());
-                    Assert.Empty(a.Queryable<AlgResultMasterModel>().ToList());
-                    Assert.Empty(a.Queryable<DetailCommonModel>().ToList());
+                    Assert.Empty(db.Queryable<AlgResultMasterModel>().ToList());
+                    Assert.Empty(db.Queryable<DetailCommonModel>().ToList());
                     Assert.Empty(Directory.EnumerateFiles(resultsDirectory));
                     Assert.Empty(notifications);
                 }
@@ -106,40 +94,35 @@ public sealed class LocalFindCrossDatabaseTests
                     else
                         result = node.ExecuteSynchronously(action);
 
-                    var master = Assert.Single(a.Queryable<AlgResultMasterModel>().ToList());
-                    Assert.Equal(batchA.Id, master.BatchId);
-                    Assert.Equal(pathA, master.ImgFile);
+                    var master = Assert.Single(db.Queryable<AlgResultMasterModel>().ToList());
+                    Assert.Equal(batch.Id, master.BatchId);
+                    Assert.Equal(imagePath, master.ImgFile);
                     Assert.Equal("1.0", master.version);
                     Assert.Equal((detectionFailed ? "LocalFindCross" : "optCenter", detectionFailed ? -1 : 0),
                         (master.TName, master.ResultCode.GetValueOrDefault()));
                     var notification = Assert.Single(notifications);
                     Assert.Equal(master.Id, notification.Data.MasterId);
-                    Assert.Same(first, notification.DatabaseEndpoint);
 
                     if (detectionFailed)
                     {
-                        Assert.Empty(a.Queryable<DetailCommonModel>().ToList());
+                        Assert.Empty(db.Queryable<DetailCommonModel>().ToList());
                         Assert.False(Directory.Exists(resultsDirectory));
                         Assert.False(action.Data.ContainsKey("LocalFindCrossResultFile"));
                     }
                     else
                     {
                         Assert.NotNull(result);
-                        Assert.Equal((master.Id, imageId, pathA), (result.MasterId, result.SourceMasterId, result.ImageFilePath));
-                        var detail = Assert.Single(a.Queryable<DetailCommonModel>().ToList());
+                        Assert.Equal((master.Id, imageId, imagePath), (result.MasterId, result.SourceMasterId, result.ImageFilePath));
+                        var detail = Assert.Single(db.Queryable<DetailCommonModel>().ToList());
                         Assert.Equal(master.Id, detail.PId);
                         Assert.Equal(result.ResultFilePath, (string?)JObject.Parse(detail.ResultJson)["ResultFileName"]);
                         Assert.Equal("Cross", (string?)JObject.Parse(File.ReadAllText(result.ResultFilePath!))["result"]?[0]?["name"]);
                     }
                 }
 
-                Assert.False(first.IsCurrent);
-                Assert.Equal(pathA, services.LoadedPath);
+                Assert.Equal(imagePath, services.LoadedPath);
                 Assert.Equal(8, services.DetectedWidth);
                 Assert.Equal(new RoiRect(2, 1, 2, 3), services.SearchRegion);
-                Assert.Empty(b.Queryable<AlgResultMasterModel>().ToList());
-                Assert.Empty(b.Queryable<DetailCommonModel>().ToList());
-                Assert.Equal("untouched B", b.Queryable<MeasureBatchModel>().Single().Result);
             });
         }
         finally
@@ -154,7 +137,7 @@ public sealed class LocalFindCrossDatabaseTests
         }
     }
 
-    private static int Seed(SqlSugarClient db, string sourceFile, int roiX)
+    private static int Seed(SqlSugarClient db, string sourceFile)
     {
         db.CodeFirst.InitTables(typeof(MeasureBatchModel), typeof(MeasureResultImgModel), typeof(PoiMasterModel),
             typeof(PoiDetailModel), typeof(AlgResultMasterModel), typeof(DetailCommonModel));
@@ -169,7 +152,7 @@ public sealed class LocalFindCrossDatabaseTests
             Pid = templateId,
             Name = "search region",
             Type = (GraphicTypes)LocalLuminousAreaPoiTemplateUpdater.LeftTopRectPointType,
-            PixX = roiX,
+            PixX = 2,
             PixY = 1,
             PixWidth = 2,
             PixHeight = 3,
@@ -183,8 +166,8 @@ public sealed class LocalFindCrossDatabaseTests
         public RoiRect SearchRegion { get; private set; }
         public int DetectedWidth { get; private set; }
 
-        public Int32Rect LoadSearchRegionTemplate(string templateName, MySqlConnectedEndpoint? endpoint) =>
-            new LocalFindCrossNodeServices(storage).LoadSearchRegionTemplate(templateName, endpoint);
+        public Int32Rect LoadSearchRegionTemplate(string templateName) =>
+            new LocalFindCrossNodeServices(storage).LoadSearchRegionTemplate(templateName);
 
         public MeasureResultImgModel? GetImageResult(int masterId, MySqlConnectedEndpoint? endpoint) =>
             LocalFindCrossNodeServices.Instance.GetImageResult(masterId, endpoint);

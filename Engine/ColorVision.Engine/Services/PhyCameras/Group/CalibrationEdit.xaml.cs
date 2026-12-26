@@ -13,18 +13,29 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Threading;
 
 
 namespace ColorVision.Engine.Services.PhyCameras.Group
 {
+    internal sealed class CalibrationNumberConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+            => value is double number ? ConfigGroup.FormatNumber(number, culture) : value;
+
+        // Leave parsing the user's text to the normal WPF binding conversion.
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => value;
+    }
+
     public sealed class CalibrationEditRow : ViewModelBase
     {
         private readonly CalibrationSlotDefinition slot;

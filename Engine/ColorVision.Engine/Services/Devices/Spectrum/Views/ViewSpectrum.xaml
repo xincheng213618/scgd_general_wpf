@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:local ="clr-namespace:ColorVision.Engine.Services.Devices.Spectrum.Views"
+             xmlns:sorts="clr-namespace:ColorVision.UI.Sorts;assembly=ColorVision.UI"
              xmlns:vm ="clr-namespace:ColorVision.Common.MVVM;assembly=ColorVision.Common"
 
              xmlns:ScottPlot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
@@ -16,6 +17,7 @@
              d:DesignHeight="450" d:DesignWidth="800" Background="{DynamicResource BorderBrush}"  Initialized="UserControl_Initialized">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="SpectrumDataVisibility"/>
+        <local:SpectrumExposureConverter x:Key="SpectrumExposure"/>
         <Style TargetType="{x:Type TextBlock}">
             <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
@@ -80,6 +82,8 @@
                                 <Path Style="{StaticResource CV.Results.ActionGlyph}"
                                       Data="{StaticResource CV.Results.FilterGlyphGeometry}"/>
                             </Button>
+                            <TextBlock x:Name="HistoryStatus" Margin="10,0,0,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource CV.Text.Secondary}" AutomationProperties.LiveSetting="Polite"/>
                         </WrapPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <Button Style="{StaticResource CV.Results.Action}" Click="Button_Click" ToolTip="{x:Static properties:Resources.ExportCSV}">
@@ -112,7 +116,8 @@
                     </Grid>
                 </Border>
 
-                <ListView Height="{Binding Config.Height}" Visibility="{Binding Config.IsShowListView, Converter={StaticResource SpectrumDataVisibility}}" Grid.Row="1" Padding="0"  Background="{DynamicResource CV.Surface.Window}" BorderThickness="0"  x:Name="listView1"  SelectionChanged="listView1_SelectionChanged" Style="{StaticResource ListView.Small}"  PreviewKeyDown="listView1_PreviewKeyDown" >
+                <ListView Height="{Binding Config.Height}" Visibility="{Binding Config.IsShowListView, Converter={StaticResource SpectrumDataVisibility}}" Grid.Row="1" Padding="0"  Background="{DynamicResource CV.Surface.Window}" BorderThickness="0"  x:Name="listView1"  SelectionChanged="listView1_SelectionChanged" Style="{StaticResource ListView.Small}" PreviewKeyDown="listView1_PreviewKeyDown"
+                          VirtualizingPanel.IsVirtualizing="True" ScrollViewer.CanContentScroll="True">
                     <ListView.Resources>
                         <ContextMenu x:Key="ItemContextMenu" Opened="ContextMenu_Opened"/>
                     </ListView.Resources>
@@ -120,6 +125,7 @@
                         <Style TargetType="{x:Type ListViewItem}" BasedOn="{StaticResource ListViewItemBaseStyle.Small}">
                             <Setter Property="Background" Value="Transparent"/>
                             <Setter Property="ContextMenu"><Setter.Value><ContextMenu/></Setter.Value></Setter>
+                            <EventSetter Event="Loaded" Handler="HistoryRow_Loaded"/>
                             <EventSetter Event="ContextMenuOpening" Handler="SpectrumResult_ContextMenuOpening"/>
                         </Style>
                     </ListView.ItemContainerStyle>
@@ -145,6 +151,11 @@
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
+                            <GridViewColumn Header="{x:Static properties:Resources.Result}" Width="100">
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Failure, TargetNullValue=—}" ToolTip="{Binding Failure}" TextTrimming="CharacterEllipsis"/></DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
                             <GridViewColumn Header="IntTime" Width="70">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate  DataType="{x:Type local:ViewResultSpectrum}">
@@ -152,10 +163,29 @@
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn Header="IP" Width="52">
+                            <GridViewColumn Header="{display:EngineLang Key=Spectrum_ExposureStatus}" sorts:SortableExtension.SortMemberPath="fIp">
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate DataType="{x:Type local:ViewResultSpectrum}">
+                                        <DockPanel MinWidth="60">
+                                            <DockPanel.DataContext>
+                                                <MultiBinding Converter="{StaticResource SpectrumExposure}">
+                                                    <Binding/>
+                                                    <Binding Source="{x:Static local:ViewSpectrumConfig.Instance}" Path="UnderexposureThreshold"/>
+                                                    <Binding Source="{x:Static local:ViewSpectrumConfig.Instance}" Path="OverexposureThreshold"/>
+                                                    <Binding RelativeSource="{RelativeSource AncestorType=ListView}" Path="Background.Color"/>
+                                                </MultiBinding>
+                                            </DockPanel.DataContext>
+                                            <TextBlock Text="{Binding Symbol}" Foreground="{Binding Color}" FontFamily="Segoe UI Symbol"
+                                                       FontSize="11" TextAlignment="Center" Width="12" Margin="0,0,4,0" ToolTip="{x:Null}"/>
+                                            <TextBlock Text="{Binding Text}"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+                            <GridViewColumn Header="IP" Width="74">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate  DataType="{x:Type local:ViewResultSpectrum}">
-                                        <TextBlock Text="{Binding IP}"/>
+                                        <TextBlock Text="{Binding IP}" MinWidth="62"/>
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
@@ -194,7 +224,7 @@
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn  Header="{x:Static properties:Resources.Blue}" >
+                            <GridViewColumn x:Name="BlueColumn" Header="{x:Static properties:Resources.Blue}">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate  DataType="{x:Type local:ViewResultSpectrum}">
                                         <TextBlock Text="{ Binding Blue}"/>
@@ -288,7 +318,7 @@
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn Header="{display:EngineLang Key='平均波长 (nm)'}">
+                            <GridViewColumn x:Name="MeanWavelengthColumn" Header="{display:EngineLang Key='平均波长 (nm)'}">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate DataType="{x:Type local:ViewResultSpectrum}">
                                         <TextBlock Text="{Binding ColorRendering.MeanWavelength, StringFormat={}{0:F2}, TargetNullValue=—}" ToolTip="{Binding RenderingStatusText}" />

@@ -1,6 +1,7 @@
 using ColorVision.Database;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Camera;
+using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Themes;
 using ColorVision.UI;
@@ -18,9 +19,9 @@ namespace ColorVision.Engine.FlowProcessing.Nodes;
 
 public partial class LocalAutoExposureConfigurationWindow : Window
 {
-    private const string LocalTemplateKind = "camera.auto-exposure";
-    private const int TemplateVersion = 1;
-    private readonly LocalTemplateStore templates = new(LocalTemplateStore.DefaultDatabasePath);
+    private const string LocalTemplateKind = LocalAutoExposureTemplate.Kind;
+    private const int TemplateVersion = LocalAutoExposureTemplate.SchemaVersion;
+    private readonly LocalTemplateStore templates = LocalAutoExposureTemplate.Store;
     private static readonly string[] BasicProperties =
         [nameof(LocalAutoExposureConfigurationDraft.StartTime), nameof(LocalAutoExposureConfigurationDraft.Saturation),
          nameof(LocalAutoExposureConfigurationDraft.MinTime), nameof(LocalAutoExposureConfigurationDraft.MaxTime)];
@@ -55,7 +56,15 @@ public partial class LocalAutoExposureConfigurationWindow : Window
             UseDeviceButton.Content = EngineLocalization.Get("恢复基础参数");
             UseDeviceButton.ToolTip = null;
         }
-        Loaded += (_, _) => TryTemplateOperation(() => RefreshTemplates());
+        Loaded += (_, _) => TryTemplateOperation(() =>
+        {
+            RefreshTemplates();
+            if (editingCamera && followsDevice && LocalTemplates.Items.Count > 0)
+            {
+                LocalTemplates.SelectedIndex = 0;
+                LoadTemplate((LocalTemplateDocument)LocalTemplates.SelectedItem);
+            }
+        });
         followsDevice = string.IsNullOrWhiteSpace(json);
         JsonText.Text = followsDevice ? deviceJson : json;
         if (!TryOpenForm()) SetMode(true);
@@ -82,7 +91,7 @@ public partial class LocalAutoExposureConfigurationWindow : Window
 
     private void RefreshTemplates(string name = "")
     {
-        var documents = templates.List(LocalTemplateKind).Where(item => item.SchemaVersion == TemplateVersion).ToArray();
+        var documents = LocalAutoExposureTemplate.List();
         LocalTemplates.ItemsSource = documents;
         LocalTemplates.SelectedItem = documents.FirstOrDefault(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
         LocalTemplates.Text = name;
@@ -92,12 +101,17 @@ public partial class LocalAutoExposureConfigurationWindow : Window
     {
         string name = LocalTemplates.Text.Trim();
         var selected = templates.ReadByName(LocalTemplateKind, name);
+        LoadTemplate(selected);
+        RefreshTemplates(selected.Name);
+    });
+
+    private void LoadTemplate(LocalTemplateDocument selected)
+    {
         if (selected.SchemaVersion != TemplateVersion) throw new InvalidOperationException("当前版本无法读取该曝光模板。");
         followsDevice = false;
         JsonText.Text = selected.Payload;
         if (!TryOpenForm(EngineLocalization.Get("已载入本地模板。"))) SetMode(true);
-        RefreshTemplates(selected.Name);
-    });
+    }
 
     private void SaveTemplate_Click(object sender, RoutedEventArgs e)
     {
@@ -174,7 +188,9 @@ public partial class LocalAutoExposureConfigurationWindow : Window
 
     private void UseDevice_Click(object sender, RoutedEventArgs e)
     {
-        followsDevice = true;
+        // Restoring the camera's base settings is explicit even when a first local template exists.
+        followsDevice = !editingCamera;
+        LocalTemplates.SelectedIndex = -1;
         JsonText.Text = deviceJson;
         TryOpenForm(EngineLocalization.Get(editingCamera ? "已载入基础参数。" : "载入设备参数，点击应用后恢复跟随设备。"));
     }

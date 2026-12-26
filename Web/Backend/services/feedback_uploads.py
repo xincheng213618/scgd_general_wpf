@@ -14,9 +14,9 @@ from pathlib import Path
 from config_loader import MAX_FEEDBACK_FILES
 from feedback_service import (
     FeedbackValidationError, assign_feedback_receipt, attachment_name, feedback_destination,
-    refresh_feedback_index, unique_output_path, write_feedback_json,
+    publish_feedback, refresh_feedback_index, unique_output_path, write_feedback_json,
 )
-from services.feedback_admin import _is_link, _sha256
+from services.feedback_admin import _is_link, _sha256, _valid_feedback_id
 
 MAX_CHUNK = 4 * 1024 * 1024
 MAX_MANIFEST = 256 * 1024
@@ -39,8 +39,36 @@ def _lock(directory: Path):
 
 
 def _check_path(path: Path):
-    if path.is_symlink() or (path.exists() and _is_link(path)):
-        raise FeedbackValidationError("Linked upload paths are not allowed")
+    try:
+        if _is_link(path):
+            raise FeedbackValidationError("Linked upload paths are not allowed")
+    except FileNotFoundError:
+        pass
+
+
+def _restore_payload(directory: Path, feedback_id: str | None = None):
+    """Undo an interrupted first-machine publication before resuming or expiring a session."""
+    staging = directory / "machine"
+    _check_path(staging)
+    if not staging.is_dir():
+        return
+    payload = directory / "payload"
+    _check_path(payload)
+    # Inspect a single private child, never a path constructed from a stored ID.
+    with os.scandir(staging) as entries:
+        pending = next(entries, None)
+        if pending is not None and (
+            next(entries, None) is not None or payload.exists()
+            or not re.fullmatch(r"[0-9]{8}_[0-9]{6}_BJT_[0-9a-f]{12}", pending.name)
+            or (feedback_id is not None and pending.name != feedback_id)
+            or not pending.is_dir(follow_symlinks=False)
+        ):
+            raise FeedbackValidationError("Invalid staged feedback")
+    if pending is not None:
+        path = Path(pending.path)
+        _check_path(path)
+        path.rename(payload)
+    staging.rmdir()
 
 
 def _expire(root: Path):
@@ -58,6 +86,7 @@ def _expire(root: Path):
                 _check_path(directory)
                 if not directory.is_dir() or directory.stat().st_mtime >= cutoff:
                     continue
+                _restore_payload(directory)
                 for folder in (directory / "payload", directory):
                     _check_path(folder)
                     if folder.is_dir():
@@ -141,15 +170,17 @@ def _finish(storage, directory, state):
         # Persist the destination before publication. Even a lost final response reuses this ID.
         write_feedback_json(directory / "state.json", state)
     destination = feedback_destination(storage, metadata)
-    destination.parent.mkdir(parents=True, exist_ok=True)
+    _check_path(directory)
+    _check_path(payload)
+    _check_path(payload / "feedback.json")
     write_feedback_json(payload / "feedback.json", metadata)
-    payload.rename(destination)
+    publish_feedback(payload, destination)
     refresh_feedback_index(storage)
     return _status(state, complete=True)
 
 
 def handle_upload(storage: Path, token: str, owner_id: int | None, *, manifest=None, metadata=None,
-                  sanitize_filename=None, offset=None, data=None, require_existing=False):
+                  sanitize_filename=None, offset=None, data=None, require_existing=False, allow_text_only=False):
     if not _HEX.fullmatch(token):
         raise FeedbackValidationError("Invalid upload key")
     root = storage / ".feedback-uploads"
@@ -159,7 +190,13 @@ def handle_upload(storage: Path, token: str, owner_id: int | None, *, manifest=N
     state_path = directory / "state.json"
     payload = directory / "payload"
     if manifest is not None:
-        files = _validate_files(manifest.get("files"), sanitize_filename)
+        # The authenticated web form also needs a durable receipt after a lost text-only response.
+        if allow_text_only and owner_id is not None and manifest.get("files") == []:
+            if not metadata["message"]:
+                raise FeedbackValidationError("Message or at least one file is required")
+            files = []
+        else:
+            files = _validate_files(manifest.get("files"), sanitize_filename)
         fingerprint = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
         _expire(root)
     with _lock(directory):
@@ -190,10 +227,18 @@ def handle_upload(storage: Path, token: str, owner_id: int | None, *, manifest=N
             raise UploadError(404, "Upload not found")
         if manifest is not None and state["fingerprint"] != fingerprint:
             raise UploadError(409, "Upload manifest changed")
-        if "feedbackId" in state["metadata"] and not payload.exists():
-            if not (feedback_destination(storage, state["metadata"]) / "feedback.json").is_file():
+        if "feedbackId" in state["metadata"]:
+            feedback_id = state["metadata"]["feedbackId"]
+            if not _valid_feedback_id(feedback_id):
                 raise UploadError(410, "Feedback receipt unavailable")
-            return _status(state, complete=True)
+            _restore_payload(directory, feedback_id)
+            if not payload.exists():
+                destination = feedback_destination(storage, state["metadata"])
+                _check_path(destination)
+                _check_path(destination / "feedback.json")
+                if not (destination / "feedback.json").is_file():
+                    raise UploadError(410, "Feedback receipt unavailable")
+                return _status(state, complete=True)
         if manifest is not None:
             os.utime(directory)
             return _status(state)

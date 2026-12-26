@@ -17,15 +17,9 @@ namespace ColorVision.Engine.Templates.POI;
 internal sealed class PoiBackgroundCapture
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(PoiBackgroundCapture));
-    private readonly Func<DeviceCamera?> selectCamera;
-    private readonly Func<DeviceCamera, double, MsgRecord?> takePhoto;
     private CancellationTokenSource? pending;
 
-    internal PoiBackgroundCapture(Func<DeviceCamera?>? selectCamera = null, Func<DeviceCamera, double, MsgRecord?>? takePhoto = null)
-    {
-        this.selectCamera = selectCamera ?? (() => ServiceManager.GetInstance().DeviceServices.OfType<DeviceCamera>().FirstOrDefault());
-        this.takePhoto = takePhoto ?? ((camera, exposure) => camera.DisplayCameraControlLazy.Value.TakePhoto(exposure));
-    }
+    private static DeviceCamera? SelectCamera() => ServiceManager.GetInstance().DeviceServices.OfType<DeviceCamera>().FirstOrDefault();
 
     internal void Cancel()
     {
@@ -37,7 +31,7 @@ internal sealed class PoiBackgroundCapture
     internal async Task CaptureAsync(ImageView imageView, Func<PoiConfig> getConfig, double exposure = 0)
     {
         Cancel();
-        if (selectCamera() is not { } camera) return;
+        if (SelectCamera() is not { } camera) return;
 
         var source = new Source(camera);
         if (!source.IsCurrent) return;
@@ -53,7 +47,7 @@ internal sealed class PoiBackgroundCapture
         long? openedRevision = null;
         try
         {
-            if (takePhoto(camera, exposure) is not { } record) return;
+            if (camera.DisplayCameraControlLazy.Value.TakePhoto(exposure) is not { } record) return;
             var result = await source.ReadResultAsync(record, request.Token);
             if (result == null || !OwnsRequest() || !imageView.IsCurrentImageRevision(revision)) return;
 
@@ -101,7 +95,7 @@ internal sealed class PoiBackgroundCapture
         }
 
         bool OwnsRequest() => ReferenceEquals(pending, request) && !request.IsCancellationRequested
-            && source.IsCurrent && ReferenceEquals(selectCamera(), camera) && ReferenceEquals(getConfig(), config)
+            && source.IsCurrent && ReferenceEquals(SelectCamera(), camera) && ReferenceEquals(getConfig(), config)
             && string.Equals(config.BackgroundFilePath, background, StringComparison.Ordinal);
 
         void BackgroundChanged(object? sender, PropertyChangedEventArgs change)
@@ -144,19 +138,17 @@ internal sealed class PoiBackgroundCapture
             deviceCode = camera.Config.Code;
             local = camera.RoutesLocally;
             route = local ? null : service.CaptureMqttRoute(pinConnection: true);
-            var candidate = camera.ResultDatabaseEndpoint;
-            endpoint = camera.OwnsResultDatabase(candidate) ? candidate : null;
+            endpoint = camera.ResultDatabaseEndpoint;
         }
 
         internal bool IsCurrent => !camera.IsDisposed && ReferenceEquals(camera.DService, service)
             && string.Equals(camera.Config.Code, deviceCode, StringComparison.Ordinal) && camera.RoutesLocally == local
-            && (endpoint == null || camera.OwnsResultDatabase(endpoint))
             && (route == null || (service.CanPresentFeedback(camera, serviceOnly: true)
                 && route.HasSameDestination(service.CaptureMqttRoute(pinConnection: true))));
 
         internal async Task<MeasureResultImgModel?> ReadResultAsync(MsgRecord record, CancellationToken cancellationToken = default)
         {
-            if (endpoint == null || !IsCurrent || record.MsgSend?.EventName != "GetData" || string.IsNullOrEmpty(record.MsgID)
+            if (endpoint?.IsCurrent != true || !IsCurrent || record.MsgSend?.EventName != "GetData" || string.IsNullOrEmpty(record.MsgID)
                 || (!string.IsNullOrEmpty(record.MsgSend.DeviceCode) && !string.Equals(deviceCode, record.MsgSend.DeviceCode, StringComparison.Ordinal))
                 || (route != null && (!string.Equals(route.SendTopic, record.SendTopic, StringComparison.Ordinal)
                     || !string.Equals(route.ReplyTopic, record.SubscribeTopic, StringComparison.Ordinal)))) return null;

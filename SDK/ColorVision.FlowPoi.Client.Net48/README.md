@@ -1,5 +1,7 @@
 # ColorVision 流程 POI 调用客户端（net48 / x64）
 
+使用 AI 辅助接入时，从本目录的 [AGENTS.md](AGENTS.md) 开始。完整 ZIP、单独复制的 `Binaries` 和 `Source` 均带有这份指南、接口说明和离线样例。
+
 本客户端、Demo 和随附合成样例按 [MIT 许可](LICENSE.txt) 提供。复制或分发时保留许可及版权声明。Newtonsoft.Json 保留随包的独立声明。此许可不包含 ColorVision 宿主、算法或现场设备的使用权。
 
 独立的 .NET Framework 4.8 客户端，调用主程序通用 Socket 指令 `FlowRunPoi`。支持按流程名称或实际模板 ID 执行，等待本次流程及后处理完成，解析本次批次的 POI。运行时只需要 .NET Framework 4.8、客户端 DLL 和随包的 Newtonsoft.Json，不依赖 ColorVision 内部程序集或客户项目。

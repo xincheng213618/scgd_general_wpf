@@ -19,9 +19,6 @@ namespace ColorVision.ImageEditor.Algorithms
         private const double MinimumPhaseStandardDeviation = 1e-6;
         private const double MinimumPhasePeakUniqueness = 0.05;
         private const int MaximumPhaseDiagnosticPixels = 512 * 512;
-        private const int MaximumOrbFeatureBudget = 5_000;
-        private const long MaximumDescriptorComparisonBudget = 50_000_000;
-        private const long MaximumConsensusWorkBudget = 2_000_000;
         private const int DescriptorMatchBatchSize = 256;
         private static readonly HashSet<AlgorithmImageFormat> Formats = Enum.GetValues<AlgorithmImageFormat>().ToHashSet();
 
@@ -71,11 +68,6 @@ namespace ColorVision.ImageEditor.Algorithms
                 return ValueTask.FromResult(Failure(context, "registration_roi_unsupported", "Registration V1 is full-image only because one ROI cannot unambiguously address two input coordinate systems.", "roi"));
 
             ImageRegistrationParameters parameters = (ImageRegistrationParameters)context.Parameters;
-            if (parameters.Method == ImageRegistrationMethod.OrbHomography
-                && !IsOrbWorkWithinBudget(parameters, out string budgetReason))
-            {
-                return ValueTask.FromResult(Failure(context, "registration_work_budget_exceeded", budgetReason, "parameters"));
-            }
             if (parameters.Method == ImageRegistrationMethod.PhaseCorrelation
                 && (reference.Width != moving.Width || reference.Height != moving.Height))
             {
@@ -496,24 +488,6 @@ namespace ColorVision.ImageEditor.Algorithms
 
         private static IEnumerable<DMatch> RatioMatches(IEnumerable<DMatch[]> groups, double ratio)
             => groups.Where(group => group.Length >= 2 && group[0].Distance < group[1].Distance * ratio).Select(group => group[0]);
-
-        private static bool IsOrbWorkWithinBudget(ImageRegistrationParameters parameters, out string reason)
-        {
-            long descriptorComparisons = checked(2L * parameters.MaximumFeatures * parameters.MaximumFeatures);
-            long consensusWork = checked((long)parameters.MaximumConsensusMatches * parameters.MaximumConsensusEvaluations);
-            if (parameters.MaximumFeatures > MaximumOrbFeatureBudget || descriptorComparisons > MaximumDescriptorComparisonBudget)
-            {
-                reason = $"ORB feature/matching request exceeds the bounded budget ({parameters.MaximumFeatures} features; {descriptorComparisons} worst-case descriptor comparisons).";
-                return false;
-            }
-            if (consensusWork > MaximumConsensusWorkBudget)
-            {
-                reason = $"ORB consensus request exceeds the bounded budget ({consensusWork} candidate-match evaluations).";
-                return false;
-            }
-            reason = string.Empty;
-            return true;
-        }
 
         private static DMatch[][] KnnMatchInBatches(
             BFMatcher matcher,

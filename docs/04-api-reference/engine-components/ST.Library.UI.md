@@ -41,7 +41,7 @@ related: ["flow.architecture","flow.runtime","flow.workspace","operations.main-w
 
 `STNode.Mark` 修改后立即重新计算注释区域并进入属性历史；首次添加注释也能正确显示和命中，撤销可恢复为没有注释。节点分组通过可选的 `ISTNodeGroupMember` 提供显示标题与状态，分组标题命中让位于节点、端口和注释。分组边界包含成员注释，适应画布时计入完整外框；业务层通过 `NodeGroupDoubleClick` 打开自己的设置窗口，ST 库不承担重复执行策略。
 
-`STNode.SetPropertyValueFromString` 只修改一个公开且可写的 `STNodeProperty`，使用其 `DescriptorType` 的字符串转换；隐藏、只读和索引属性被拒绝。它不调用完整节点的 `OnLoadNode`，因此不会因缺少其他保存字段而清空备注、分组或业务配置。`OnLoadNode` 继续用于完整持久化数据恢复，二进制属性编解码不被当作文本输入协议。调用方负责编辑资格、授权与失败回滚；Copilot 在离图副本上预览，并在正式应用失败时恢复目标属性。
+`STNode.SetPropertyValueFromString` 只修改一个公开且可写的 `STNodeProperty`，使用其 `DescriptorType` 的字符串转换；隐藏、只读和索引属性被拒绝。它不调用完整节点的 `OnLoadNode`，因此不会因缺少其他保存字段而清空备注、分组或业务配置。`OnLoadNode` 继续用于完整持久化数据恢复，二进制属性编解码不被当作文本输入协议。调用方负责编辑资格、授权与失败回滚。
 
 `STNodeOption.GetConnectedOption()` 在 `STNodeEditor` 和 `CVNodeContainer` 中都返回连接的对端：输入返回上游输出，输出返回下游输入。成功断开的 `DisConnected` 事件携带 `ConnectionStatus.DisConnected`；被取消的断开不改连线与数据。连线检查按有向图遍历，已有环路也会结束查询，新连接仍拒绝形成回路。拖动连线期间切换为只读后，释放鼠标不会提交连接。
 
@@ -54,14 +54,13 @@ related: ["flow.architecture","flow.runtime","flow.workspace","operations.main-w
 呈现到 WPF 位图，因此不需要重写现有业务节点，也不会改变 `.stn`、`.cvflow`
 的序列化格式。
 
-节点跨程序集移动而仍需由旧端加载时，可以在该节点的 `STNodeSerializationModelAttribute` 显式声明原 `程序集文件名|完整类型名`。注册、画布保存及流程标识更新共用 `STNodeTypeRegistry.GetModelByType`；未声明或空白时仍使用实际运行时模型。声明只作用于该类型，派生节点不继承保存标识，避免注册冲突。该特性独立于菜单分类的 `STNodeAttribute`，没有菜单入口的旧节点也可保留保存标识，不会因此出现在新建目录。它只稳定流程数据中的模型名称，不改变 CLR 程序集身份或提供二进制类型转发；属性和端口仍须满足旧端契约。
+节点跨程序集移动而仍需由旧端加载时，可以在该节点的 `STNodeSerializationModelAttribute` 显式声明原 `程序集文件名|完整类型名`。注册和画布保存共用 `STNodeTypeRegistry.GetModelByType`；未声明或空白时仍使用实际运行时模型。声明只作用于该类型，派生节点不继承保存标识，避免注册冲突。该特性独立于菜单分类的 `STNodeAttribute`，没有菜单入口的旧节点也可保留保存标识，不会因此出现在新建目录。它只稳定流程数据中的模型名称，不改变 CLR 程序集身份或提供二进制类型转发；属性和端口仍须满足旧端契约。
 
-默认端口文字采用紧凑显示：只有节点存在两个或更多可见输入端口时才绘制输入名称；
-单输入节点不绘制输入名称，输出名称无论端口数量都不绘制。端口圆点、连接命中区、
-`STNodeOption.Text` 值及端口顺序保持不变，因此该规则只释放节点正文的显示空间，
-不改变连线、执行或保存兼容性。自动尺寸计算也只计入实际绘制的端口文字。
+画布和模板封面按 `STNode.CompactWidth` 显示紧凑节点。普通流程节点和缺失节点占位宽 160，普通节点最小高度为 80，端口行多时按需增高。标题、端口名和参数超出可用宽度时显示 `...`，原文仍可用于保存和执行。改名或切换语言不会撑宽节点。缺失节点保存时保留原始尺寸数据。
 
-`STNode.OptionRowsTop` 控制端口行相对节点顶部的偏移。Start、AND、OR 和 End 最小宽度为 96，高度为 80，长标题可横向扩展。Start 左侧为半圆，AND、OR 和 End 右侧为半圆。四者的主流程端口与普通节点第一行对齐。AND 和 OR 都只显示一个输入接线点。AND 动态增加输入，OR 的两个固定输入通过 `DisplayAnchor` 共用位置，拖线时优先选空闲端口。起止节点的循环端口保留旧流程的槽位索引和连线。手动确认保留动态备用端口。定时器的 `ISTNodeHub.KeepSparePair` 为 false。新建时只显示一对端口，旧图和封面仅收起末尾未接线的行。
+默认只在有两个或更多可见输入时绘制输入名称，输出名称始终隐藏。端口圆点、连接命中区、`STNodeOption.Text` 和端口顺序保持不变。
+
+`STNode.OptionRowsTop` 控制端口行相对节点顶部的偏移。Start、AND、OR 和 End 固定为 96 × 80。Start 左侧为半圆，AND、OR 和 End 右侧为半圆。四者的主流程端口与普通节点第一行对齐。AND 和 OR 都只显示一个输入接线点。AND 动态增加输入，OR 的两个固定输入通过 `DisplayAnchor` 共用位置，拖线时优先选空闲端口。起止节点的循环端口保留旧流程的槽位索引和连线。手动确认保留动态备用端口。定时器的 `ISTNodeHub.KeepSparePair` 为 false。新建时只显示一对端口，旧图和封面仅收起末尾未接线的行。
 
 打开流程保留已保存的坐标。自动布局按可见端口的纵向位置计算交叉，同点端口权重相同。布局不改写端口集合，也不根据标题推断端口能否交换。新建预设和自动布局时，单条向右的主流程连线会尽量保持水平。Start 在列内靠右，AND 直接连接 End 时按汇合节点实际宽度调整末端间距。
 

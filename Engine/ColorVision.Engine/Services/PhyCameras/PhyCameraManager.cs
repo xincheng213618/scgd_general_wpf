@@ -312,6 +312,27 @@ namespace ColorVision.Engine.Services.PhyCameras
             }
         }
 
+        internal void ReportOpenedUsbVersion(CameraModel model, string cameraId, int? version)
+        {
+            string code = ColorVision.Common.Utilities.Tool.GetMD5(cameraId);
+            var camera = PhyCameras.FirstOrDefault(c => c.Config.CameraModel == model &&
+                string.Equals(c.Code, code, StringComparison.OrdinalIgnoreCase));
+            if (camera == null || (version == null && camera.DetectedUsbVersion == null)) return;
+
+            // Keep a later directory reload from restoring an older scan after a reconnect.
+            var observed = discoverySnapshot.Cameras.FirstOrDefault(c => c.CameraModel == model &&
+                string.Equals(c.MD5Id, code, StringComparison.OrdinalIgnoreCase));
+            if (observed == null)
+            {
+                observed = new() { CameraModel = model, CameraId = cameraId, MD5Id = code };
+                if (discoverySnapshot.Models.Any(result => result.CameraModel == model))
+                    discoverySnapshot.Cameras.Add(observed);
+            }
+            observed.Transport = "USB";
+            observed.UsbVersion = version;
+            camera.SetDetectedCamera(observed);
+        }
+
         internal static bool ApplyDiscoveryStatus(cvCameraCSLib.CameraDiscoverySummary summary, IEnumerable<PhyCamera> cameras)
         {
             var scannedModels = summary.Models.ToDictionary(result => result.CameraModel);
@@ -326,8 +347,7 @@ namespace ColorVision.Engine.Services.PhyCameras
                 var presence = detected != null ? PhysicalCameraStatus.Online
                     : scan.Success && scan.Complete ? PhysicalCameraStatus.Offline : PhysicalCameraStatus.Unknown;
                 changed |= camera.PhysicalPresence != presence || camera.ConnectionStatus != PhysicalCameraStatus.Opened && camera.ConnectionStatus != presence;
-                camera.DetectedCameraId = detected?.CameraId;
-                camera.DetectedTransport = detected?.TransportDisplay;
+                camera.SetDetectedCamera(detected);
                 camera.PhysicalPresence = presence;
                 if (camera.ConnectionStatus != PhysicalCameraStatus.Opened) camera.ConnectionStatus = presence;
             }

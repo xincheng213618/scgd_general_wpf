@@ -192,6 +192,13 @@ bool RunSfrAnalysisTests()
         const double reference50 = std::sqrt(2 * std::log(2.0)) / (2 * CV_PI * 1.2);
         // 4x edge binning + finite window is a numerical approximation to this analytic Gaussian.
         require(std::abs(c["mtf50"].get<double>() - reference50) < .003, "Gaussian MTF50 agrees with analytic transfer function within 0.003 cy/pixel");
+        cv::Mat wide;
+        cv::copyMakeBorder(linear, wide, 0, 0, 4033, 4033, cv::BORDER_REPLICATE);
+        const auto wideChannel = analyze(wide)["channels"][0];
+        require(wideChannel["valid"] && std::abs(wideChannel["mtf50"].get<double>() - reference50) < .003,
+            "edge wider than 8192 pixels retains the Gaussian response");
+        require(invalid(analyze(cv::Mat(4001, 4000, CV_8U, cv::Scalar(127)))["channels"][0]),
+            "flat ROI above 16 million pixels still returns invalid measurements");
         require(c["edgePositions"].size() == c["esf"].size() && c["lsfPositions"].size() == c["lsf"].size(), "ESF and LSF own coordinates preserved");
         require(result == analyze(linear), "same pixels and configuration are deterministic");
         auto sharp = analyze(edge(.35))["channels"][0];
@@ -253,6 +260,15 @@ bool RunBmwLocalizationTests()
         auto found=locate(target,{0,0,480,480});
         require(found["located"],"BMW opposed sectors located");
         require(found["edges"].size()==4,"BMW retains four fixed edges");
+        {
+            cv::Mat1b large(2000, 8193, uchar(220));
+            cv::extractChannel(target, large(cv::Rect(0, 0, target.cols, target.rows)), 0);
+            require(locate(large, {0, 0, large.cols, large.rows}) == found,
+                "large search preserves all BMW coordinates and four original edge regions");
+            char* output = reinterpret_cast<char*>(1);
+            require(M_LocateBmwTargetV1(borrow(large), {1, 0, large.cols, large.rows}, &output) < 0 && output == nullptr,
+                "out-of-image BMW search still rejected");
+        }
         // Closing must not fill real background beside a complete target or
         // invent clipping. Containment is determined by the foreground itself.
         const auto bounds=found["targetRoi"];

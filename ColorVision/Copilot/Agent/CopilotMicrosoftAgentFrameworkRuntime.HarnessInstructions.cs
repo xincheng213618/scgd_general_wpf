@@ -200,8 +200,6 @@ namespace ColorVision.Copilot
                 builder.AppendLine("ConvertBatchImages performs approved native conversion or one explicitly whitelisted local/headless/deterministic Catalog algorithm and returns per-file output evidence. Use it for explicit CVRAW/CVCIE conversion or image-algorithm execution instead of generating a decoder, calling an unlisted provider/model, or merely opening a window.");
             if (toolNames.Contains("OpenBatchImageProcessing"))
                 builder.AppendLine("OpenBatchImageProcessing only opens ColorVision's interactive batch image processor for manual review and algorithm configuration. Do not use it as evidence that a requested conversion completed.");
-            if (toolNames.Contains("QueryFlowExecutionStats"))
-                builder.AppendLine("QueryFlowExecutionStats is only for actual ColorVision flow counts and rates; never infer a count without its observation.");
             if (toolNames.Contains("QueryDatabaseSql"))
                 builder.AppendLine("QueryDatabaseSql is only for actual ColorVision database facts or an explicitly requested SQL query, never for machine state or application logs. Never invent database state.");
             if (toolNames.Contains("ExecuteDatabaseSql"))

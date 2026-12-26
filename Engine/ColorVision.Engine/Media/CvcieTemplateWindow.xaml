@@ -4,7 +4,7 @@
              xmlns:display="clr-namespace:ColorVision.Engine"
         xmlns:local="clr-namespace:ColorVision.Engine.Media"
         Title="{display:EngineLang Key='图形回显内容'}" Width="740" Height="600" MinWidth="620" MinHeight="460"
-        Background="{DynamicResource GlobalBackground}">
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolVisibility" />
     </Window.Resources>

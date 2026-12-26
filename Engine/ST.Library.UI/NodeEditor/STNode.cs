@@ -14,6 +14,7 @@ namespace ST.Library.UI.NodeEditor;
 public abstract partial class STNode : INotifyPropertyChanged
 {
 	protected const int DefaultTitleHeight = 26;
+	protected const int StandardWidth = 160;
 	internal const int TitleHorizontalPadding = 40;
 	private const int TitleVerticalOffset = 2;
 	private static readonly ConditionalWeakTable<Type, PropertyInfo[]> s_persistentProperties = new();
@@ -461,6 +462,9 @@ public abstract partial class STNode : INotifyPropertyChanged
 
 	protected internal virtual STNodeEndCap EndCap => null;
 
+	// Compact nodes size vertically by their ports. Free-form nodes can still measure their text.
+	protected virtual int? CompactWidth => EndCap?.MinWidth;
+
 	protected internal virtual IReadOnlyList<string> PreviousTitles => Array.Empty<string>();
 
 	// The editor passes null. A detached preview supplies only the saved bytes, never a live node.
@@ -677,10 +681,13 @@ public abstract partial class STNode : INotifyPropertyChanged
 
 	public Guid Guid => _Guid;
 
-	internal void RegenerateGuid()
+	// Unresolved STND v1 wires still refer to this node's original port positions.
+	internal bool HasArchivedPorts { get; set; }
+
+	internal void RegenerateGuid(Guid? replacement = null)
 	{
 		Guid oldGuid = _Guid;
-		_Guid = Guid.NewGuid();
+		_Guid = replacement ?? Guid.NewGuid();
 		OnGuidRegenerated(oldGuid, _Guid);
 	}
 
@@ -719,6 +726,7 @@ public abstract partial class STNode : INotifyPropertyChanged
 		m_sf.Alignment = StringAlignment.Near;
 		m_sf.LineAlignment = StringAlignment.Center;
 		m_sf.FormatFlags = StringFormatFlags.NoWrap;
+		m_sf.Trimming = StringTrimming.EllipsisCharacter;
 		m_sf.SetTabStops(0f, new float[1] { 40f });
 		m_static_pt_init.X += 10;
 		m_static_pt_init.Y += 10;
@@ -953,6 +961,7 @@ public abstract partial class STNode : INotifyPropertyChanged
 	protected virtual Rectangle GetTitleTextRectangle()
 	{
 		Rectangle rectangle = TitleRectangle;
+		rectangle.Inflate(_LockOption || _LockLocation ? -14 : -5, 0);
 		rectangle.Offset(0, TitleVerticalOffset);
 		return rectangle;
 	}
@@ -1145,7 +1154,7 @@ public abstract partial class STNode : INotifyPropertyChanged
 	{
 		// Full-height labels keep their port rows inside the title, including dynamic hub inputs.
 		if (EndCap != null)
-			return new Size(EndCap.MeasureWidth(g, Title, Font), EndCap.MeasureHeight(Math.Max(InputOptionsCount, OutputOptionsCount), ItemHeight));
+			return new Size(EndCap.MinWidth, EndCap.MeasureHeight(Math.Max(InputOptionsCount, OutputOptionsCount), ItemHeight));
 
 		int num = 0;
 		int num2 = 0;
@@ -1158,6 +1167,9 @@ public abstract partial class STNode : INotifyPropertyChanged
 			if (outputOption.DisplayAnchor == null) num2 += _ItemHeight;
 		}
 		int height = Math.Max(_TitleHeight, OptionRowsTop + Math.Max(num, num2));
+		if (CompactWidth is int width)
+			return new Size(width, height);
+
 		SizeF sizeF = SizeF.Empty;
 		SizeF sizeF2 = SizeF.Empty;
 		foreach (STNodeOption inputOption2 in _InputOptions)

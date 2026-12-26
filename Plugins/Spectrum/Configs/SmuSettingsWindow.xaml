@@ -4,7 +4,7 @@
         xmlns:local="clr-namespace:Spectrum"
         xmlns:controls="clr-namespace:ColorVision.Themes.Controls;assembly=ColorVision.Themes"
         Title="{local:DisplayText Key='源表配置'}" Width="500" MinWidth="420" SizeToContent="Height" MaxHeight="640"
-        WindowStartupLocation="CenterOwner" Background="{DynamicResource GlobalBackground}"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="VisibleWhen" />
@@ -16,6 +16,7 @@
             <Setter Property="Margin" Value="0,0,0,10" />
         </Style>
         <Style x:Key="FieldLabel" TargetType="Label">
+            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
             <Setter Property="Padding" Value="0,0,8,0" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>

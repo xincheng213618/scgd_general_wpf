@@ -26,12 +26,12 @@ namespace ColorVision.UI.Desktop.Settings
             _currentGroupDescription = currentGroupDescription;
         }
 
-        public void LoadConfigSettings(IEnumerable<ConfigSettingMetadata>? settings = null)
+        public void LoadConfigSettings()
         {
             _settingEntries.Clear();
             _settingsContentPanel.Children.Clear();
 
-            _settingEntries.AddRange(SettingEntryCatalog.Create(settings ?? ConfigSettingManager.GetInstance().GetAllSettings()));
+            _settingEntries.AddRange(SettingEntryCatalog.Create(ConfigSettingManager.GetInstance().GetAllSettings()));
 
             RefreshNavigationAndContent();
         }

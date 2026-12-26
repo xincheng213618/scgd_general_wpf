@@ -1117,29 +1117,6 @@ flash_address = 0x00003000
             return string.IsNullOrWhiteSpace(result.BurnMessage) ? "烧录失败。" : result.BurnMessage;
         }
 
-        private static void AppendCsvText(StringBuilder sb, string name, DemuraCsvFileResult result)
-        {
-            AppendFileLinkText(sb, $"{name}Source", result.SourceFile);
-            AppendFileLinkText(sb, $"{name}Csv", result.PreparedFile);
-            sb.AppendLine($"{name} ExposureTime:{result.ExposureTime:G17}");
-            sb.AppendLine($"{name} MasterId:{result.MasterId} Field:{result.SourceField}");
-            sb.AppendLine($"{name} Count:{result.ValueCount} Lines:{result.LineCount} Size:{result.FileSize} Min:{result.Min:F4} Max:{result.Max:F4} Average:{result.Average:F4}");
-            if (!string.IsNullOrWhiteSpace(result.ParseMessage))
-                sb.AppendLine($"{name} Message:{result.ParseMessage}");
-        }
-
-        private static void AppendBinLinkText(StringBuilder sb, string name, string filePath)
-        {
-            AppendFileLinkText(sb, name, filePath);
-        }
-
-        private static void AppendFileLinkText(StringBuilder sb, string name, string filePath)
-        {
-            string displayName = string.IsNullOrWhiteSpace(filePath) ? "-" : filePath;
-            bool exists = File.Exists(filePath) || Directory.Exists(filePath);
-            sb.AppendLine($"{name}:{displayName} Exists:{exists}");
-        }
-
         private sealed class CommandExchange
         {
             public string Name { get; private init; } = string.Empty;

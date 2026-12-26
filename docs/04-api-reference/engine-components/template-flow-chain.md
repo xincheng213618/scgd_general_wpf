@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "Flow 本地 SQLite 与 MySQL 配置存储、保存基线、导出/删除勾选范围、cvflow v3 包兼容，以及版本/搜索侧车的失败边界。"
 aliases: ["Flow模板保存后参数为什么丢失","TemplateFlow","FlowPackageHelper","cvflow","FlowKey","FlowTemplateSaveCondition","FlowTemplateConcurrencyException","导入流程","关联模板","流程删除范围","流程多选导出","模板勾选项","StnV1NeutralCodec","动态端口索引","逻辑与索引警告","本地流程","离线流程模板","LocalFlowTemplateStorage","流程封面","流程平铺","FlowTemplateManagerWindow"]
-code_paths: ["Engine/ColorVision.Engine/Templates/TemplateControl.cs","Engine/ColorVision.Engine/Templates/Flow/TemplateFlow.cs","Engine/ColorVision.Engine/Templates/Flow/LocalFlowTemplateStorage.cs","Engine/ColorVision.Engine/Templates/Flow/FlowParam.cs","Engine/ColorVision.Engine/Templates/Flow/FlowTemplateSaveCondition.cs","Engine/ColorVision.Engine/Templates/Flow/FlowPackageHelper.cs","Engine/ColorVision.Engine/Templates/Flow/FlowTemplateManagerWindow.cs","Engine/ColorVision.Engine/Templates/Browser","Engine/ColorVision.Engine/Templates/Flow/FlowTemplateCover.cs","Engine/ColorVision.Engine/Templates/Flow/FlowTemplateCoverService.cs","Engine/ColorVision.Engine/Templates/Flow/Versioning","Engine/ColorVision.Engine/FlowProcessing/Compilation/FlowCanvasCatalogBuilder.cs","Engine/ColorVision.Engine/FlowProcessing/Compilation/StnV1NeutralCodec.cs","Engine/ColorVision.Engine/Templates/Flow/FlowTemplateCoverRenderer.cs"]
+code_paths: ["Engine/ColorVision.Engine/Templates/TemplateControl.cs","Engine/ColorVision.Engine/Templates/Flow/TemplateFlow.cs","Engine/ColorVision.Engine/Templates/Flow/FlowTemplatePresets.cs","Engine/ColorVision.Engine/Templates/Flow/LocalFlowTemplateStorage.cs","Engine/ColorVision.Engine/Templates/Flow/FlowParam.cs","Engine/ColorVision.Engine/Templates/Flow/FlowTemplateSaveCondition.cs","Engine/ColorVision.Engine/Templates/Flow/FlowPackageHelper.cs","Engine/ColorVision.Engine/Templates/Flow/FlowTemplateManagerWindow.cs","Engine/ColorVision.Engine/Templates/Browser","Engine/ColorVision.Engine/Templates/Flow/FlowTemplateCover.cs","Engine/ColorVision.Engine/Templates/Flow/FlowTemplateCoverService.cs","Engine/ColorVision.Engine/Templates/Flow/Versioning","Engine/ColorVision.Engine/FlowProcessing/Compilation/FlowCanvasCatalogBuilder.cs","Engine/ColorVision.Engine/FlowProcessing/Compilation/StnV1NeutralCodec.cs","Engine/ColorVision.Engine/Templates/Flow/FlowTemplateCoverRenderer.cs"]
 related: ["flow.architecture","flow.workspace","flow.session","flow.measurement","engine.template-design","engine.results"]
 ---
 
@@ -28,23 +28,23 @@ Flow 使用本次工位固定的模板来源。本地工位直接加载 SQLite�
 
 流程下拉框为空时，齿轮仍打开模板管理，新建按钮可创建并选中第一个流程。主画布尚未关联任何模板时，首次保存要求填写名称，将当前画布写入当前配置存储并关联新模板；取消保留画布、不创建记录。若已有模板选择仍在加载，不能把旧画布作为该模板的新内容保存。
 
-工作流程齿轮（包括共用命令的画布入口）、“模板 → 流程”菜单、ProjectARVRPro、ProjectKB 和 Conoscope 的流程模板管理使用专用 `FlowTemplateManagerWindow`；窗口与 POI 图标浏览器共用 `TemplateBrowserWindow` 的浏览交互，封面仍由流程专用组件提供。窗口采用文件管理器式紧凑工具栏：“查看”提供小、中、大、超大四档图标及列表模式，小图标横排名称，其余尺寸在封面下方最多显示两行名称；列表显示勾选框、序号、名称和日期。默认使用中等图标、保存顺序倒序，不分组。顶部同一行提供新建、导入、导出、删除、排序、查看和名称搜索。Delete 删除、F2 重命名、Ctrl+F 搜索，编辑文本时 Delete 保留文本编辑语义。支持 Ctrl/Shift 多选、Ctrl+A 选择可见项和空白处拖框；高亮与勾选同步，筛选隐藏的勾选仍保留为明确的批量操作目标，删除前确认实际名称。空白处右键提供查看、排序、分组、刷新与新建；模板右键提供打开、重命名、复制、导出和删除。
+工作流程齿轮（包括共用命令的画布入口）、“模板 → 流程”菜单、ProjectARVRPro、ProjectKB 和 Conoscope 的流程模板管理使用专用 `FlowTemplateManagerWindow`；窗口与 POI 图标浏览器共用 `TemplateBrowserWindow` 的浏览交互，封面仍由流程专用组件提供。“查看”提供小、中、大、超大四档图标及列表模式。小图标横排名称，其余尺寸在封面下方最多显示两行名称。图标按固定尺寸排列，每列左右均分剩余宽度，末行与上方各列对齐。悬停和选中使用深浅不同的底色，封面上不显示勾选框。列表显示勾选框、序号、名称和日期。默认使用中等图标、保存顺序倒序，不分组。顶部同一行提供新建、导入、导出、删除、排序、查看和名称搜索。Delete 删除、F2 重命名、Ctrl+F 搜索，编辑文本时 Delete 保留文本编辑语义。支持 Ctrl/Shift 多选、Ctrl+A 选择可见项和空白处拖框。图标高亮与列表勾选同步，筛选隐藏的勾选仍保留为明确的批量操作目标，删除前确认实际名称。空白处右键提供查看、排序、分组、刷新与新建；模板右键提供打开、重命名、复制、导出和删除。
 
 “排序”支持模板保存顺序、名称自然排序及日期，均可切换升降序；“分组依据”支持名称、日期和不分组，组标题可折叠。名称按 0–9、A–H、I–P、Q–Z、中文及其他分段；日期按今天、昨天、本周、上周、本月、上月、今年及更早等日历范围分段。日期取 MySQL 主记录的 create_date 或本地文档记录的 UTC 创建时间（按本机时区显示）；旧本地文档没有日期时显示“日期未知”，日期排序始终将未知项置后，不根据 ID、文件时间或打开时刻补造。排序、分组和筛选仅作用于管理窗口，不改变主窗口下拉框的共享顺序、模板 ID 或保存内容。只有按保存顺序且不分组时开放拖放交换。流程与 POI 分别通过 TemplateSetting 记住视图模式、图标尺寸、排序方向和分组设置，随应用配置保存。
 
-“查看 → 预览”独立控制可调宽度的右侧预览栏，图标和列表均可使用；每次打开管理窗口时默认关闭，展开后才读取、刷新当前项信息，折叠时取消加载并清空内容。选中流程后显示已保存结构、存储位置、执行次数、预计耗时、节点数、连接数及已有的修订版本，不打开编辑器或执行流程。切换选择、隐藏预览或关闭窗口会使旧加载结果失效，损坏预览不阻止编辑。执行次数统计 `FlowNodeRecordConfig` 指向的本机诊断库中保留的匹配运行记录，包含失败与未结束记录，不代表跨机器或全部历史总次数。身份沿用 `FlowIdentity` 的稳定 FlowKey 与旧记录兼容规则；预计耗时取当前已保存内容 hash 对应的最近至多 20 次正常完成记录平均耗时，排除失败、取消和仍在运行的样本，无可用样本显示“暂无数据”。无内容 hash 的旧模板使用同身份历史；有 hash 但历史缺少该列时不估算。`FlowTemplateUsageReader` 只读汇总字段，不初始化数据库、不启动写入队列、不读取节点 Payload；未展开预览时不查询统计。
+每次打开管理窗口时默认显示右侧预览栏。图标和列表模式均可拖动分隔条调宽，通过“查看 → 预览”收起或展开。收起时取消加载并清空内容，重新展开时读取当前项。选中流程后显示已保存结构、存储位置、执行次数、预计耗时、节点数、连接数及已有的修订版本，不打开编辑器或执行流程。切换选择、隐藏预览或关闭窗口会使旧加载结果失效，损坏预览不阻止编辑。执行次数统计 `FlowNodeRecordConfig` 指向的本机诊断库中保留的匹配运行记录，包含失败与未结束记录，不代表跨机器或全部历史总次数。身份沿用 `FlowIdentity` 的稳定 FlowKey 与旧记录兼容规则；预计耗时取当前已保存内容 hash 对应的最近至多 20 次正常完成记录平均耗时，排除失败、取消和仍在运行的样本，无可用样本显示“暂无数据”。无内容 hash 的旧模板使用同身份历史；有 hash 但历史缺少该列时不估算。`FlowTemplateUsageReader` 只读汇总字段，不初始化数据库、不启动写入队列、不读取节点 Payload；未展开预览时不查询统计。
 
 流程新建窗口的“创建来源”只提供“内置流程”和“现有模板”两个分区，页签显示当前搜索匹配数量；不列出默认模板或文件来源卡片。打开时选中首个可用内置流程并显示预览；现有模板分区按源索引准备独立副本。切换分区和搜索保留手动输入的名称；空分区或搜索无匹配时清空旧预览并禁用创建，Enter 也不能使用隐藏的旧来源创建。管理窗口原有导入入口及已准备的复制/导入来源仍可使用。内置库不可用时显示错误，只允许使用现有模板，不回退到默认模板。
 
-新建窗口从随包只读 `Assets/Templates/BasicTemplates.db` 读取内置业务流程，包含相机取图、拍照与 POI、亮度和色度均匀性、棋盘格对比度、条纹 MTF、发光区定位、通用传感器控制及 TV 畸变。“拍照与 TV 畸变”使用相机到 AI 算法的串联结构。“拍照、布点与 MTF”同时将 L/BV 相机接到关注点布点和 AI 算法的 `IN_IMG`，并将布点结果接到 `IN_ROI`。`FlowTemplatePresets` 将 `flow-recipe` 中的固定节点与具名端口映射到 STN 草稿。新流程按本机设备、服务、校正及参数模板配置。
+新建窗口从随包只读 `Assets/Templates/BasicTemplates.db` 读取内置业务流程，包含相机取图、拍照与 POI、亮度和色度均匀性、棋盘格对比度、条纹 MTF、发光区定位、通用传感器控制及 TV 畸变。“拍照与 TV 畸变”使用相机到 AI 算法的串联结构。“拍照、布点与 MTF”同时将 L/BV 相机接到关注点布点和 AI 算法的 `IN_IMG`，并将布点结果接到 `IN_ROI`。`FlowTemplatePresets` 将 `flow-recipe` 中的固定节点与具名端口映射到 STN 草稿。相机（含 L/BV）、传感器和算法节点按本机设备列表顺序预选首个同类型设备，没有匹配项时设备代码留空。生成草稿时，“相机取图”和 L/BV 相机与右键新建节点一样，从预选相机面板读取一次曝光时间、增益、平均次数、校正模板和图像翻转。校正组指定增益时优先使用组增益。没有相机或采集参数无效时沿用预设值。打开、复制和导入已有流程保留原设备代码与参数。
 
-右侧直接生成结构缩略图并显示运行前配置清单，不打开运行画布、不执行流程、不写封面缓存或用户模板库，也不自动创建关联参数模板。点击创建才按当前本地/MySQL 存储规则保存新流程，重复创建拥有独立身份；取消只丢弃草稿。创建后双击流程打开编辑器，按清单选择本机设备、校正与 POI/分析参数。
+右侧直接生成结构缩略图并显示运行前配置清单，不打开运行画布、不执行流程、不写封面缓存或用户模板库，也不自动创建关联参数模板。点击创建才按当前本地/MySQL 存储规则保存新流程，重复创建拥有独立身份；取消只丢弃草稿。创建后双击流程打开编辑器，按清单核对设备，选择校正与 POI/分析参数。
 
 基础流程统一使用 `MQTTStartNode`（Start），服务器和端口取应用统一 MQTT 默认值，与右键新建 Start 一致。所选起点只通向本地执行节点时可直接启动，无需 MQTT 就绪；其设备、结果存储或校正依赖仍由具体节点决定。均匀性、棋盘格、TV 畸变和双输入 MTF 示例含服务端算法节点，运行前须确保对应 MQTT 服务可用、配置算法设备并选择参数模板。所有预设都是待配置的业务起点。
 
 拖拽以目标卡片标记提示交换位置，只交换源项和目标项，中间流程不动。提交成功后同步共享模板集合与主窗口下拉框，保留当前选中对象，管理窗口的保存顺序视图随之更新。MySQL 按现有序号约定，在事务内交换主记录 ID 和全部明细 Pid，流程名称、保存内容和资源标识跟随原模板；本地流程交换 SQLite sort_order，ID 不变。保存异步执行，失败在窗口内提示重新打开核对。再次打开按已记住的浏览设置展示；旧 flow_template_browser_order 本机偏好不参与排序，封面缓存仍独立保留。事务与身份边界见[模板持久化与排序](../../03-architecture/components/templates/design.md)。搜索后的编辑、复制、删除和导出按源对象定位；删除确认显示实际勾选范围，包括被搜索隐藏的勾选。
 
-封面沿用 STN 的坐标和接线，不重新布局或改写流程。普通节点沿用已存尺寸。Start、AND、OR、End 等按标题和可见行数定尺寸。旧定时器隐去末尾空行。封面显示已存的等待时间、手动分支选项和终止状态。`FlowTemplateCoverRenderer` 从节点默认显示元信息读取字体、标题色、端口形状和控件位置，结合保存的标题、端口名称和普通控件显示值绘制圆角节点。连线复用编辑器的贝塞尔路由，按实际输入/输出端口位置连接，保留回连路径，不显示运行状态或全部节点参数。控件值按普通属性的本地化标签只读匹配，无法匹配的值显示“—”，不将构造时默认值当作保存值。仅请求可见区域的封面，后台串行生成固定 640×360 PNG，以包含布局的完整内容、显示配置和渲染版本校验缓存。保存后重新激活管理窗口或再次显示该项时按新内容取图。`FlowTemplateCoverService` 使用 `ColorVision.Local.db` 中独立的 `flow_template_covers` 表保存 PNG BLOB，最多保留最近生成的 1000 份可重建封面。同时保留最近使用的 64 份已解码、冻结的图片，重新打开窗口时直接复用，避免反复排队读取、解码和闪现占位提示。进程重启或内存缓存未命中时显示“正在加载预览…”，先读磁盘缓存，缺失或损坏才重新生成。封面跟随 `FlowEditorSettings` 的实际画布主题、网格、圆角和连线弯曲度。明暗主题及自定义配色、界面语言分别缓存，切换主题或显示设置会刷新卡片和已展开的预览，未展开的信息栏不查询或刷新详情。相同内容与显示配置可共享封面，重命名不需重新生成。缓存读写失败仍尝试显示内存预览，损坏流程或缺失节点类型显示“预览不可用”，不阻止打开编辑器。生成使用中性 STN 解码与 `STNode.CapturePreviewAppearance` 显示快照。渲染时可能为端口结构和显示元信息创建默认节点，但不恢复节点属性、不调用属性 setter、不连接运行节点、不调用 `OnEditorLoadCompleted`。新建流程预览复用同一渲染器，直接生成图片，不写封面缓存。封面缓存不改变流程的 MySQL/本地归属，也不代表服务器流程或依赖参数已经离线可用。
+封面沿用 STN 的坐标和接线，不重新布局或改写流程。普通节点沿用已存尺寸。Start、AND、OR、End 等按标题和可见行数定尺寸。旧定时器隐去末尾空行。封面显示已存的等待时间、手动分支选项和终止状态。`FlowTemplateCoverRenderer` 从节点默认显示元信息读取字体、标题色、端口形状和控件位置，结合保存的标题、端口名称和普通控件显示值绘制圆角节点。连线复用编辑器的贝塞尔路由，按实际输入/输出端口位置连接，保留回连路径，不显示运行状态或全部节点参数。控件值按普通属性的本地化标签只读匹配，无法匹配的值显示“—”，不将构造时默认值当作保存值。仅请求可见区域的封面，后台串行生成固定 640×360 PNG，以包含布局的完整内容、显示配置和渲染版本校验缓存。保存后重新激活管理窗口或再次显示该项时按新内容取图。`FlowTemplateCoverService` 使用 `ColorVision.Local.db` 中独立的 `flow_template_covers` 表保存 PNG BLOB，最多保留最近生成的 1000 份可重建封面。同时保留最近使用的 64 份已解码、冻结的图片，重新打开窗口时直接复用，避免反复排队读取、解码和闪现占位提示。进程重启或内存缓存未命中时显示“正在加载预览…”，先读磁盘缓存，缺失或损坏才重新生成。封面跟随 `FlowEditorSettings` 的实际画布主题、网格、圆角和连线弯曲度。明暗主题及自定义配色、界面语言分别缓存，切换主题或显示设置会刷新卡片和已展开的预览，未展开的信息栏不查询或刷新详情。相同内容与显示配置可共享封面，重命名不需重新生成。缓存读写失败仍尝试显示内存预览。缺失类型以占位显示，按[节点类型加载](./FlowEngineLib.md#节点类型加载)的规则绘制可确定的连线。损坏流程等无法生成封面时显示“预览不可用”，仍可尝试打开编辑器。生成使用中性 STN 解码与 `STNode.CapturePreviewAppearance` 显示快照。渲染时可能为端口结构和显示元信息创建默认节点，但不恢复节点属性、不调用属性 setter、不连接运行节点、不调用 `OnEditorLoadCompleted`。新建流程预览复用同一渲染器，直接生成图片，不写封面缓存。封面缓存不改变流程的 MySQL/本地归属，也不代表服务器流程或依赖参数已经离线可用。
 
 本地画布保存和版本恢复沿用窗口内容 hash 基线，保留已提交的最新模板名称，并使用条件更新检测读取后的并发变化。删除后的旧窗口不能重新创建同号记录。版本历史和搜索使用独立的 `FlowCatalog.db`，侧车失败不改变配置保存结果。下表的主表、明细和资源关系仅适用于 MySQL 存储。
 
@@ -58,7 +58,7 @@ Flow 使用本次工位固定的模板来源。本地工位直接加载 SQLite�
 | `FlowKey` / 内容 hash | 稳定流程身份与加载基线，不以可重排模板 ID 代替身份 |
 | 本地 `.stn` | 独立文档的画布文件，不等于完整模板迁移包 |
 
-数据库恢复和数据库工具的“更新流程节点”按钮可将旧节点标识写回当前类型，不实例化节点或重写参数；处理范围及失败边界见[流程节点标识更新](./mysql-recovery.md#流程节点标识更新)。这会改变数据库内容hash，已打开流程需要重新加载模板，继续保存时仍受原有并发检查保护。
+[数据库恢复](./mysql-recovery.md#旧流程模板加载)后请重新打开模板。旧模型、重复实例 ID 和缺失节点由加载器处理。打开流程不写回这些兼容结果，显式保存仍按加载时的原始内容 hash 检查并发冲突。
 
 ## 保存与并发边界
 
@@ -67,6 +67,8 @@ Flow 使用本次工位固定的模板来源。本地工位直接加载 SQLite�
 流程编辑器显式刷新时按模板 ID 和 `FlowKey` 从打开时绑定的配置库重读。成功加载后采用该版本的保存基线。记录缺失、身份变化或读取失败时保留原画布。
 
 独立 `.stn` 保存核对窗口打开或上次保存时的文件内容。磁盘文件已变更或被删除时，保留当前草稿，可另存为新文件。保存先写完同目录临时文件，再替换目标。同一 Windows 会话内的 ColorVision 实例按目标路径互斥保存，目标正被保存时提示稍后重试。新建流程首次保存仍由保存对话框确认目标及覆盖。
+
+STND v1 的文件和解压后正文各自最多 512 MiB。节点内嵌的参考图计入正文，读写、复制粘贴、编译与流程包校验共用这一规则。编辑器在替换文件前检查容量，保存失败保留原文件。旧客户端可能无法重开含大模板的流程。
 
 锁定已有资源行时使用 `FOR UPDATE`，加载基线不符时抛 `FlowTemplateConcurrencyException`；这些是 Flow 的专用保存规则，不扩展为普通 `ITemplate<T>` 的事务保证。`FlowParam` 的 `ResourceId`、`ResourceCode`、`FlowKey`、revision 和内容 hash 标为 `JsonIgnore`，属于运行时身份/基线，不是普通参数 JSON 序列化能完整迁移的字段。
 

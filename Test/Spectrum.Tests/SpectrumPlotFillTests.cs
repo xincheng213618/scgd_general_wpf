@@ -27,7 +27,8 @@ public class SpectrumPlotFillTests
         Assert.Empty(relative.PlottableList);
         Assert.Equal(2, absolute.PlottableList.Count);
         var selected = Assert.IsType<Scatter>(absolute.PlottableList.Last());
-        Assert.Equal(Colors.Red, selected.Color);
+        var comparison = Assert.IsType<Scatter>(absolute.PlottableList.First());
+        Assert.NotEqual((comparison.Color, comparison.LineWidth), (selected.Color, selected.LineWidth));
         Assert.Equal(new double[] { 2, 1, -.5 }, selected.Data.GetScatterPoints().Select(p => p.Y));
 
         secondView.Draw(separate, normal, null, Read, true, Colors.Black, null);

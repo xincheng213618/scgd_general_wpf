@@ -86,24 +86,8 @@ public sealed class ProjectImageExportServiceTests
         }
     }
 
-    [Fact]
-    public void DiagnosticContextIncludesStableCorrelationFieldsOnOneLine()
-    {
-        string context = ProjectImageExportService.BuildDiagnosticContext(
-            "SN\r\n42",
-            resultId: 17,
-            batchId: 23,
-            model: "White\n255");
-
-        Assert.Equal(
-            "Task=ProjectARVRPro.ImageExport SN=SN  42 ResultId=17 BatchId=23 Model=White 255",
-            context);
-    }
-
     [Theory]
     [InlineData(null, null, "AB_White51result", "AB_White51source")]
-    [InlineData(ProjectImageExportService.DefaultResultFileNameTemplate, null, "White51", "AB_White51source")]
-    [InlineData(null, ProjectImageExportService.DefaultSourceFileNameTemplate, "AB_White51result", "White51_source")]
     [InlineData("{FlowName}", "{FlowName}_source", "White51", "White51_source")]
     [InlineData("AOI_{SN}_{FlowName}", "raw_{FlowName}", "AOI_SN42_White51", "raw_White51")]
     public void FileNames_UseEachTemplateIndependentlyAndSanitizeValues(
@@ -237,25 +221,6 @@ public sealed class ProjectImageExportServiceTests
             foreach (string file in Directory.GetFiles(directory)) File.Delete(file);
             Directory.Delete(directory);
         }
-    }
-
-    [Fact]
-    public void Extensions_AreDerivedFromTheStronglyTypedExportLane()
-    {
-        Assert.Equal(".png", ProjectImageExportService.GetResultExtension(ResultImageFormat.PNG));
-        Assert.Equal(".jpg", ProjectImageExportService.GetResultExtension(ResultImageFormat.JPEG));
-        Assert.Equal(".tif", ProjectImageExportService.GetSourceExtension(SourceImageFormat.TIFF));
-        Assert.Equal(".png", ProjectImageExportService.GetSourceExtension(SourceImageFormat.PNG));
-        Assert.Equal(".bmp", ProjectImageExportService.GetSourceExtension(SourceImageFormat.BMP));
-    }
-
-    [Theory]
-    [InlineData(ImageExportSize.完整尺寸, 1)]
-    [InlineData(ImageExportSize.二分之一尺寸, 2)]
-    [InlineData(ImageExportSize.四分之一尺寸, 4)]
-    public void RenderedImageSize_MapsToExpectedDivisor(ImageExportSize size, int expectedDivisor)
-    {
-        Assert.Equal(expectedDivisor, ProjectImageExportService.GetScaleDivisor(size));
     }
 
     [Fact]

@@ -129,23 +129,28 @@ namespace ColorVision.Engine.Media
             finally { pin.Free(); }
         }
 
-        private static Mat CreatePlanarBgrMat(CVCIEFile fileInfo, IntPtr start, int planeBytes)
+        private static Mat CreatePlanarBgrMat(CVCIEFile fileInfo, IntPtr start, long planeBytes)
         {
             MatType type = MatType.MakeType(fileInfo.Depth, 1);
             using Mat red = Mat.FromPixelData(fileInfo.Rows, fileInfo.Cols, type, start);
-            using Mat green = Mat.FromPixelData(fileInfo.Rows, fileInfo.Cols, type, IntPtr.Add(start, planeBytes));
-            using Mat blue = Mat.FromPixelData(fileInfo.Rows, fileInfo.Cols, type, IntPtr.Add(start, checked(planeBytes * 2)));
+            using Mat green = Mat.FromPixelData(fileInfo.Rows, fileInfo.Cols, type, checked(start + (nint)planeBytes));
+            using Mat blue = Mat.FromPixelData(fileInfo.Rows, fileInfo.Cols, type, checked(start + (nint)(planeBytes * 2)));
             Mat output = new();
             try { Cv2.Merge([blue, green, red], output); return output; }
             catch { output.Dispose(); throw; }
         }
 
-        private static int GetSingleChannelByteCount(CVCIEFile fileInfo)
+        private static long GetPlaneByteLength(CVCIEFile fileInfo)
         {
             if (fileInfo.Rows <= 0 || fileInfo.Cols <= 0)
                 throw new InvalidDataException($"Invalid image size: {fileInfo.Rows}x{fileInfo.Cols}.");
             int bytesPerPixel = GetBytesPerPixel(fileInfo.Bpp);
-            long count = checked((long)fileInfo.Cols * fileInfo.Rows * bytesPerPixel);
+            return checked((long)fileInfo.Cols * fileInfo.Rows * bytesPerPixel);
+        }
+
+        private static int GetSingleChannelByteCount(CVCIEFile fileInfo)
+        {
+            long count = GetPlaneByteLength(fileInfo);
             if (count > Array.MaxLength)
             {
                 throw new InvalidDataException("Image channel data is too large.");
@@ -302,8 +307,8 @@ namespace ColorVision.Engine.Media
             int index = ReadExportHeader(input, path, out CVCIEFile raw);
             using var header = raw;
             if (index <= 0 || raw.Channels <= 0) throw new InvalidDataException("无法读取 CVRAW 文件头。");
-            int planeBytes = GetSingleChannelByteCount(raw);
-            long imageBytes = (long)planeBytes * raw.Channels;
+            long planeBytes = GetPlaneByteLength(raw);
+            long imageBytes = checked(planeBytes * raw.Channels);
             if (ReadRawExportPayloadLength(input, index, raw.Version) < imageBytes)
                 throw new InvalidDataException("无法读取完整的 CVRAW 图像数据。");
 
@@ -318,7 +323,7 @@ namespace ColorVision.Engine.Media
                 parameters.Exposure = (float[])calibration.Exposure.Clone();
             }
 
-            return ReadRawExportMat(input, raw, planeBytes, (int)imageBytes, calibration, cancellationToken);
+            return ReadRawExportMat(input, raw, planeBytes, imageBytes, calibration, cancellationToken);
         }
 
         private static long ReadRawExportPayloadLength(Stream input, int index, uint version)
@@ -326,7 +331,7 @@ namespace ColorVision.Engine.Media
             input.Position = index;
             using var reader = new BinaryReader(input, Encoding.UTF8, leaveOpen: true);
             long declaredBytes = version == 2 ? reader.ReadInt64() : reader.ReadInt32();
-            return declaredBytes <= Array.MaxLength && declaredBytes <= input.Length - input.Position ? declaredBytes : -1;
+            return declaredBytes > 0 && declaredBytes <= input.Length - input.Position ? declaredBytes : -1;
         }
 
         private static Mat? TryReadExactRgb48Source(Stream input, int index, CVCIEFile raw,
@@ -336,11 +341,11 @@ namespace ColorVision.Engine.Media
                 return null;
 
             long pixelCount = (long)raw.Rows * raw.Cols;
-            if (pixelCount > Array.MaxLength / (3 * sizeof(ushort)))
+            if (pixelCount > long.MaxValue / (3 * sizeof(ushort)))
                 return null;
 
-            int planeBytes = (int)pixelCount * sizeof(ushort);
-            int imageBytes = planeBytes * 3;
+            long planeBytes = pixelCount * sizeof(ushort);
+            long imageBytes = planeBytes * 3;
             try
             {
                 if (ReadRawExportPayloadLength(input, index, raw.Version) != imageBytes)
@@ -354,20 +359,22 @@ namespace ColorVision.Engine.Media
             }
         }
 
-        private static unsafe Mat ReadRawExportMat(Stream input, CVCIEFile raw, int planeBytes, int imageBytes,
+        private static unsafe Mat ReadRawExportMat(Stream input, CVCIEFile raw, long planeBytes, long imageBytes,
             ColorCalibrationSnapshot? calibration, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Mat? image = new(raw.Rows, raw.Cols, MatType.MakeType(raw.Depth, raw.Channels));
             try
             {
-                Span<byte> pixels = new((void*)image.Data, imageBytes);
-                while (!pixels.IsEmpty)
+                if (!image.IsContinuous() || image.Data == IntPtr.Zero || checked(image.Step() * raw.Rows) != imageBytes)
+                    throw new InvalidDataException("CVRAW 像素布局与目标图像缓冲区不一致。");
+                // Only the current read needs to fit in a Span. The Mat owns the full native buffer.
+                for (long offset = 0; offset < imageBytes;)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    int count = Math.Min(1024 * 1024, pixels.Length);
-                    input.ReadExactly(pixels[..count]);
-                    pixels = pixels[count..];
+                    int count = (int)Math.Min(1024 * 1024, imageBytes - offset);
+                    input.ReadExactly(new Span<byte>((byte*)image.Data + offset, count));
+                    offset += count;
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 if (calibration is { InterleavedBgr: false } && raw.Channels == 3)
@@ -476,7 +483,8 @@ namespace ColorVision.Engine.Media
                 case CVType.Raw:
                 case CVType.Src:
                     if (!exportSource && selectedMeasurementCount == 0) break;
-                    if (input != null && fileType == CVType.Raw && exportSource && export.IsPng
+                    if (input != null && fileType == CVType.Raw && exportSource && selectedMeasurementCount == 0
+                        && (export.IsPng || (long)cvcie.Rows * cvcie.Cols > Array.MaxLength / (3 * sizeof(ushort)))
                         && TryReadExactRgb48Source(input, index, cvcie, recordedCalibration) is Mat rawSource)
                     {
                         using (rawSource)
@@ -541,20 +549,21 @@ namespace ColorVision.Engine.Media
                     }
                     if (selectedMeasurementCount > 0 && CvcieDiskPixels.TryLocate((FileStream)input!, cvcie, index, out long declaredLength) is { } pixels)
                     {
-                        int planeBytes = GetSingleChannelByteCount(cvcie);
-                        if (declaredLength < (long)planeBytes * cvcie.Channels)
+                        long planeBytes = GetPlaneByteLength(cvcie);
+                        long imageBytes = checked(planeBytes * cvcie.Channels);
+                        if (declaredLength < imageBytes)
                             throw new InvalidDataException($"CIE data length is insufficient for the complete image: {fileName}");
 
                         properties = ReadExportProperties(input!);
                         const int minimumMappedPlaneBytes = 64 * 1024 * 1024;
                         using var mapped = cvcie.Bpp == 32 && planeBytes >= minimumMappedPlaneBytes && Environment.Is64BitProcess
                             && export.TiffCompression is DefaultTiffCompression or ZipTiffCompression
-                            ? pixels.TryMapFixedVolume((long)planeBytes * cvcie.Channels) : null;
+                            ? pixels.TryMapFixedVolume(imageBytes) : null;
                         MatType channelType = MatType.MakeType(cvcie.Depth, 1);
                         using Mat? channelImage = mapped == null ? new(cvcie.Rows, cvcie.Cols, channelType) : null;
-                        Span<byte> plane = default;
-                        if (channelImage != null)
-                            unsafe { plane = new Span<byte>((void*)channelImage.Data, planeBytes); }
+                        if (channelImage != null && (!channelImage.IsContinuous() || channelImage.Data == IntPtr.Zero
+                            || checked(channelImage.Step() * cvcie.Rows) != planeBytes))
+                            throw new InvalidDataException("CVCIE 像素布局与目标图像缓冲区不一致。");
                         for (int channel = 0; channel < cvcie.Channels; channel++)
                         {
                             string channelName = cvcie.Channels == 1 ? "Y" : channel == 0 ? "X" : channel == 1 ? "Y" : "Z";
@@ -565,13 +574,22 @@ namespace ColorVision.Engine.Media
                                 // The TIFF encoder and pixel hash borrow the same read-only plane.
                                 // Keep the validated file view held through both operations.
                                 IntPtr address;
-                                unsafe { address = (IntPtr)((byte*)mapped.Pointer + (long)channel * planeBytes); }
+                                unsafe { address = (IntPtr)((byte*)mapped.Pointer + channel * planeBytes); }
                                 using Mat view = Mat.FromPixelData(cvcie.Rows, cvcie.Cols, channelType, address);
                                 SaveImage(view, "_" + channelName, cvcie, channelName);
                             }
                             else
                             {
-                                pixels.ReadExactly(plane, (long)channel * planeBytes, CancellationToken.None);
+                                for (long offset = 0; offset < planeBytes;)
+                                {
+                                    int count = (int)Math.Min(1024 * 1024, planeBytes - offset);
+                                    unsafe
+                                    {
+                                        pixels.ReadExactly(new Span<byte>((byte*)channelImage!.Data + offset, count),
+                                            channel * planeBytes + offset, CancellationToken.None);
+                                    }
+                                    offset += count;
+                                }
                                 SaveImage(channelImage!, "_" + channelName, cvcie, channelName);
                             }
                         }

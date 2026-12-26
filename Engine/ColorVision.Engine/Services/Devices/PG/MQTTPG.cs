@@ -20,7 +20,6 @@ namespace ColorVision.Engine.Services.Devices.PG
 
         public MQTTPG(ConfigPG pGConfig) : base(pGConfig)
         {
-            SubscribeCache();
             ReLoadCategoryLib();
         }
 

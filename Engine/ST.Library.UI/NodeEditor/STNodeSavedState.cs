@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -13,7 +14,7 @@ public sealed class STNodeSavedState
 {
     public const string PortLayoutKey = "__STNode.PortLayout";
     public const string LegacyPlaceholderKey = "__STNode.LegacyPlaceholder";
-    internal const string LegacyConnectionsKey = "__STNode.LegacyConnections";
+    public const string LegacyConnectionsKey = "__STNode.LegacyConnections";
     public string ModelKey { get; }
     public string TypeKey { get; }
     public Dictionary<string, byte[]> Properties { get; }
@@ -131,6 +132,54 @@ public sealed class STNodeSavedState
         node.OnLoadNode(Properties);
         return node;
     }
+
+    // Some early copies kept the source instance ID. Raw STND wires address
+    // ports by position, so only those copies need a new ID. An archive, on
+    // the other hand, uses IDs as references and cannot be disambiguated.
+    public static IEnumerable<(int Index, Guid NewId)> GetDuplicateIdRepairs(IEnumerable<Guid> ids, bool legacy)
+    {
+        var reserved = new HashSet<Guid>();
+        List<(int Index, Guid Id)> duplicates = null;
+        int index = 0;
+        foreach (Guid id in ids)
+        {
+            if (!reserved.Add(id))
+            {
+                if (!legacy || id == Guid.Empty)
+                    throw new InvalidDataException("流程中存在重复的结点标识。");
+                (duplicates ??= new()).Add((index, id));
+            }
+            index++;
+        }
+        if (duplicates == null) yield break;
+
+        // Reserve even the IDs after a duplicate. The editor, catalog and
+        // subsequent reads of the same bytes must all agree on the new IDs.
+        foreach (var duplicate in duplicates)
+        {
+            int attempt = 0;
+            Guid replacement;
+            do
+            {
+                replacement = DeriveInstanceId(duplicate.Id, duplicate.Index, attempt++);
+            } while (replacement == Guid.Empty || !reserved.Add(replacement));
+            yield return (duplicate.Index, replacement);
+        }
+    }
+
+    private static Guid DeriveInstanceId(Guid id, int index, int attempt)
+    {
+        Span<byte> seed = stackalloc byte[24];
+        id.TryWriteBytes(seed);
+        BinaryPrimitives.WriteInt32LittleEndian(seed[16..], index);
+        BinaryPrimitives.WriteInt32LittleEndian(seed[20..], attempt);
+        Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
+        SHA256.HashData(seed, digest);
+        return new Guid(digest[..16]);
+    }
+
+    public STNodePortLayout ReadPortLayout() =>
+        ReadPortLayout(Properties) ?? STNodeTypeRegistry.GetLegacyPortLayout(ModelKey);
 
     public static STNodePortLayout ReadPortLayout(IReadOnlyDictionary<string, byte[]> properties)
     {

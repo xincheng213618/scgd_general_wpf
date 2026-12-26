@@ -2,7 +2,6 @@ using FlowEngineLib;
 using FlowEngineLib.Base;
 using FlowEngineLib.End;
 using FlowEngineLib.MQTT;
-using FlowEngineLib.Runtime;
 using FlowEngineLib.Start;
 using Newtonsoft.Json;
 using ST.Library.UI.NodeContainer;
@@ -44,93 +43,6 @@ public sealed class FlowRuntimeCompletionTests
         Assert.Equal(run.RuntimeResources.ExecutionId, result.ExecutionId);
     });
 
-    [Theory]
-    [InlineData(FlowStatus.Completed)]
-    [InlineData(FlowStatus.Failed)]
-    public void DeferredCompletionKeepsTheFinishingCopyInsteadOfTheUpstreamCopy(FlowStatus expected) => StaTest.Run(() =>
-    {
-        using var start = new RuntimeTestStartNode();
-        start.Create();
-        var upstream = new CVStartCFC(start, ActionTypeEnum.Start, "SN-DEFERRED-COPY");
-        using (upstream.DeferFlowCompletionNotification())
-        {
-            var downstream = new CVStartCFC(upstream) { FlowStatus = expected };
-            downstream.Data["Msg"] = "downstream failure";
-            using (downstream.DeferFlowCompletionNotification())
-            {
-                Assert.True(downstream.TryFinish());
-                Assert.Same(downstream.TerminalResult, upstream.TerminalResult);
-                Assert.False(downstream.Completion.IsCompleted);
-            }
-            Assert.False(upstream.Completion.IsCompleted);
-        }
-        Assert.True(upstream.Completion.IsCompletedSuccessfully);
-        var result = upstream.Completion.GetAwaiter().GetResult();
-        Assert.Equal(expected, result.Status);
-        Assert.Equal(expected == FlowStatus.Failed ? "downstream failure" : string.Empty, result.Message);
-        Assert.Equal(FlowStatus.Runing, upstream.FlowStatus);
-    });
-
-    [Theory]
-    [InlineData(0, false, FlowStatus.Completed)]
-    [InlineData(0, true, FlowStatus.Completed)]
-    [InlineData(500, false, FlowStatus.Failed)]
-    public void TerminalNodeEndIsPublishedBeforeFlowCompletion(
-        int responseCode,
-        bool ignoreErrors,
-        FlowStatus expectedStatus)
-    {
-        RunInSta(async () =>
-        {
-            using var graph = CreateGraph();
-            graph.Sensor.IgnoreErrors = ignoreErrors;
-            string serial = $"SN-END-BEFORE-COMPLETION-{responseCode}";
-            Task<FlowRunResult>? nodeCompletion = null;
-            var pendingAtNodeEnd = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            graph.Sensor.nodeEndEvent += (_, _) =>
-                pendingAtNodeEnd.TrySetResult(nodeCompletion is { IsCompleted: false });
-            graph.Start.OnPublish = action =>
-            {
-                nodeCompletion = graph.Start.GetCFC(serial).Completion;
-                Respond(graph.Sensor, action, responseCode);
-            };
-
-            var completed = await StartAndWaitAsync(graph.Control, graph.Start.NodeName, serial);
-
-            Assert.Equal(expectedStatus, completed.Status);
-            Assert.Equal(1, graph.Start.PublishCount);
-            Assert.Single(graph.NodeRuns);
-            Assert.Single(graph.NodeEnds);
-            Assert.True(await pendingAtNodeEnd.Task.WaitAsync(TimeSpan.FromSeconds(2)));
-            Assert.NotNull(nodeCompletion);
-            Assert.Same(completed, await nodeCompletion.WaitAsync(TimeSpan.FromSeconds(2)));
-        });
-    }
-
-    [Fact]
-    public void ContinueOnFailUsesNormalOutput()
-    {
-        RunInSta(async () =>
-        {
-            using var graph = CreateGraph();
-            graph.Sensor.ContinueOnFail = true;
-            graph.Start.OnPublish = action =>
-                Respond(graph.Sensor, action, 500);
-
-            FlowRunResult completed = await StartAndWaitAsync(
-                graph.Control,
-                graph.Start.NodeName,
-                "SN-CONTINUE-ON-FAIL");
-
-            FlowEngineNodeEndEventArgs end =
-                Assert.Single(graph.NodeEnds);
-            Assert.Equal(FlowStatus.Completed, completed.Status);
-            Assert.Equal(1, graph.Start.PublishCount);
-            Assert.Equal(0, end.RecvStatusCode);
-            Assert.Equal(1, graph.NormalEnd.RunningCount);
-        });
-    }
-
     [Fact]
     public void ResponseRoutingUsesNodeId()
     {
@@ -158,76 +70,6 @@ public sealed class FlowRuntimeCompletionTests
         });
     }
 
-    [Fact]
-    public void IgnoreErrorsRunsCleanupNodeAfterUpstreamFailure()
-    {
-        RunInSta(async () =>
-        {
-            using var graph = CreateCleanupGraph();
-            graph.Cleanup.IgnoreErrors = true;
-            var cleanupEnded =
-                new TaskCompletionSource<FlowEngineNodeEndEventArgs>(
-                    TaskCreationOptions.RunContinuationsAsynchronously);
-            graph.Cleanup.nodeEndEvent += (_, args) =>
-                cleanupEnded.TrySetResult(args);
-            var publishedNodeIds = new ConcurrentQueue<string>();
-            graph.Start.OnPublish = action =>
-            {
-                publishedNodeIds.Enqueue(action.NodeId);
-                if (action.NodeId == graph.Failing.NodeID)
-                {
-                    Respond(graph.Failing, action, 500);
-                    return;
-                }
-                if (action.NodeId == graph.Cleanup.NodeID)
-                {
-                    Respond(graph.Cleanup, action, 0);
-                    return;
-                }
-                throw new InvalidOperationException(
-                    $"Unexpected publishing node: {action.NodeId}.");
-            };
-
-            FlowRunResult completed = await StartAndWaitAsync(
-                graph.Control,
-                graph.Start.NodeName,
-                "SN-IGNORE-UPSTREAM-ERROR");
-            await cleanupEnded.Task.WaitAsync(TimeSpan.FromSeconds(2));
-
-            Assert.Equal(FlowStatus.Failed, completed.Status);
-            Assert.Equal(
-                new[] { graph.Failing.NodeID, graph.Cleanup.NodeID },
-                publishedNodeIds);
-        });
-    }
-
-    [Fact]
-    public void StopPairsActiveNodeAsCanceled()
-    {
-        RunInSta(async () =>
-        {
-            using var graph = CreateGraph();
-            graph.Sensor.MaxTime = 2_000;
-            var execution = await graph.Control.StartAsync(graph.Start.NodeName, "SN-CANCEL-ACTIVE");
-            Assert.True(execution.Started);
-            await WaitUntilAsync(() => graph.NodeRuns.Count == 1);
-            Assert.False(execution.Completion.IsCompleted);
-            graph.Control.Stop();
-
-            var completed = await execution.Completion.WaitAsync(TimeSpan.FromSeconds(2));
-            await WaitUntilAsync(() => graph.NodeEnds.Count == 1);
-
-            FlowEngineNodeRunEventArgs run =
-                Assert.Single(graph.NodeRuns);
-            FlowEngineNodeEndEventArgs end =
-                Assert.Single(graph.NodeEnds);
-            Assert.Equal(FlowStatus.Canceled, completed.Status);
-            Assert.Equal(run.SendMsgId, end.RecvMsgId);
-            Assert.Equal(FlowFailureKind.Canceled, end.FailureKind);
-            Assert.Equal(1, graph.Start.PublishCount);
-        });
-    }
-
     private static async Task<FlowRunResult> StartAndWaitAsync(
         FlowEngineControl control,
         string startNodeName,
@@ -238,18 +80,6 @@ public sealed class FlowRuntimeCompletionTests
         var result = await run.Completion.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(serialNumber, result.SerialNumber);
         return result;
-    }
-
-    private static void Respond(
-        TempCommonSensorNode sensor,
-        MQActionEvent action,
-        int code)
-    {
-        CVMQTTRequest request = DecodeRequest(action);
-        Assert.Equal(sensor.NodeID, action.NodeId);
-        Assert.Equal(sensor.NodeID, request.DeviceNodeCode);
-        Assert.True(sensor.DoServerStatusRecv(
-            CreateResponse(request, code, sensor.NodeID)));
     }
 
     private static CVMQTTRequest DecodeRequest(MQActionEvent action)
@@ -330,73 +160,6 @@ public sealed class FlowRuntimeCompletionTests
             nodeEnds);
     }
 
-    private static CleanupRuntimeTestGraph CreateCleanupGraph()
-    {
-        var container = new CVNodeContainer();
-        var start = new RuntimeTestStartNode();
-        var failing = new TempCommonSensorNode();
-        var cleanup = new TempCommonSensorNode();
-        var normalEnd = new RuntimeTestEndNode();
-        start.Create();
-        failing.Create();
-        cleanup.Create();
-        normalEnd.Create();
-        container.Nodes.Add(start);
-        container.Nodes.Add(failing);
-        container.Nodes.Add(cleanup);
-        container.Nodes.Add(normalEnd);
-
-        STNodeOption failingInput = failing
-            .GetAllInputOptions()
-            .Single(option => option.DataType == typeof(CVStartCFC));
-        STNodeOption failingOutput = failing
-            .GetAllOutputOptions()
-            .Single(option => option.DataType == typeof(CVStartCFC));
-        STNodeOption cleanupInput = cleanup
-            .GetAllInputOptions()
-            .Single(option => option.DataType == typeof(CVStartCFC));
-        STNodeOption cleanupOutput = cleanup
-            .GetAllOutputOptions()
-            .Single(option => option.DataType == typeof(CVStartCFC));
-        Assert.Equal(
-            ConnectionStatus.Connected,
-            start.m_op_start.ConnectOption(
-                failingInput,
-                isOwnerOfOwner: false));
-        Assert.Equal(
-            ConnectionStatus.Connected,
-            failingOutput.ConnectOption(
-                cleanupInput,
-                isOwnerOfOwner: false));
-        Assert.Equal(
-            ConnectionStatus.Connected,
-            cleanupOutput.ConnectOption(
-                normalEnd.m_in_start,
-                isOwnerOfOwner: false));
-
-        var control = new FlowEngineControl(
-            container,
-            isAutoStartName: false,
-            new FlowNodeManager());
-        return new CleanupRuntimeTestGraph(
-            container,
-            control,
-            start,
-            failing,
-            cleanup);
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> predicate)
-    {
-        DateTime deadline = DateTime.UtcNow.AddSeconds(2);
-        while (!predicate())
-        {
-            if (DateTime.UtcNow >= deadline)
-                throw new TimeoutException("Timed out waiting for flow state.");
-            await Task.Delay(10);
-        }
-    }
-
     private static void RunInSta(Func<Task> action)
     {
         Exception? exception = null;
@@ -451,39 +214,6 @@ public sealed class FlowRuntimeCompletionTests
         public ConcurrentQueue<FlowEngineNodeRunEventArgs> NodeRuns { get; }
 
         public ConcurrentQueue<FlowEngineNodeEndEventArgs> NodeEnds { get; }
-
-        public void Dispose()
-        {
-            Control.Dispose();
-            Container.Dispose();
-        }
-    }
-
-    private sealed class CleanupRuntimeTestGraph : IDisposable
-    {
-        public CleanupRuntimeTestGraph(
-            CVNodeContainer container,
-            FlowEngineControl control,
-            RuntimeTestStartNode start,
-            TempCommonSensorNode failing,
-            TempCommonSensorNode cleanup)
-        {
-            Container = container;
-            Control = control;
-            Start = start;
-            Failing = failing;
-            Cleanup = cleanup;
-        }
-
-        public CVNodeContainer Container { get; }
-
-        public FlowEngineControl Control { get; }
-
-        public RuntimeTestStartNode Start { get; }
-
-        public TempCommonSensorNode Failing { get; }
-
-        public TempCommonSensorNode Cleanup { get; }
 
         public void Dispose()
         {

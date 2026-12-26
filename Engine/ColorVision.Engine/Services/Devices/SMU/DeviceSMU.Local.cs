@@ -1,4 +1,3 @@
-using ColorVision.Database;
 using ColorVision.Engine.Messages;
 using ColorVision.Engine.Services.Devices.SMU.Dao;
 using ColorVision.Engine.Services.Devices.SMU.Local;
@@ -16,23 +15,50 @@ using ColorVision.UI;
 
 namespace ColorVision.Engine.Services.Devices.SMU;
 
-public partial class DeviceSMU
+public partial class DeviceSMU : ILocalAutoConnect
 {
     internal SmuBackendState SmuBackend { get; private set; } = null!;
     internal LocalSmuSession LocalSession { get; }
     private bool localDisposed;
     internal bool IsDisposed => localDisposed;
+
+    MsgRecord? ILocalAutoConnect.TryConnectAtStartup()
+    {
+        if (IsDisposed || !DisplayConfig.UseLocalSmu || !DisplayConfig.LocalAutoConnect) return null;
+        lock (SmuBackend.Sync)
+        {
+            if (!SmuBackend.CanSwitch || !SmuBackend.OpensLocally) return null;
+            return RunLocalSmuCommand(new MsgSend { EventName = "Open" });
+        }
+    }
+
     private LocalSmuWindow? localWindow;
     internal event Action<LocalSmuCapture>? LocalResultAvailable;
     [CommandDisplay("本地源表", Order = -2, CategoryOrder = 0), Category("DeviceConnection")]
+    [Description("CommandLocalSmuHint")]
     public RelayCommand OpenLocalSmuManagerCommand { get; private set; } = null!;
-    public string LocalDeviceIdentity { get => localDeviceIdentity; private set { localDeviceIdentity = value; OnPropertyChanged(); } }
+    public string LocalDeviceIdentity
+    {
+        get => localDeviceIdentity;
+        private set { localDeviceIdentity = value; OnPropertyChanged(); OnPropertyChanged(nameof(LocalDeviceModel)); }
+    }
     private string localDeviceIdentity = string.Empty;
+
+    public string LocalDeviceModel
+    {
+        get
+        {
+            if (!LocalSession.IsOpen) return string.Empty;
+            string[] fields = LocalDeviceIdentity.Split(',', 3, StringSplitOptions.TrimEntries);
+            string model = fields.Length > 1 ? fields[1] : fields[0];
+            return model.StartsWith("MODEL ", StringComparison.OrdinalIgnoreCase) ? model[6..].TrimStart() : model;
+        }
+    }
 
     private void InitializeLocalSmu()
     {
         OpenLocalSmuManagerCommand = new RelayCommand(_ => OpenLocalSmuWindow());
-        ContextMenu.Items.Add(new System.Windows.Controls.MenuItem { Header = "本地源表", Command = OpenLocalSmuManagerCommand });
+        AddMenuAction(EngineLocalization.Get("本地源表"), "\uE9D9", OpenLocalSmuManagerCommand);
         SmuBackend = new SmuBackendState(DisplayConfig.UseLocalSmu);
         SmuBackend.Changed += RefreshSmuBackendStatus;
         LocalSession.StatusChanged += LocalSmuStatusChanged;
@@ -131,28 +157,25 @@ public partial class DeviceSMU
 
     internal MsgRecord RunLocalSmuCommand(MsgSend message)
     {
-        var resultDatabase = CaptureLocalResultDatabase();
+        var resultDatabase = WorkstationConfiguration.ConnectedEndpoint;
         message.MsgID ??= Guid.NewGuid().ToString(); message.DeviceCode ??= Code;
         var record = new MsgRecord { MsgID = message.MsgID, SendTime = DateTime.Now, MsgSend = message, MsgRecordState = MsgRecordState.Sended };
-        var config = LocalSmuConnection.From(Config);
         var data = message.Params == null ? new JObject() : JObject.FromObject(message.Params);
-        if (message.EventName == "Open") config = config with { IsNet = data.Value<bool?>("IsNet") ?? config.IsNet, DeviceName = data.Value<string>("DevName")?.Trim() ?? config.DeviceName };
-        config = config with { BaudRate = config.IsNet ? 9600 : (int)DisplayConfig.LocalBaudRate };
+        var open = message.EventName == "Open" ? data : null;
+        var config = LocalSmuConnection.From(Config, (int)DisplayConfig.LocalBaudRate,
+            open?.Value<bool?>("IsNet"), open?.Value<string>("DevName"));
         bool checkLimits = DisplayConfig.IsUseLimitSigned;
-        LocalSmuParameters? parameters = null;
-        Exception? setupFailure = null;
-        try { parameters = ResolveLocalSmuParameters(message.EventName, data); }
-        catch (Exception ex) { setupFailure = ex; }
         async Task Run()
         {
             LocalSmuCapture? capture = null;
             object? result = null;
-            Exception? failure = setupFailure;
+            LocalSmuParameters? parameters = null;
+            Exception? failure = null;
             int id = 0;
             try
             {
-                if (failure != null) throw failure;
-                capture = await ExecuteLocalSmuAsync(message.EventName, config, parameters!, false, checkLimits, CancellationToken.None).ConfigureAwait(false);
+                parameters = ResolveLocalSmuParameters(message.EventName, data);
+                capture = await ExecuteLocalSmuAsync(message.EventName, config, parameters, false, checkLimits, CancellationToken.None).ConfigureAwait(false);
                 if (capture != null)
                 {
                     id = await Task.Run(() => LocalSmuResultService.Save(capture, Code, resultDatabase)).ConfigureAwait(false);
@@ -162,8 +185,8 @@ public partial class DeviceSMU
             catch (Exception ex) { failure = ex; MQTTServiceBase.log.Error(ex); }
             void Finish()
             {
-                if (!localDisposed && capture != null) PublishLocalSmu(capture, id, resultDatabase);
-                if (OwnsLocalReadout(resultDatabase) && failure == null && message.EventName is "Close" or "CloseOutput")
+                if (capture != null) PublishLocalSmu(capture, id);
+                if (failure == null && message.EventName is "Close" or "CloseOutput")
                     ClearLocalSmuReadings(parameters!.Channel, message.EventName == "Close");
                 record.ReciveTime = DateTime.Now;
                 record.MsgReturn = new MsgReturn { MsgID = record.MsgID, EventName = message.EventName, DeviceCode = Code,
@@ -178,17 +201,11 @@ public partial class DeviceSMU
         _ = Run();
         return record;
     }
-    internal MySqlConnectedEndpoint? CaptureLocalResultDatabase() =>
-        ResultDatabaseEndpoint is { IsCurrent: true } endpoint ? endpoint : null;
 
-    private bool OwnsLocalReadout(MySqlConnectedEndpoint? endpoint) => !localDisposed
-        && ReferenceEquals(ResultDatabaseEndpoint, endpoint)
-        && (endpoint?.IsCurrent ?? (MySqlControl.GetInstance().ConnectedEndpoint == null));
-
-    internal void PublishLocalSmu(LocalSmuCapture capture, int id, MySqlConnectedEndpoint? endpoint)
+    internal void PublishLocalSmu(LocalSmuCapture capture, int id)
     {
         var captureChannel = capture.Parameters.Channel;
-        Func<bool> sourceStillCurrent = CaptureLocalReadoutSource(this, endpoint, captureChannel, capture.Generation);
+        Func<bool> sourceStillCurrent = CaptureLocalReadoutSource(this, captureChannel, capture.Generation);
 
         void Update()
         {
@@ -196,33 +213,33 @@ public partial class DeviceSMU
             if (LocalSession.CanApplyReadout(captureChannel, capture.Generation)) LocalResultAvailable?.Invoke(capture);
             if (capture.HasMeasurements) PresentResult(() => LocalSmuResultService.CreateView(capture, Code, id));
             if (!sourceStillCurrent()) return;
-            if (!capture.HasMeasurements) { ClearLocalSmuReadings(captureChannel, false, capture.Generation); return; }
-            if (!capture.IsScan || capture.Parameters.SourceValues != null)
+            if (capture.HasMeasurements && (!capture.IsScan || capture.Parameters.SourceValues != null))
             {
                 var channel = captureChannel == SMUChannelType.A ? DisplayConfig.ChannelA : DisplayConfig.ChannelB;
                 channel.V = capture.V; channel.I = capture.I;
                 if (captureChannel == DisplayConfig.Channel)
                 {
                     DisplayConfig.V = capture.V; DisplayConfig.I = capture.I;
-                    DService.SyncSpectrumReadings(this, endpoint, captureChannel, capture.V, capture.I, sourceStillCurrent);
+                    DService.SyncSpectrumReadings(this, captureChannel, capture.V, capture.I, sourceStillCurrent);
                 }
             }
-            if (capture.Parameters.IsCloseOutput) ClearLocalSmuReadings(captureChannel, false, capture.Generation);
+            if (!capture.HasMeasurements || capture.Parameters.IsCloseOutput)
+                ClearLocalSmuReadings(captureChannel, false, capture.Generation);
         }
         if (Application.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess()) dispatcher.BeginInvoke(Update);
         else Update();
     }
 
-    private static Func<bool> CaptureLocalReadoutSource(DeviceSMU owner, MySqlConnectedEndpoint? endpoint,
-        SMUChannelType channel, long generation)
+    private static Func<bool> CaptureLocalReadoutSource(DeviceSMU owner, SMUChannelType channel, long generation)
     {
         var source = new WeakReference<DeviceSMU>(owner);
-        return () => source.TryGetTarget(out var device) && device.OwnsLocalReadout(endpoint)
+        return () => source.TryGetTarget(out var device) && !device.IsDisposed
             && device.LocalSession.CanApplyReadout(channel, generation);
     }
+
     internal void ClearLocalSmuReadings(SMUChannelType channel, bool all, long? expectedGeneration = null)
     {
-        if (!OwnsLocalReadout(ResultDatabaseEndpoint)) return;
+        if (localDisposed) return;
         bool clearA = (all || channel == SMUChannelType.A) && LocalSession.CanApplyReadout(SMUChannelType.A, expectedGeneration);
         bool clearB = (all || channel == SMUChannelType.B) && LocalSession.CanApplyReadout(SMUChannelType.B, expectedGeneration);
         if (!clearA && !clearB) return;

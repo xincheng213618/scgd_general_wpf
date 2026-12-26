@@ -41,7 +41,6 @@ internal sealed class LocalSmuFlowExecution : FlowLocalExecution, ISmuFlowOutput
                 if (!device.SmuBackend.OpensLocally)
                 {
                     device.EnsureOtherSmuBackends(false, LocalSmuConnection.From(device.Config));
-                    device.SmuBackend.EnsureServiceAvailable();
                     return null!;
                 }
             }
@@ -83,7 +82,7 @@ internal sealed class LocalSmuFlowExecution : FlowLocalExecution, ISmuFlowOutput
         action.Data["LocalSmu"] = capture;
         if (!capture.IsScan) action.Data["SMUResult"] = new SMUResultData((FlowEngineLib.SMUChannelType)(int)capture.Parameters.Channel,
             capture.V, capture.I, id, LocalSmuResultService.ResultType);
-        device.PublishLocalSmu(capture, id, resultDatabase);
+        device.PublishLocalSmu(capture, id);
         if (id > 0) ResultMessageBus.Default.PublishPersisted(ResultRoutes.Smu, ResultKinds.Smu, device.Code, operation,
             action.SerialNumber, nodeId, zIndex, id, LocalSmuResultService.ResultType, resultDatabase);
         completed = true;

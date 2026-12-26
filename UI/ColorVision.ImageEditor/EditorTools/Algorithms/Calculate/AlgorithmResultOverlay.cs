@@ -131,7 +131,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate
         private static bool IsFinite(Point point) =>
             double.IsFinite(point.X) && double.IsFinite(point.Y);
 
-        private static void Add(DrawEditorContext drawContext, DrawingVisualBase visual, string tag)
+        internal static void Add(DrawEditorContext drawContext, DrawingVisualBase visual, string tag)
         {
             visual.BaseAttribute.Tag = tag;
             visual.Render();

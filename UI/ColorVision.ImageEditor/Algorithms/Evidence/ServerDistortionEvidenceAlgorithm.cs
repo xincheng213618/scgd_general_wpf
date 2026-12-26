@@ -40,7 +40,7 @@ public static class ServerDistortionEvidenceAlgorithm
         };
         try
         {
-            if (path.Length == 0) throw new FileNotFoundException("未找到服务端畸变 DLL，请选择 CV_algorithm.dll 及其配套依赖所在目录。");
+            if (path.Length == 0) throw new FileNotFoundException("未找到服务端畸变算法库，请检查本机主服务的算法插件及依赖。");
             NativeRuntime runtime;
             lock (Runtimes)
             {

@@ -7,6 +7,37 @@ namespace ColorVision.UI.Tests;
 
 public sealed class DisplayDefectMeasurementTests
 {
+    [Fact]
+    public async Task DenseDefectsPreserveEveryCandidateInRasterOrder()
+    {
+        const int size = 512, side = 48;
+        byte[] pixels = new byte[size * size];
+        Array.Fill(pixels, (byte)102);
+        for (int row = 0; row < side; row++)
+        for (int col = 0; col < side; col++)
+            pixels[(16 + row * 10) * size + 16 + col * 10] = 201;
+
+        using var image = new AlgorithmImageBuffer(size, size, size, AlgorithmImageFormat.Gray8, pixels);
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.Defects, new DisplayDefectParameters
+            {
+                BackgroundRadius = 5, AbsoluteThreshold = 0.13,
+            }),
+            Inputs = [new AlgorithmInput { Image = image, Name = "dense-defects" }],
+        });
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var rows = result.GetArtifact<AlgorithmTableArtifact>("defect-candidates")!.Rows;
+        Assert.Equal(side * side, rows.Count);
+        for (int i = 0; i < rows.Count; i++)
+        {
+            Assert.Equal("bright_point_candidate", rows[i]["kind"].GetString());
+            Assert.Equal(16 + i % side * 10, rows[i]["x_px"].GetInt32());
+            Assert.Equal(16 + i / side * 10, rows[i]["y_px"].GetInt32());
+        }
+    }
+
     [Theory]
     [InlineData(AlgorithmImageFormat.Gray16, 1d)]
     [InlineData(AlgorithmImageFormat.Gray16, 2.2)]

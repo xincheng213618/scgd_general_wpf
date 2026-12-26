@@ -19,7 +19,16 @@ internal sealed class SpectrumBackendState
     private DeviceStatusType serviceStatus = DeviceStatusType.UnInit;
     private DeviceStatusType localStatus = DeviceStatusType.Closed;
     public bool LocalOwned { get; private set; }
+    internal bool IsLocalIdle { get { lock (Sync) return LocalOwned && localStatus == DeviceStatusType.Opened && localCommands == 0; } }
     public bool OpensLocally { get { lock (Sync) return LocalOwned || (preferLocal && !serviceMayOwn && serviceCommands == 0); } }
+    internal bool CanAutoConnect
+    {
+        get
+        {
+            lock (Sync)
+                return OpensLocally && !LocalOwned && localCommands == 0 && serviceStatus is not (DeviceStatusType.Busy or DeviceStatusType.LiveOpened);
+        }
+    }
     public DeviceStatusType Status { get { lock (Sync) return LocalOwned ? localStatus : OpensLocally ? DeviceStatusType.Closed : serviceStatus; } }
 
     public SpectrumBackendState(bool preference) => preferLocal = preference;

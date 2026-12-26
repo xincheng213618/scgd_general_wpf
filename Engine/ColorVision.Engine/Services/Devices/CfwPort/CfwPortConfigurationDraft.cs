@@ -11,6 +11,7 @@ public sealed class CfwPortConfigurationDraft : ConfigCfwPort
 {
     private JObject initialServiceSettings = null!;
     private bool initialUseLocalCfwPort;
+    private bool initialLocalAutoConnect;
     private (int Count, int Start, string First, string Second) initialLayout;
 
     [JsonIgnore]
@@ -31,11 +32,16 @@ public sealed class CfwPortConfigurationDraft : ConfigCfwPort
     public bool UseLocalCfwPort { get => useLocalCfwPort; set { useLocalCfwPort = value; OnPropertyChanged(); } }
     private bool useLocalCfwPort;
 
+    [JsonIgnore, DisplayName("AutoConnect"), Description("LocalAutoConnectHint"), PropertyVisibility(nameof(UseLocalCfwPort))]
+    public bool LocalAutoConnect { get => localAutoConnect; set => SetProperty(ref localAutoConnect, value); }
+    private bool localAutoConnect;
+
     internal static CfwPortConfigurationDraft From(ConfigCfwPort config, DisplayCfwPortConfig display)
     {
         var draft = JsonConvert.DeserializeObject<CfwPortConfigurationDraft>(JsonConvert.SerializeObject(config))!;
         draft.initialServiceSettings = JObject.FromObject(draft);
         draft.UseLocalCfwPort = draft.initialUseLocalCfwPort = display.UseLocalCfwPort;
+        draft.LocalAutoConnect = draft.initialLocalAutoConnect = display.LocalAutoConnect;
         draft.WheelCount = display.WheelCount;
         draft.SecondWheelStart = display.SecondWheelStart;
         draft.FirstWheelName = display.FirstWheelName;
@@ -64,6 +70,11 @@ public sealed class CfwPortConfigurationDraft : ConfigCfwPort
         bool displayChanged = UseLocalCfwPort != initialUseLocalCfwPort && display.UseLocalCfwPort != UseLocalCfwPort;
         if (serviceChanged) JsonConvert.PopulateObject(serviceSettings.ToString(Formatting.None), config);
         if (displayChanged) display.UseLocalCfwPort = UseLocalCfwPort;
+        if (LocalAutoConnect != initialLocalAutoConnect && display.LocalAutoConnect != LocalAutoConnect)
+        {
+            display.LocalAutoConnect = LocalAutoConnect;
+            displayChanged = true;
+        }
         // Preserve live changes to fields the operator did not edit, including the hidden single-wheel settings.
         if (WheelCount == 2)
         {

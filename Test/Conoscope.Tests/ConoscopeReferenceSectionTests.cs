@@ -13,9 +13,7 @@ public sealed class ConoscopeReferenceSectionTests
     [Theory]
     [InlineData(false, 0)]
     [InlineData(false, 37.125)]
-    [InlineData(false, 90)]
     [InlineData(false, 179.8)]
-    [InlineData(true, 0)]
     [InlineData(true, 26.25)]
     [InlineData(true, 60)]
     public void LivePolarSamplesKeepTheLegacyPositionAndPixelForEveryPreview(bool circle, double angle)

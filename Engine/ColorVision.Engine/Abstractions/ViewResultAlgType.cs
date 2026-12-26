@@ -79,6 +79,7 @@ namespace ColorVision.Engine
         CaliAngleShift = 91,
         ImageROI = 92,
         ImageConvert = 93,
-        WhiteFrameChromaticAberration = 94
+        WhiteFrameChromaticAberration = 94,
+        TrailingWidth = 95
     }
 }

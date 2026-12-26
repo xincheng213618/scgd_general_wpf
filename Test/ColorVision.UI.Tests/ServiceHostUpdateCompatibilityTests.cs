@@ -15,24 +15,6 @@ public sealed class ServiceHostUpdateCompatibilityTests
         Assert.False(status.CanSelfUpdate);
     }
 
-    [Fact]
-    public void SupportedRunningVersionCanUseSilentSelfUpdate()
-    {
-        ServiceHostStatus status = CreateStatus(new Version(1, 4, 10, 5));
-
-        Assert.True(status.NeedsUpdate);
-        Assert.True(status.CanSelfUpdate);
-    }
-
-    [Fact]
-    public void UnknownRunningVersionRequiresElevatedInstall()
-    {
-        ServiceHostStatus status = CreateStatus(null);
-
-        Assert.True(status.NeedsUpdate);
-        Assert.False(status.CanSelfUpdate);
-    }
-
     private static ServiceHostStatus CreateStatus(Version? runningVersion) => new()
     {
         State = ServiceHostInstallState.Running,

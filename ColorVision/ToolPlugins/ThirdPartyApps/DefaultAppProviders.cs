@@ -4,7 +4,6 @@ using ColorVision.UI;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 
@@ -13,11 +12,6 @@ namespace ColorVision.ToolPlugins.ThirdPartyApps
     internal static class ThirdPartyAppGroupNames
     {
         public static string CommonTools => ColorVision.Engine.Properties.Resources.CommonTools;
-
-        private static bool IsChineseUICulture()
-        {
-            return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("zh", System.StringComparison.OrdinalIgnoreCase);
-        }
     }
 
     public class PortableAppProvider : IThirdPartyAppProvider

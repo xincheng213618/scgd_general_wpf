@@ -25,10 +25,6 @@ namespace ColorVision.Engine.FlowProcessing.Compilation;
 /// </summary>
 internal static class StnV1NeutralCodec
 {
-    private const int MaximumNodeDataLength = 16 * 1024 * 1024;
-    private const long MaximumTotalNodeDataLength = 128L * 1024 * 1024;
-    private const int MaximumCompressedLength = 160 * 1024 * 1024;
-    private const int MaximumDecompressedLength = 160 * 1024 * 1024;
     private const int MaximumTotalPortCount = 1_000_000;
     private const int MaximumReusablePropertyNameCount = 256;
     private const int InflateChunkLength = 81_920;
@@ -93,7 +89,7 @@ internal static class StnV1NeutralCodec
         StnV1CodecOptions options,
         bool allowMissingNodes)
     {
-        if (canvasData.Length > MaximumCompressedLength)
+        if (canvasData.Length > STNodeConstant.MaximumCanvasBytes)
             throw new InvalidDataException("压缩流程数据超过限制。");
 
         using var input = new MemoryStream(canvasData, writable: false);
@@ -112,7 +108,7 @@ internal static class StnV1NeutralCodec
             CompressionMode.Decompress,
             leaveOpen: true);
         uint sizeHint = BinaryPrimitives.ReadUInt32LittleEndian(canvasData.AsSpan(canvasData.Length - sizeof(uint)));
-        byte[] decompressed = ReadBounded(gzip, MaximumDecompressedLength, sizeHint, out int length);
+        byte[] decompressed = ReadBounded(gzip, STNodeConstant.MaximumCanvasBytes, sizeHint, out int length);
         try
         {
             if (input.Position != input.Length)
@@ -145,59 +141,61 @@ internal static class StnV1NeutralCodec
             body,
             options.MaximumNodeCount,
             "节点");
-        long totalNodeDataLength = 0;
         int remainingPortCount = MaximumTotalPortCount;
-        var nodeIds = new HashSet<Guid>();
+        STNodeLegacyConnections? archive = null;
+        var portLayouts = new (bool Saved, bool Placeholder)[nodeCount];
         HashSet<string>? propertyNames = null;
         for (int i = 0; i < nodeCount; i++)
         {
             int payloadLength = ReadInt32(body);
-            if (payloadLength <= 0
-                || payloadLength > MaximumNodeDataLength)
+            if (payloadLength <= 0 || payloadLength > body.Length - body.Position)
             {
                 throw new InvalidDataException(
                     $"第 {i + 1} 个节点数据长度无效：{payloadLength}。");
             }
-            totalNodeDataLength += payloadLength;
-            if (totalNodeDataLength > MaximumTotalNodeDataLength)
-                throw new InvalidDataException("节点数据总长度超过限制。");
 
             NeutralNode node = ParseNode(
                 ReadBytes(body, payloadLength),
                 ref remainingPortCount, allowMissingNodes,
                 propertyNames ??= new HashSet<string>(StringComparer.Ordinal));
+            portLayouts[i] = (propertyNames.Contains(STNodeSavedState.PortLayoutKey),
+                propertyNames.Contains(STNodeSavedState.LegacyPlaceholderKey));
+            if (propertyNames.Contains(STNodeSavedState.LegacyConnectionsKey))
+            {
+                if (archive != null) throw new InvalidDataException("旧流程连线记录重复。");
+                archive = STNodeLegacyConnections.Deserialize(STNodeSavedState.Parse(node.Payload).Properties[STNodeSavedState.LegacyConnectionsKey]);
+            }
             // Keep a single node with unusually many properties from growing every later clear.
             if (propertyNames.Count > MaximumReusablePropertyNameCount)
                 propertyNames = null;
             else
                 propertyNames.Clear();
-            if (!nodeIds.Add(node.NodeId))
-            {
-                throw new InvalidDataException(
-                    $"节点 ID 重复：{node.NodeId}。");
-            }
             canvas.Nodes.Add(node);
         }
+
+        bool legacy = archive == null && !portLayouts.Any(item => item.Saved || item.Placeholder);
+        foreach (var (index, id) in STNodeSavedState.GetDuplicateIdRepairs(canvas.Nodes.Select(node => node.NodeId), legacy))
+            canvas.Nodes[index] = canvas.Nodes[index].WithNodeId(id);
 
         int connectionCount = ReadCount(
             body,
             options.MaximumConnectionCount,
             "连接");
         var packedConnections = new HashSet<long>();
-        bool skipLegacyConnections = allowMissingNodes
-            && canvas.Nodes.Any(node => node.Schema.NodeType == typeof(STMissingNode)
-                && STNodeSavedState.ReadPortLayout(STNodeSavedState.Parse(node.Payload).Properties) == null
-                && !STNodeSavedState.Parse(node.Payload).Properties.ContainsKey(STNodeSavedState.LegacyPlaceholderKey))
-            && !canvas.Nodes.Any(node => STNodeSavedState.Parse(node.Payload).Properties.ContainsKey("__STNode.LegacyConnections"));
-        List<NeutralPort> optionsByIndex = connectionCount > 0 && !skipLegacyConnections
-            ? BuildOptionsByIndex(canvas.Nodes)
-            : [];
+        var archivedIds = archive?.GetPlaceholderIds();
+        // Newly available placeholder ports participate only in the old
+        // archive, never in the indices of wires added after it was saved.
+        var indexedNodes = canvas.Nodes.Where((node, i) => !portLayouts[i].Placeholder
+            && (portLayouts[i].Saved || archivedIds?.Contains(node.NodeId) != true));
+        bool incomplete = archive == null && indexedNodes.Any(node => node.Schema.HasUnknownPorts);
+        List<NeutralPort> optionsByIndex = connectionCount > 0
+            ? BuildOptionsByIndex(incomplete ? indexedNodes.TakeWhile(node => !node.Schema.HasUnknownPorts) : indexedNodes) : [];
         for (int i = 0; i < connectionCount; i++)
         {
             long packed = ReadInt64(body);
             long outputIndex = packed >> 32;
             long inputIndex = unchecked((uint)packed);
-            if (skipLegacyConnections)
+            if (incomplete && (outputIndex >= optionsByIndex.Count || inputIndex >= optionsByIndex.Count))
             {
                 if (outputIndex < 0 || outputIndex >= MaximumTotalPortCount || inputIndex >= MaximumTotalPortCount
                     || !packedConnections.Add(packed)) throw new InvalidDataException("旧流程连接编号无效或重复。");
@@ -220,6 +218,21 @@ internal static class StnV1NeutralCodec
         if (body.ReadByte() != -1)
             throw new InvalidDataException("流程数据包含未识别的尾部内容。");
 
+        if (archive != null)
+        {
+            var byId = canvas.Nodes.ToDictionary(node => node.NodeId);
+            var existing = canvas.Connections.ToHashSet();
+            archive.Restore<NeutralPort>(
+                id => byId.TryGetValue(id, out var node) && !node.Schema.HasUnknownPorts ? (node.Inputs, node.Outputs) : default,
+                port => port.Schema.IsEmpty,
+                (output, input) =>
+                {
+                    var connection = new NeutralConnection(output, input);
+                    ValidateConnection(connection);
+                    if (existing.Add(connection)) canvas.Connections.Add(connection);
+                });
+        }
+
         return canvas;
     }
 
@@ -236,6 +249,7 @@ internal static class StnV1NeutralCodec
             ref offset,
             "节点类型标识");
         int guidValueOffset = -1;
+        int nodeIdTextOffset = -1;
         Guid nodeId = Guid.Empty;
         ReadOnlySpan<byte> hubPortCount = default;
         while (offset < payload.Length)
@@ -277,6 +291,8 @@ internal static class StnV1NeutralCodec
             }
             if (string.Equals(propertyName, "count", StringComparison.Ordinal))
                 hubPortCount = value;
+            if (propertyName == nameof(CVCommonNode.NodeID) && value.Length == 36)
+                nodeIdTextOffset = valueOffset;
         }
         if (guidValueOffset < 0 || nodeId == Guid.Empty)
             throw new InvalidDataException("节点缺少有效 Guid。");
@@ -285,24 +301,17 @@ internal static class StnV1NeutralCodec
         try { type = ResolveNodeType(typeKey, modelKey); }
         catch (FlowCompilationException ex) when (allowMissingNodes && ex.Error == FlowCompilationError.UnknownNodeType)
         {
-            var layout = STNodeSavedState.ReadPortLayout(STNodeSavedState.Parse(payload).Properties);
+            var layout = STNodeSavedState.Parse(payload).ReadPortLayout();
             NeutralPortSchema[] MissingPorts(STNodeSavedPort[]? ports, bool input) => (ports ?? [])
                 .Select((port, index) => new NeutralPortSchema(input, index, typeof(object), port.Name ?? string.Empty, port.IsEmpty)).ToArray();
             var missingSchema = new NeutralNodeSchema(typeof(STMissingNode), MissingPorts(layout?.Inputs, true),
-                MissingPorts(layout?.Outputs, false), false, false, -1, -1);
+                MissingPorts(layout?.Outputs, false), false, false, -1, -1, HasUnknownPorts: layout == null);
             remainingPortCount -= missingSchema.Inputs.Length + missingSchema.Outputs.Length;
             if (remainingPortCount < 0) throw new InvalidDataException("流程端口总数量超过限制。");
             return new NeutralNode(payload, guidValueOffset, nodeId, modelKey, typeKey, missingSchema);
         }
-        if (propertyNames.Contains(STNodeSavedState.LegacyPlaceholderKey))
-        {
-            if (!allowMissingNodes)
-                throw new InvalidDataException("旧占位结点的组件已恢复，请在编辑器中打开并重新保存后再编译。");
-            // These are the ports present in the saved graph, not the newly
-            // available implementation's ports. The editor rebuilds them on save.
-            var savedSchema = new NeutralNodeSchema(type, [], [], false, false, -1, -1);
-            return new NeutralNode(payload, guidValueOffset, nodeId, modelKey, typeKey, savedSchema);
-        }
+        if (propertyNames.Contains(STNodeSavedState.LegacyPlaceholderKey) && !allowMissingNodes)
+            throw new InvalidDataException("旧占位结点的组件已恢复，请在编辑器中打开并重新保存后再编译。");
         NeutralNodeSchema schema;
         try
         {
@@ -327,7 +336,8 @@ internal static class StnV1NeutralCodec
             nodeId,
             modelKey,
             typeKey,
-            schema);
+            schema,
+            nodeIdTextOffset);
     }
 
     private static NeutralNodeSchema RestoreHubPortSchema(
@@ -540,7 +550,7 @@ internal static class StnV1NeutralCodec
     }
 
     private static List<NeutralPort> BuildOptionsByIndex(
-        IReadOnlyList<NeutralNode> nodes)
+        IEnumerable<NeutralNode> nodes)
     {
         var options = new List<NeutralPort>();
         bool hasSharedEmpty = false;
@@ -777,10 +787,12 @@ internal sealed class NeutralNode
         Guid nodeId,
         string modelKey,
         string typeKey,
-        NeutralNodeSchema schema)
+        NeutralNodeSchema schema,
+        int nodeIdTextOffset = -1)
     {
         Payload = payload;
         GuidValueOffset = guidValueOffset;
+        NodeIdTextOffset = nodeIdTextOffset;
         NodeId = nodeId;
         ModelKey = modelKey;
         TypeKey = typeKey;
@@ -797,6 +809,8 @@ internal sealed class NeutralNode
 
     public int GuidValueOffset { get; }
 
+    private int NodeIdTextOffset { get; }
+
     public Guid NodeId { get; }
 
     public string ModelKey { get; }
@@ -812,14 +826,19 @@ internal sealed class NeutralNode
     public NeutralNode WithNodeId(Guid nodeId)
     {
         byte[] payload = (byte[])Payload.Clone();
-        nodeId.ToByteArray().CopyTo(payload, GuidValueOffset);
+        nodeId.TryWriteBytes(payload.AsSpan(GuidValueOffset));
+        // Match the editor's derived ID without touching opaque plugin properties.
+        if (NodeIdTextOffset >= 0 && (typeof(CVCommonNode).IsAssignableFrom(Schema.NodeType)
+            || typeof(CVCommonNodeHub).IsAssignableFrom(Schema.NodeType)))
+            nodeId.TryFormat(payload.AsSpan(NodeIdTextOffset, 36), out _);
         return new NeutralNode(
             payload,
             GuidValueOffset,
             nodeId,
             ModelKey,
             TypeKey,
-            Schema);
+            Schema,
+            NodeIdTextOffset);
     }
 }
 
@@ -830,7 +849,8 @@ internal sealed record NeutralNodeSchema(
     bool IsStart,
     bool IsEnd,
     int PrimaryStartOutputIndex,
-    int PrimaryEndInputIndex);
+    int PrimaryEndInputIndex,
+    bool HasUnknownPorts = false);
 
 internal sealed record NeutralPortSchema(
     bool IsInput,

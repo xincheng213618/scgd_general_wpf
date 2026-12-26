@@ -65,7 +65,7 @@ namespace ColorVision.Engine
             ArgumentNullException.ThrowIfNull(algorithmType);
             ArgumentNullException.ThrowIfNull(device);
 
-            if (!_algorithmMetaByType.ContainsKey(algorithmType))
+            if (!_algorithmMetaByType.TryGetValue(algorithmType, out DisplayAlgorithmMeta? meta))
             {
                 throw new ArgumentException($"Unknown display algorithm type: {algorithmType.FullName}", nameof(algorithmType));
             }
@@ -76,6 +76,8 @@ namespace ColorVision.Engine
             }
 
             algorithm.ImageFilePath = imageFilePath ?? string.Empty;
+            if (algorithm.Configuration is SingleTemplateDisplayAlgorithmConfig config && !string.IsNullOrWhiteSpace(device.Code))
+                config.BindPreferences(meta.Name, device.Code);
             return algorithm;
         }
 
@@ -96,6 +98,13 @@ namespace ColorVision.Engine
         {
             OpenWindow(param);
         }
+
+        internal static List<DeviceAlgorithm> GetDevices() => ServiceManager.GetInstance().DeviceServices
+            .OfType<DeviceAlgorithm>()
+            .Where(device => !device.IsDisposed)
+            .OrderBy(device => device.Config.Name, StringComparer.CurrentCulture)
+            .ThenBy(device => device.Code, StringComparer.Ordinal)
+            .ToList();
 
         public bool OpenWindow(DisplayAlgorithmParam param, Window? owner = null)
         {
@@ -120,11 +129,7 @@ namespace ColorVision.Engine
             }
 
             Window? resolvedOwner = owner?.IsLoaded == true ? owner : application.GetActiveWindow();
-            List<DeviceAlgorithm> devices = ServiceManager.GetInstance().DeviceServices
-                .OfType<DeviceAlgorithm>()
-                .OrderBy(device => device.Config.Name, StringComparer.CurrentCulture)
-                .ThenBy(device => device.Code, StringComparer.Ordinal)
-                .ToList();
+            List<DeviceAlgorithm> devices = GetDevices();
             if (devices.Count == 0)
             {
                 MessageBox1.Show(

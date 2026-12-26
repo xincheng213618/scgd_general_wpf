@@ -379,10 +379,7 @@ class UploadServiceTests(unittest.TestCase):
                     sanitize_filename=self._sanitize_filename,
                     validate_version=self._validate_version,
                 ),
-                is_root_release_file=lambda path: False,
-                reconcile_app_release_history=lambda: [],
                 reconcile_plugin_package_history=lambda plugin_id: [],
-                prune_update_packages=lambda storage: None,
                 refresh_related_caches=lambda **kwargs: None,
             )
 
@@ -402,10 +399,7 @@ class UploadServiceTests(unittest.TestCase):
                     sanitize_filename=self._sanitize_filename,
                     validate_version=self._validate_version,
                 ),
-                is_root_release_file=lambda path: False,
-                reconcile_app_release_history=lambda: [],
                 reconcile_plugin_package_history=lambda plugin_id: [],
-                prune_update_packages=lambda storage: None,
                 refresh_related_caches=lambda **kwargs: None,
             )
 
@@ -437,10 +431,7 @@ class UploadServiceTests(unittest.TestCase):
                         authorize_upload=lambda scope: effects.append(scope),
                         validate_plugin_id=self._validate_plugin_id,
                         extract_package_version=lambda filename, plugin_id: None,
-                        is_root_release_file=lambda path: effects.append("root-release") or False,
-                        reconcile_app_release_history=lambda: effects.append("app-history") or [],
                         reconcile_plugin_package_history=lambda plugin_id: effects.append("plugin-history") or [],
-                        prune_update_packages=lambda storage: effects.append("prune"),
                         refresh_related_caches=lambda **kwargs: effects.append("refresh"),
                         on_upload_complete=lambda normalized: effects.append("complete"),
                     )
@@ -454,7 +445,7 @@ class UploadServiceTests(unittest.TestCase):
                 self.assertEqual(files_after, files_before)
                 self.assertEqual(effects, [])
 
-    def test_store_legacy_upload_normalizes_windows_update_paths_and_prunes(self):
+    def test_store_legacy_upload_normalizes_windows_update_paths_and_refreshes_cache(self):
         events: list[tuple[str, object]] = []
 
         result = store_legacy_upload(
@@ -471,20 +462,16 @@ class UploadServiceTests(unittest.TestCase):
                 sanitize_filename=self._sanitize_filename,
                 validate_version=self._validate_version,
             ),
-            is_root_release_file=lambda path: False,
-            reconcile_app_release_history=lambda: [],
             reconcile_plugin_package_history=lambda plugin_id: [],
-            prune_update_packages=lambda storage: events.append(("prune", storage)),
             refresh_related_caches=lambda **kwargs: events.append(("refresh", kwargs["relative_path"])),
         )
 
         expected_path = self.storage / "Update" / "ColorVision-Update-[1.2.3.4].cvx"
         self.assertEqual(result.normalized_path, "Update/ColorVision-Update-[1.2.3.4].cvx")
         self.assertEqual(result.target, expected_path)
-        self.assertTrue(expected_path.exists())
+        self.assertEqual(expected_path.read_bytes(), b"incremental")
         self.assertEqual(events, [
             ("authorize", "release:publish"),
-            ("prune", self.storage),
             ("refresh", "Update/ColorVision-Update-[1.2.3.4].cvx"),
         ])
 
@@ -506,10 +493,7 @@ class UploadServiceTests(unittest.TestCase):
             authorize_upload=lambda scope: events.append(("authorize", scope)),
             validate_plugin_id=self._validate_plugin_id,
             extract_package_version=lambda filename, plugin_id: None,
-            is_root_release_file=lambda path: False,
-            reconcile_app_release_history=lambda: [],
             reconcile_plugin_package_history=lambda plugin_id: [],
-            prune_update_packages=lambda storage: None,
             refresh_related_caches=lambda **kwargs: events.append(("refresh", kwargs["relative_path"])),
             on_upload_complete=lambda path: events.append(("complete", path)),
             publish_latest_version=publish,

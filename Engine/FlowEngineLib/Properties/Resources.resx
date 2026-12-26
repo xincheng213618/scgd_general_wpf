@@ -428,6 +428,9 @@
   <data name="校零" xml:space="preserve">
     <value>校零</value>
   </data>
+  <data name="通用传感器" xml:space="preserve">
+    <value>通用传感器</value>
+  </data>
   <data name="通用传感器-模板" xml:space="preserve">
     <value>通用传感器-模板</value>
   </data>

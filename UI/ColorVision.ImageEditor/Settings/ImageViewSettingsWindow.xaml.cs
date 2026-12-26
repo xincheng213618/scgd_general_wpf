@@ -22,6 +22,8 @@ namespace ColorVision.ImageEditor.Settings
         private readonly ImageSettingsSession _session;
         private bool _skipSave;
         private bool _contextChanged;
+        private bool _preferencesChanged;
+        private readonly long _revision = ConfigService.Revision;
         private readonly string? _profileIdentity;
 
         public ImageViewSettingsWindow(ImageView imageView, string? initialGroup = null)
@@ -36,6 +38,7 @@ namespace ColorVision.ImageEditor.Settings
             this.ApplyCaption();
             _session.Changed += Session_Changed;
             _imageView.Config.Cleared += Context_Cleared;
+            _imageView.ConfigurationCodeChanged += PreferencesChanged;
             _imageView.ImageSourceLoaded += ImageSource_Loaded;
             FilterPages();
             string? initialId = ResolveInitialGroup(initialGroup);
@@ -152,8 +155,16 @@ namespace ColorVision.ImageEditor.Settings
             panel.Children.Add(button);
         }
 
-        private bool IsContextBound(ImageViewSettingsEntry entry) => entry.Scope is ImageSettingsScope.CurrentImage or ImageSettingsScope.SourceProfile or ImageSettingsScope.Extension
-            || (_imageView.EditorContext.ProcessingContext.IsDisposed && entry.Scope == ImageSettingsScope.CurrentView);
+        private bool IsContextBound(ImageViewSettingsEntry entry) => _revision != ConfigService.Revision
+            || entry.Scope is ImageSettingsScope.CurrentImage or ImageSettingsScope.SourceProfile or ImageSettingsScope.Extension
+            || ((_preferencesChanged || _imageView.EditorContext.ProcessingContext.IsDisposed) && entry.Scope == ImageSettingsScope.CurrentView);
+
+        private void PreferencesChanged(object? sender, EventArgs args)
+        {
+            _preferencesChanged = true;
+            Context_Cleared(sender, args);
+            UpdateStatus();
+        }
 
         private void ImageSource_Loaded(object? sender, ImageViewImageSourceLoadedEventArgs e)
         {
@@ -170,7 +181,7 @@ namespace ColorVision.ImageEditor.Settings
         private void Session_Changed(object? sender, EventArgs e) => UpdateStatus();
         private void UpdateStatus()
         {
-            SaveButton.IsEnabled = _session.HasChanges;
+            SaveButton.IsEnabled = _revision == ConfigService.Revision && _session.HasChanges;
             StatusText.Text = _contextChanged ? SettingsText.ConfigChanged : _session.HasChanges ? SettingsText.Pending : SettingsText.Ready;
         }
 
@@ -197,6 +208,7 @@ namespace ColorVision.ImageEditor.Settings
 
         private bool SaveChanges()
         {
+            if (_revision != ConfigService.Revision) return true;
             if (!ValidateInputs()) return false;
             var errors = _session.SaveChanged();
             if (errors.Count > 0) { ShowError(string.Join(Environment.NewLine, errors)); return false; }
@@ -223,6 +235,7 @@ namespace ColorVision.ImageEditor.Settings
         protected override void OnClosed(EventArgs e)
         {
             _imageView.Config.Cleared -= Context_Cleared;
+            _imageView.ConfigurationCodeChanged -= PreferencesChanged;
             _imageView.ImageSourceLoaded -= ImageSource_Loaded;
             _session.Changed -= Session_Changed;
             _session.Dispose();

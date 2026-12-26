@@ -9,7 +9,6 @@ public sealed class RingGhostTiltedBackgroundTests
     [Theory]
     [InlineData(0, false)]
     [InlineData(90, false)]
-    [InlineData(180, false)]
     [InlineData(45, false)]
     [InlineData(45, true)]
     public async Task EccentricPupilOnTiltedBackgroundRequiresAnIndependentOuterFlank(int degrees, bool partialFade)

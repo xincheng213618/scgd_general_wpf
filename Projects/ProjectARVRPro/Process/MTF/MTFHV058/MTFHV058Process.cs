@@ -195,7 +195,7 @@ namespace ProjectARVRPro.Process.MTF.MTFHV058
         }
 
 
-        private string GetOutputName()
+        internal string GetOutputName()
         {
             return Config.Name?.Trim() ?? string.Empty;
         }

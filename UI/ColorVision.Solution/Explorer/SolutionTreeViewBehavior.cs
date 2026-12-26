@@ -45,12 +45,5 @@ namespace ColorVision.Solution.Explorer
                 textBox.Focus();
             }
         }
-        private void TreeViewItem_Initialized(object sender, EventArgs e)
-        {
-            if (sender is StackPanel stackPanel && stackPanel.Parent is Grid grid)
-            {
-                grid.ContextMenu = stackPanel.ContextMenu;
-            }
-        }
     }
 }

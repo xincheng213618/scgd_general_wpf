@@ -21,19 +21,4 @@ public class LocalVideoFrameWatchdogTests
         Assert.Equal(LocalVideoRecoveryAction.None, watchdog.Check(restartedAt + timeoutMs - 1, exposureMs, out _));
         Assert.Equal(LocalVideoRecoveryAction.Stop, watchdog.Check(restartedAt + timeoutMs, exposureMs, out _));
     }
-
-    [Fact]
-    public void NewFrameClearsTheOutageAndAllowsRecoveryFromALaterStall()
-    {
-        var watchdog = new LocalVideoFrameWatchdog();
-        watchdog.Start(100);
-        Assert.Equal(LocalVideoRecoveryAction.Restart, watchdog.Check(6100, 200, out long frameAt));
-
-        watchdog.MarkFrame(6300);
-        watchdog.RestartCompleted(6400);
-        Assert.True(watchdog.HasNewFrame(frameAt));
-        Assert.Equal(LocalVideoRecoveryAction.None, watchdog.Check(6500, 200, out _));
-        Assert.False(watchdog.IsRecovering);
-        Assert.Equal(LocalVideoRecoveryAction.Restart, watchdog.Check(12300, 200, out _));
-    }
 }

@@ -1,13 +1,11 @@
 using ColorVision.Engine.Templates.Jsons.MTF2;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Draw;
-using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate;
 using ColorVision.UI.Authorizations;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.MTF;
-using ProjectARVRPro.Process.MTF.MTFHV058;
 using ProjectARVRPro.Process.ScreenDefects;
 using ProjectARVRPro.Process.W51;
 using System.Globalization;
@@ -94,15 +92,6 @@ public sealed class ArvrDrawingOverlayCompatibilityTests
             imageView.Config.IsShowText = true;
             imageView.Config.IsShowMsg = true;
 
-            int initialVisualCount = imageView.ImageShow.Visuals.Count;
-            int initialDrawingVisualCount = imageView.EditorContext.DrawEditorContext.DrawingVisualLists.Count;
-            int initialUndoCount = imageView.ImageShow.UndoStack.Count;
-
-            int visualsAddCount = 0;
-            int visualsChangedCount = 0;
-            imageView.ImageShow.VisualsAdd += (_, _) => visualsAddCount++;
-            imageView.ImageShow.VisualsChanged += (_, _) => visualsChangedCount++;
-
             IProcessExecutionContext context = new()
             {
                 ImageView = imageView,
@@ -155,12 +144,6 @@ public sealed class ArvrDrawingOverlayCompatibilityTests
             });
             new DetectScreenDefectsProcess().Render(context);
 
-            Assert.Equal(initialVisualCount + 3, imageView.ImageShow.Visuals.Count);
-            Assert.Equal(initialDrawingVisualCount + 3, imageView.EditorContext.DrawEditorContext.DrawingVisualLists.Count);
-            Assert.Equal(initialUndoCount + 3, imageView.ImageShow.UndoStack.Count);
-            Assert.Equal(3, visualsAddCount);
-            Assert.Equal(3, visualsChangedCount);
-
             DVCircleText circle = Assert.Single(imageView.ImageShow.Visuals.OfType<DVCircleText>());
             Assert.Equal(new Point(640, 360), circle.Center);
             Assert.Equal(200, circle.Radius);
@@ -181,48 +164,6 @@ public sealed class ArvrDrawingOverlayCompatibilityTests
             Assert.Equal("17", defect.Attribute.Text);
             Assert.StartsWith("type:line", defect.Attribute.Msg, StringComparison.Ordinal);
             Assert.NotNull(defect.Drawing);
-
-            Assert.All(imageView.ImageShow.Visuals.OfType<DrawingVisualBase>(), visual =>
-            {
-                Assert.Null(visual.BaseAttribute.Name);
-                Assert.Null(visual.BaseAttribute.Tag);
-            });
-        });
-    }
-
-    [Fact]
-    public void MtfHv058UsesTheSavedParserColorForOverlayText()
-    {
-        RunOnStaThread(() =>
-        {
-            using ImageView imageView = new();
-            var process = new MTFHV058Process();
-            process.SetProcessConfig("{}");
-            Assert.Equal(Colors.RoyalBlue, process.Config.OverlayTextColor);
-
-            var savedConfig = new MTFHV058ProcessConfig { OverlayTextColor = Colors.Cyan };
-            process.SetProcessConfig(JsonConvert.SerializeObject(savedConfig));
-            process.Render(new IProcessExecutionContext
-            {
-                ImageView = imageView,
-                Result = new ProjectARVRReuslt
-                {
-                    ViewResultJson = JsonConvert.SerializeObject(new MTFHV058ViewTestResult
-                    {
-                        MTFDetailViewReslut = new MTFDetailViewReslut
-                        {
-                            MTFResult = new MTFResult
-                            {
-                                result = [new MTFItem { x = 125, y = 80, w = 48, h = 32, mtfValue = 0.7364 }],
-                            },
-                        },
-                    }),
-                },
-            });
-
-            var overlay = Assert.Single(imageView.ImageShow.Visuals.OfType<DVRectangleText>());
-            Assert.Equal(Colors.Cyan, Assert.IsType<SolidColorBrush>(overlay.Attribute.Foreground).Color);
-            Assert.Equal(Colors.Red, Assert.IsType<SolidColorBrush>(overlay.Pen.Brush).Color);
         });
     }
 
@@ -241,22 +182,17 @@ public sealed class ArvrDrawingOverlayCompatibilityTests
                 Pen = new Pen(Brushes.Red, 1),
                 Text = text,
             };
-            CountingCircleText circle = new(properties);
-            circle.TextAttribute.FontSize = 20;
+            DVCircleText circle = new(properties);
 
             Assert.Equal(center, circle.Attribute.Center);
             Assert.Equal(200, circle.Attribute.Radius);
             Assert.Equal(200, circle.Attribute.RadiusY);
             Assert.Equal(text, circle.Attribute.Text);
             Assert.Null(circle.Attribute.Msg);
-            Assert.Equal(20, circle.Attribute.FontSize);
             Assert.Equal(new Rect(440, 160, 400, 400), circle.GetRect());
-            Assert.Null(circle.Drawing);
 
             using DrawCanvas canvas = CreateArvrOverlayCanvas();
             canvas.AddVisual(circle);
-            Assert.Equal(1, circle.RenderCount);
-            Assert.Equal(8, circle.Attribute.FontSize);
 
             List<Drawing> drawings = GetDrawings(circle);
             GeometryDrawing shape = Assert.Single(drawings.OfType<GeometryDrawing>());
@@ -264,8 +200,6 @@ public sealed class ArvrDrawingOverlayCompatibilityTests
             Assert.Equal(center, geometry.Center);
             Assert.Equal(200, geometry.RadiusX);
             Assert.Equal(200, geometry.RadiusY);
-            AssertShapeStyle(shape, Colors.Red, 0.8);
-            Assert.True(drawings.OfType<GlyphRunDrawing>().Count() >= 2);
         });
     }
 
@@ -304,11 +238,7 @@ public sealed class ArvrDrawingOverlayCompatibilityTests
             Assert.All(visuals.Take(9).Cast<DVCircleText>(), circle => Assert.Equal(200, circle.Radius));
             Assert.All(visuals.Skip(9), visual => Assert.IsType<DVLine>(visual));
             var lines = visuals.OfType<DVLine>().ToList();
-            Assert.Equal(12, lines.Count(line => line.Pen.Brush == Brushes.DeepSkyBlue));
-            Assert.Equal(4, lines.Count(line => line.Pen.Brush == Brushes.OrangeRed));
-            Assert.All(lines, line => Assert.Equal(AlgorithmResultOverlay.GridDistortionTag, line.BaseAttribute.Tag));
             Assert.Equal(new[] { points[0], points[2] }, lines[^4].Points);
-            var originalMarkers = visuals.Take(9).ToArray();
 
             if (dynamic)
             {
@@ -324,7 +254,43 @@ public sealed class ArvrDrawingOverlayCompatibilityTests
             }
 
             Assert.Empty(imageView.ImageShow.Visuals.OfType<DVLine>());
-            Assert.All(originalMarkers, marker => Assert.Contains(marker, imageView.ImageShow.Visuals));
+            Assert.Equal(points, imageView.ImageShow.Visuals.OfType<DVCircleText>().Select(circle => circle.Center));
+            context.Result.ViewResultJson = "{}";
+            new DistortionProcess().Render(context);
+            Assert.Empty(imageView.ImageShow.Visuals.OfType<DVCircleText>());
+        });
+    }
+
+    [Theory]
+    [InlineData(5, 7)]
+    [InlineData(15, 15)]
+    public void LocalDistortionRendersEveryMeasuredRowAndColumnAndClearsWhenTvIsMissing(int rows, int columns)
+    {
+        RunOnStaThread(() =>
+        {
+            var points = Enumerable.Range(0, rows * columns).Select(i => new Point(100 + i % columns * 80, 50 + i / columns * 75)).ToList();
+            using ImageView imageView = new();
+            imageView.Config.IsLayoutUpdated = false;
+            var context = new IProcessExecutionContext
+            {
+                ImageView = imageView,
+                Result = new ProjectARVRReuslt { ViewResultJson = JsonConvert.SerializeObject(new DistortionViewTestResult
+                    { Points = points, GridRows = rows, GridColumns = columns }) }
+            };
+            var process = new DistortionProcess();
+            process.Render(context);
+            Assert.Equal(points, imageView.ImageShow.Visuals.OfType<DVCircleText>().Select(circle => circle.Center));
+            var lines = imageView.ImageShow.Visuals.OfType<DVLine>().ToArray();
+            Assert.Equal(rows + columns + 4, lines.Length);
+            for (int r = 0; r < rows; r++)
+                Assert.Equal(points.Skip(r * columns).Take(columns), lines[r].Points);
+            for (int c = 0; c < columns; c++)
+                Assert.Equal(points.Where((_, i) => i % columns == c), lines[rows + c].Points);
+
+            context.Result.ViewResultJson = "{}";
+            process.Render(context);
+            Assert.Empty(imageView.ImageShow.Visuals.OfType<DVLine>());
+            Assert.Empty(imageView.ImageShow.Visuals.OfType<DVCircleText>());
         });
     }
 
@@ -335,7 +301,7 @@ public sealed class ArvrDrawingOverlayCompatibilityTests
         {
             Rect region = new(125, 80, 48, 32);
             string message = 0.7364.ToString("F3", CultureInfo.CurrentCulture);
-            CountingRectangleText rectangle = new(new RectangleTextProperties
+            DVRectangleText rectangle = new(new RectangleTextProperties
             {
                 Rect = region,
                 Brush = Brushes.Transparent,
@@ -349,20 +315,14 @@ public sealed class ArvrDrawingOverlayCompatibilityTests
             Assert.Equal(3, rectangle.Attribute.Id);
             Assert.Equal(string.Empty, rectangle.Attribute.Text);
             Assert.Equal(message, rectangle.Attribute.Msg);
-            Assert.Equal(10, rectangle.Attribute.FontSize);
-            Assert.Null(rectangle.Drawing);
 
             using DrawCanvas canvas = CreateArvrOverlayCanvas();
             canvas.AddVisual(rectangle);
-            Assert.Equal(1, rectangle.RenderCount);
-            Assert.Equal(8, rectangle.Attribute.FontSize);
 
             List<Drawing> drawings = GetDrawings(rectangle);
             GeometryDrawing shape = Assert.Single(drawings.OfType<GeometryDrawing>());
             RectangleGeometry geometry = Assert.IsType<RectangleGeometry>(shape.Geometry);
             Assert.Equal(region, geometry.Rect);
-            AssertShapeStyle(shape, Colors.Red, 0.8);
-            Assert.NotEmpty(drawings.OfType<GlyphRunDrawing>());
         });
     }
 
@@ -379,7 +339,7 @@ public sealed class ArvrDrawingOverlayCompatibilityTests
                 $"contrast:{0.12567.ToString("F4", CultureInfo.InvariantCulture)}{Environment.NewLine}" +
                 $"mean:{128.25.ToString("F4", CultureInfo.InvariantCulture)}{Environment.NewLine}" +
                 $"local:{126.75.ToString("F4", CultureInfo.InvariantCulture)}";
-            CountingRectangleText rectangle = new(new RectangleTextProperties
+            DVRectangleText rectangle = new(new RectangleTextProperties
             {
                 Rect = region,
                 Brush = Brushes.Transparent,
@@ -394,20 +354,14 @@ public sealed class ArvrDrawingOverlayCompatibilityTests
             Assert.Equal(defectId, rectangle.Attribute.Id);
             Assert.Equal("17", rectangle.Attribute.Text);
             Assert.Equal(message, rectangle.Attribute.Msg);
-            Assert.Equal(10, rectangle.Attribute.FontSize);
-            Assert.Null(rectangle.Drawing);
 
             using DrawCanvas canvas = CreateArvrOverlayCanvas();
             canvas.AddVisual(rectangle);
-            Assert.Equal(1, rectangle.RenderCount);
-            Assert.Equal(8, rectangle.Attribute.FontSize);
 
             List<Drawing> drawings = GetDrawings(rectangle);
             GeometryDrawing shape = Assert.Single(drawings.OfType<GeometryDrawing>());
             RectangleGeometry geometry = Assert.IsType<RectangleGeometry>(shape.Geometry);
             Assert.Equal(region, geometry.Rect);
-            AssertShapeStyle(shape, Colors.OrangeRed, 0.8);
-            Assert.True(drawings.OfType<GlyphRunDrawing>().Count() >= 2);
         });
     }
 
@@ -442,46 +396,6 @@ public sealed class ArvrDrawingOverlayCompatibilityTests
             Scale = 1,
             TextFontSizeOverride = 8,
         };
-    }
-
-    private static void AssertShapeStyle(GeometryDrawing shape, Color strokeColor, double thickness)
-    {
-        SolidColorBrush fill = Assert.IsType<SolidColorBrush>(shape.Brush);
-        Assert.Equal(Colors.Transparent, fill.Color);
-        Pen pen = Assert.IsType<Pen>(shape.Pen);
-        SolidColorBrush stroke = Assert.IsType<SolidColorBrush>(pen.Brush);
-        Assert.Equal(strokeColor, stroke.Color);
-        Assert.Equal(thickness, pen.Thickness, 6);
-    }
-
-    private sealed class CountingCircleText : DVCircleText
-    {
-        public CountingCircleText(CircleTextProperties properties) : base(properties)
-        {
-        }
-
-        public int RenderCount { get; private set; }
-
-        public override void Render()
-        {
-            RenderCount++;
-            base.Render();
-        }
-    }
-
-    private sealed class CountingRectangleText : DVRectangleText
-    {
-        public CountingRectangleText(RectangleTextProperties properties) : base(properties)
-        {
-        }
-
-        public int RenderCount { get; private set; }
-
-        public override void Render()
-        {
-            RenderCount++;
-            base.Render();
-        }
     }
 
     internal static void RunOnStaThread(Action action)

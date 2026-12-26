@@ -52,7 +52,11 @@ NAS 通过 `cv-publish` 接收 ZIP，校验外层 SHA-256 和包内清单，再�
 
 ZIP 服务的运行日志写入共享 `DataDir` 下的 `Logs/Web/ColorVisionWeb.log`。把数据目录放在快盘上，可同时让 SQLite 查询和运行日志避开制品盘。
 
-首次接入用 `Web/Initialize-WebPackageTarget.ps1` 预备目标。测试使用 `D:\ColorVision\web-package-test` 下的独立计划任务、独立配置及数据库，监听 `127.0.0.1:19998`。生产版本安装到 `D:\ColorVision\web-package\releases\<releaseId>`，由 `active.json` 选定运行版本。现有部署继续从 `C:\Users\Administrator\Desktop\scgd_general_wpf\Web\Backend` 读取共享配置和数据库，文档从该旧目录根下的 `docs` 提供。正式首切保留原启动动作供验收失败时恢复。第二个包上线后可用日常回退命令切回上一包。涉及向前迁移时，回退前检查 SQLite schema，备份留给人工恢复。
+当前 NAS 的生产包位于 `D:\ColorVision\web-package\releases\<releaseId>`，由 `active.json` 选定运行版本。生产任务 `ColorVisionWeb` 从 `C:\ColorVision\web-data` 读取 `config.json` 和 `marketplace.db`，日志和后台数据库备份也在该目录下。测试任务 `ColorVisionWebPackageTest` 使用 `D:\ColorVision\web-package-test\data` 的独立配置和数据库，监听 `127.0.0.1:19998`。两套任务共用 `C:\ColorVision\web-docs`，其中 Markdown 用于文档索引，`.vitepress\dist` 提供站点。日常发布和启动均不依赖 NAS 桌面源码仓库。
+
+迁移数据目录时，保持各包根目录 `target.json` 的 `dataDir` 与对应计划任务的 `-DataDir` 一致。前者用于发布预检和备份，后者用于实际启动。文档目录由两个任务的 `-DocsDir` 指定。配置、数据库和备份应放在制品根目录之外。切换前备份任务、配置及 SQLite，停服后用 SQLite 备份接口同步最终状态。重启后核对健康响应的 `dbPath`、就绪状态和文档首页。回退程序包不会回退业务数据。
+
+`Web/Initialize-WebPackageTarget.ps1` 用于首次接管旧部署，其默认路径针对原 Git 工作树。正式首切保留原启动动作供验收失败时恢复。第二个包上线后可用日常回退命令切回上一包。涉及向前迁移时，回退前检查 SQLite schema，备份留给人工恢复。
 
 缩短桌面包首字节等待时，可在目标独立配置中设置 `app_download_replica_path` 指向服务账号可读写的本机 SSD 专用目录。SQLite 路径由启动任务的 `DataDir` 决定。接入已有版本后可在任务页运行 `app_download_replica_check`，从主存储复制当前发布的安装包和适用的增量包，再验证指定版本入口的 HEAD 与 Range。测试和生产分别配置目录。该任务写入快盘副本并回收旧副本，无需移动原发布物。 [制品交付](../backend/artifact-delivery.md#head-与指定版本下载的查找流程)
 

@@ -20,6 +20,9 @@ namespace ColorVision.ImageEditor.Algorithms;
 
 public sealed partial class DisplayMetrologyProvider
 {
+    // Part of the per-target validity rules shared with the native RGB cross detector.
+    private const int MaximumCrossTargetPixels = 8_388_608;
+
     private sealed record CrossTarget(
         bool Valid,
         string Reason,
@@ -371,20 +374,8 @@ public sealed partial class DisplayMetrologyProvider
         if (candidates.Length == 0) return Reject("cross_missing");
         // An axis-aligned array must have the configured number of disjoint row
         // and column envelopes. Overlapping/diagonal layouts do not get arbitrary sorted labels.
-        List<List<Rect>> Group(bool horizontal)
-        {
-            var groups = new List<List<Rect>>();
-            double end = -1;
-            foreach (Rect r in candidates.OrderBy(r => horizontal ? r.X : r.Y))
-            {
-                int start = horizontal ? r.X : r.Y;
-                if (start >= end) groups.Add(new List<Rect>());
-                groups[^1].Add(r);
-                end = Math.Max(end, horizontal ? r.Right : r.Bottom);
-            }
-            return groups;
-        }
-        var rows = Group(false); var columns = Group(true);
+        var rows = GroupGridBounds(candidates, false);
+        var columns = GroupGridBounds(candidates, true);
         if (rows.Count != p.Rows || columns.Count != p.Columns)
             return Reject(candidates.Length > p.Rows * p.Columns ? "duplicate_or_extra_candidates" : candidates.Length < p.Rows * p.Columns ? "missing_array_structure" : "array_order_ambiguous");
         var slots = new CrossSlot[p.Rows * p.Columns];
@@ -438,7 +429,7 @@ public sealed partial class DisplayMetrologyProvider
     {
         // Resource limits cannot turn an unverified candidate into absent noise.
         // Preserve oversized candidates; existing slot validation still applies.
-        if ((long)footprint.Width * footprint.Height > MaximumFramePixels) return true;
+        if ((long)footprint.Width * footprint.Height > MaximumCrossTargetPixels) return true;
         var signal = new float[footprint.Width * footprint.Height];
         var mask = new byte[signal.Length];
         int channels = input.Format.Channels(), bytes = input.Format.BitsPerChannel() / 8;
@@ -473,7 +464,7 @@ public sealed partial class DisplayMetrologyProvider
         string reason = "";
         for (int i = 0; i < candidates.Count; i++)
             if (i != candidateIndex && roi.IntersectsWith(candidates[i])) reason = "target_roi_overlap";
-        if ((long)roi.Width * roi.Height > MaximumFramePixels) reason = "target_roi_budget_exceeded";
+        if ((long)roi.Width * roi.Height > MaximumCrossTargetPixels) reason = "target_roi_budget_exceeded";
         if (evidence.X == 0 || evidence.Y == 0 || evidence.Right >= search.Width || evidence.Bottom >= search.Height) reason = "cross_clipped";
         roi.X += search.X; roi.Y += search.Y;
         evidence.X += search.X; evidence.Y += search.Y;
@@ -744,6 +735,14 @@ public sealed partial class DisplayMetrologyProvider
         }
     }
 
+    internal static (double[] Samples, double Threshold) ReadCrossProfile(AlgorithmImageBuffer line, int channel,
+        RgbCrossRegistrationParameters parameters, CancellationToken token)
+    {
+        double[] samples = Array.ConvertAll(ReadSignal(new(line), channel, parameters.DecodeExponent, token), v => (double)v);
+        double low = CrossProfileMedian((double[])samples.Clone(), !line.Format.IsFloatingPoint(), token);
+        return (samples, low + (samples.Max() - low) * parameters.TargetThreshold);
+    }
+
     private static double CrossProfileMedian(double[] values, bool integerSignal, CancellationToken token)
     {
         int middle = values.Length / 2;
@@ -760,12 +759,6 @@ public sealed partial class DisplayMetrologyProvider
         double lower = values[0];
         for (int i = 1; i < middle; i++) lower = Math.Max(lower, values[i]);
         return (lower + upper) / 2;
-    }
-
-    private static double Median(List<double> values)
-    {
-        values.Sort(); int middle = values.Count / 2;
-        return values.Count % 2 == 0 ? (values[middle - 1] + values[middle]) / 2 : values[middle];
     }
 
     private static (bool Valid, int First, int Last, int RunCount) FindAxisBand(double[] scores, double thresholdFraction)
@@ -793,22 +786,6 @@ public sealed partial class DisplayMetrologyProvider
         return (true, first, last, band.RunCount);
     }
 
-    internal static Rect ResolveCrossSearchRegion(AlgorithmRoi? roi, AlgorithmImageBuffer input)
-    {
-        if (roi == null) return new Rect(0, 0, input.Width, input.Height);
-        if (roi is not RectangleAlgorithmRoi rectangle || !rectangle.Validate().IsValid)
-            throw new MeasurementException("rectangle_roi_required", "十字仅支持有效的矩形搜索区域。");
-        AlgorithmPoint start = AlgorithmCoordinates.ToPixel(new(rectangle.X, rectangle.Y), rectangle.CoordinateSpace, input.DpiX, input.DpiY);
-        AlgorithmPoint end = AlgorithmCoordinates.ToPixel(new(rectangle.X + rectangle.Width, rectangle.Y + rectangle.Height), rectangle.CoordinateSpace, input.DpiX, input.DpiY);
-        if (start.X < 0 || start.Y < 0 || end.X > input.Width || end.Y > input.Height || !double.IsFinite(end.X) || !double.IsFinite(end.Y))
-            throw new MeasurementException("roi_out_of_bounds", "搜索区域必须完全位于原图内，不自动裁切。");
-        int left = (int)Math.Floor(start.X), top = (int)Math.Floor(start.Y);
-        int right = (int)Math.Ceiling(end.X), bottom = (int)Math.Ceiling(end.Y);
-        if (right - left < 32 || bottom - top < 32)
-            throw new MeasurementException("roi_too_small", "十字搜索区域至少为 32×32 像素。");
-        return new Rect(left, top, right - left, bottom - top);
-    }
-
     private static void MeasureRgbCross(
         AlgorithmExecutionContext context,
         RgbCrossRegistrationParameters parameters,
@@ -819,7 +796,7 @@ public sealed partial class DisplayMetrologyProvider
         string[] channelNames = ["R", "G", "B"];
         int[] channelIndexes = [2, 1, 0];
         string[] channelColors = ["#FFFF4040", "#FF40D060", "#FF4090FF"];
-        Rect search = ResolveCrossSearchRegion(context.Invocation.Roi, input);
+        Rect search = ResolveSearchRegion(context.Invocation.Roi, input);
         var locator = CrossLocatorImage(input, search, parameters.DecodeExponent, token);
         float[][] signals = locator.Channels;
         CrossSlot[] slots = LocateCrossArray(input, signals, locator.Width, locator.Height, locator.Step, search, parameters, token, out int candidateCount);

@@ -50,7 +50,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             return true;
         }
 
-        internal static CameraAcquisitionDefaults Capture(
+        private static CameraAcquisitionDefaults Capture(
             DisplayCameraConfig displayConfig,
             bool isExpThree,
             IReadOnlyList<TemplateModel<CalibrationParam>>? calibrationTemplates,
@@ -73,7 +73,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 displayConfig.AvgCount, displayConfig.FlipMode, calibrationName);
         }
 
-        internal static bool TryApply(STNode node, CameraAcquisitionDefaults defaults)
+        private static bool TryApply(STNode node, CameraAcquisitionDefaults defaults)
         {
             if (!float.IsFinite(defaults.Gain) || defaults.Gain < 0 || defaults.AvgCount < 1 || !Enum.IsDefined(defaults.FlipMode))
                 return false;
@@ -142,23 +142,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             }
         }
 
-        internal static CopilotFlowCameraDefaults CaptureEffectiveDefaults(STNode node)
-        {
-            (float[] exposures, float gain, int averageCount, CVImageFlipMode flipMode, string calibrationName) values = node switch
-            {
-                CVCameraNode camera => ([camera.TempR, camera.TempG, camera.TempB], camera.Gain, camera.AvgCount, camera.FlipMode, camera.CalibTempName),
-                LVCameraNode camera => ([camera.ExpTime], camera.Gain, camera.AvgCount, camera.FlipMode, camera.CaliTempName),
-                LocalCameraNode camera => ([camera.ExpTime], camera.Gain, camera.AvgCount, camera.FlipMode, camera.CalibTempName),
-                AOILocatePixelsCameraNode camera => ([camera.ExpTime], camera.Gain, camera.AvgCount, camera.FlipMode, camera.CaliTempName),
-                AOIRegisterPixelsCameraNode camera => ([camera.ExpTime], camera.Gain, camera.AvgCount, camera.FlipMode, camera.CaliTempName),
-                AOILocAndRegPixelsCameraNode camera => ([camera.ExpTime], camera.Gain, camera.AvgCount, camera.FlipMode, camera.CaliTempName),
-                _ => throw new InvalidOperationException("This Flow node does not support camera acquisition defaults."),
-            };
-            return new CopilotFlowCameraDefaults(((IFlowDeviceNode)node).DeviceCode ?? string.Empty,
-                Array.AsReadOnly(values.exposures), values.gain, values.averageCount, values.flipMode.ToString(), values.calibrationName);
-        }
-
-        internal static bool SupportsDirectParameters(STNode node) => node is LVCameraNode or CVCameraNode or LocalCameraNode
+        private static bool SupportsDirectParameters(STNode node) => node is LVCameraNode or CVCameraNode or LocalCameraNode
             or AOILocatePixelsCameraNode or AOIRegisterPixelsCameraNode or AOILocAndRegPixelsCameraNode;
 
         private static bool IsValidExposure(double exposure) => double.IsFinite(exposure) && exposure > 0 && exposure <= float.MaxValue && (float)exposure > 0;

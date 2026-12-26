@@ -23,6 +23,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 
 namespace ColorVision.Engine.Services
 {
@@ -269,7 +270,7 @@ namespace ColorVision.Engine.Services
         }
     }
 
-    public abstract partial class DeviceService : ServiceObjectBase, IDisposable, ITreeViewItem, ICopilotBusinessContextSource
+    public abstract partial class DeviceService : ServiceObjectBase, IDisposable, ITreeViewItem
     {
         private static readonly ILog ConfigurationLog = LogManager.GetLogger(typeof(DeviceService));
         private static string RetiredConfigurationMessage => EngineLocalization.Get("原设备或配置库已失效，请关闭窗口后重新选择设备。");
@@ -280,22 +281,8 @@ namespace ColorVision.Engine.Services
         internal virtual object? ConfigurationIdentity => null;
 
         public virtual string Code { get; set; }
-        public virtual string SendTopic { get; set; }
-        public virtual string SubscribeTopic { get; set; }
-        private int _observedAliveState;
-        public virtual bool IsAlive
-        {
-            get => Volatile.Read(ref _observedAliveState) == 2;
-            set => Volatile.Write(ref _observedAliveState, value ? 2 : 1);
-        }
-        internal bool? ObservedIsAlive
-        {
-            get
-            {
-                int state = Volatile.Read(ref _observedAliveState);
-                return state == 0 ? null : state == 2;
-            }
-        }
+        private volatile bool _isAlive;
+        public virtual bool IsAlive { get => _isAlive; set => _isAlive = value; }
         public virtual DateTime LastAliveTime { get; set; }
         public ServiceTypes ServiceTypes => (ServiceTypes)SysResourceModel.Type;
 
@@ -308,8 +295,6 @@ namespace ColorVision.Engine.Services
         public ContextMenu ContextMenu { get; set; }
         [CommandDisplayAttribute("Property", Order = -6), BrowsableAttribute(false)]
         public RelayCommand PropertyCommand { get; set; }
-        [CommandDisplayAttribute("Ask Copilot", Order = -5), BrowsableAttribute(false)]
-        public RelayCommand AskCopilotCommand { get; set; }
         [CommandDisplayAttribute("Export", Order = -7), BrowsableAttribute(false)]
         public RelayCommand ExportCommand { get; set; }
         [CommandDisplayAttribute("Import", Order = -8), BrowsableAttribute(false)]
@@ -317,9 +302,7 @@ namespace ColorVision.Engine.Services
         [CommandDisplayAttribute("Copy", Order = -10), BrowsableAttribute(false)]
         public RelayCommand CopyCommand { get; set; }
 
-        [CommandDisplayAttribute("RestartService",Order =-2, CategoryOrder = 4), Browsable(false)]
-        [Category("MaintenanceDiagnostics")]
-        [Description("CommandRestartHint")]
+        [Browsable(false)]
         public RelayCommand RefreshCommand { get; set; }
 
         [CommandDisplayAttribute("ModifyConfiguration",Order =-3, CategoryOrder = 0)]
@@ -519,9 +502,6 @@ namespace ColorVision.Engine.Services
             return null;
         }
 
-        public abstract CopilotBusinessContextBundle CaptureCopilotContext();
-
-
         public event EventHandler<MsgRecord> MsgRecordChanged;
 
         public virtual void SetMsgRecordChanged(MsgRecord msgRecord)
@@ -591,8 +571,6 @@ namespace ColorVision.Engine.Services
         private static readonly ILog log = LogManager.GetLogger(typeof(DeviceService<T>));
         public T Config { get; set; }
         internal override object? ConfigurationIdentity => Config;
-        internal Action<string, string, string>? RestartRequest { get; set; }
-
 
         public override object GetConfig() => Config;
 
@@ -655,21 +633,23 @@ namespace ColorVision.Engine.Services
 
             PropertyCommand = new RelayCommand(parameter =>
             {
+                if (PropertyEditorHelper.IsOnlyVisibleCommand(this, nameof(EditCommand), nameof(DeleteCommand)) && EditCommand.CanExecute(null))
+                {
+                    EditCommand.Execute(null);
+                    return;
+                }
+
                 Window? owner = ResolveCommandWindow(parameter) ?? Application.Current.GetActiveWindow();
-                new DevicePropertyWindow(Name, Code, GetDeviceInfo(), DeleteCommand)
+                new DevicePropertyWindow(this)
                 {
                     Owner = owner,
                     WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner
                 }.ShowDialog();
             });
-            AskCopilotCommand = new RelayCommand(_ => AskCopilotAboutDevice());
             RefreshCommand = new RelayCommand(_ => TryConfigurationAction(Application.Current.GetActiveWindow(), Save));
             SaveCommand = RefreshCommand;
 
-            ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.RestartService, Command = RefreshCommand });
-            ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.Property, Command = PropertyCommand });
-            ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.Copilot_Ask, Command = AskCopilotCommand });
-
+            AddMenuAction(Properties.Resources.Property, "\uE713", PropertyCommand);
 
             Config = ServiceObjectBaseExtensions.TryDeserializeConfig<T>(SysResourceModel.Value);
 
@@ -677,32 +657,15 @@ namespace ColorVision.Engine.Services
             Config.Name = SysResourceModel.Name ?? string.Empty;
         }
 
-        public override CopilotBusinessContextBundle CaptureCopilotContext()
+        private protected void AddMenuAction(string header, string glyph, RelayCommand command)
         {
-            return CopilotDeviceContextFactory.Capture(this);
-        }
-
-        private void AskCopilotAboutDevice()
-        {
-            var bundle = CaptureCopilotContext();
-            var snapshot = new CopilotDeviceContextSnapshot
+            ContextMenu.Items.Add(new MenuItem
             {
-                SourceId = bundle.SourceId,
-                Title = bundle.Title,
-                ServiceName = Name ?? string.Empty,
-                ServiceCode = Code ?? string.Empty,
-                ServiceType = ServiceTypes.ToString(),
-            };
-            var result = CopilotBusinessContextCoordinator.DispatchDiagnosis(bundle, CopilotBusinessContextCoordinator.BuildDeviceDiagnosisPrompt(snapshot));
-            if (!result.WasSent)
-            {
-                MessageBox.Show(Application.Current.GetActiveWindow(), result.StatusMessage, "ColorVision", MessageBoxButton.OK,
-                    result.IsAvailable ? MessageBoxImage.Warning : MessageBoxImage.Information);
-            }
+                Header = header,
+                Icon = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets") },
+                Command = command
+            });
         }
-
-        public override string SendTopic { get => Config.SendTopic; set { Config.SendTopic = value; OnPropertyChanged(); } }
-        public override string SubscribeTopic { get => Config.SubscribeTopic; set { Config.SubscribeTopic = value; OnPropertyChanged(); } }
 
         public event EventHandler ConfigChanged;
 
@@ -769,8 +732,7 @@ namespace ColorVision.Engine.Services
             try
             {
                 if (!target.TryResolveRestart(this, out var route)) return;
-                if (RestartRequest is { } request) request(route.TypeCode, route.ParentCode, route.DeviceCode);
-                else _ = MqttRCService.GetInstance().TryRestartServices(route.TypeCode, route.ParentCode, route.DeviceCode,
+                _ = MqttRCService.GetInstance().TryRestartServices(route.TypeCode, route.ParentCode, route.DeviceCode,
                     () => target.IsCurrent(this));
             }
             catch (Exception error)

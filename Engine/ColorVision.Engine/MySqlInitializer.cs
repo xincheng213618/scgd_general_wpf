@@ -20,17 +20,9 @@ namespace ColorVision.Engine
 
         public override async Task InitializeAsync()
         {
-            WorkstationConfiguration.BeginStartup();
-            try
-            {
-                MySqlConnectionAttempt attempt = await MySqlControl.GetInstance().ConnectWithOutcomeAsync();
-                if (ServiceHostAvailable && attempt.IsCurrent && IsLocalMySqlHost(attempt.Host))
-                    await TryRepairLocalMySqlViaServiceHostAsync(attempt);
-            }
-            finally
-            {
-                WorkstationConfiguration.CompleteStartup();
-            }
+            MySqlConnectionAttempt attempt = await MySqlControl.GetInstance().ConnectWithOutcomeAsync();
+            if (ServiceHostAvailable && attempt.IsCurrent && IsLocalMySqlHost(attempt.Host))
+                await TryRepairLocalMySqlViaServiceHostAsync(attempt);
         }
 
         internal static bool ShouldRepairLocalConnection(MySqlConnectionAttempt attempt) =>

@@ -2,9 +2,9 @@
 knowledge_id: "projects.kb"
 knowledge_type: "reference"
 status: "current"
-summary: "ProjectKB 的宿主/独立启动依赖、Modbus/MES、Recipe 判定、背光修正、CSV 与按天生产统计和运行内查询记忆。"
+summary: "ProjectKB 的启动依赖、KB 算法本地执行与校正接线、Modbus/MES、Recipe 判定、背光修正、CSV 和生产统计。"
 aliases: ["Modbus 写 1 不触发 KB 测试","KB MES 返回 N 是成功吗","ProjectKB","ProjectKBWindow","KBItemMaster","KBItemMasterExtensions","KB CSV","KBLVSacle","KB生产统计","KB统计日期记忆","KBProductionStatisticsWindow","KB Socket","OpenSocketConfigCommand"]
-code_paths: ["Projects/ProjectKB/App.xaml.cs","Projects/ProjectKB/ProjectKBWindow.xaml.cs","Projects/ProjectKB/KBItemMasterExtensions.cs","Projects/ProjectKB/Modbus/","Projects/ProjectKB/MesDll.cs","Projects/ProjectKB/"]
+code_paths: ["Projects/ProjectKB/App.xaml.cs","Projects/ProjectKB/ProjectKBWindow.xaml.cs","Projects/ProjectKB/KBItemMasterExtensions.cs","Projects/ProjectKB/Modbus/","Projects/ProjectKB/MesDll.cs","Projects/ProjectKB/","Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Algorithm/AlgorithmKBNode.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/Local/LocalKeyboardExecution.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/Local/KeyboardAlgorithmLibrary.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/Local/KeyboardLayout.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/Local/KeyboardCalculation.cs","Engine/ColorVision.Engine/Templates/Jsons/KB/AlgorithmKB.cs"]
 related: ["projects.index","projects.capabilities"]
 ---
 
@@ -48,6 +48,24 @@ related: ["projects.index","projects.capabilities"]
 算法主记录有正的模板 ID `TId` 时，在原库键盘模板字典中按 ID 定位。原模板改名仍可找到，ID 失效则按缺模板处理。未记录有效 ID 的历史结果继续按原模板名称查找。读取使用模板当前保存的内容。
 
 流程启动时固定产品 SN，批次、结果、导出和 MES 都使用这个原值。结果处理中录入的下一个不同 SN 会保留在输入框。生成测试记录 txt 与生产汇总 txt 的文件名时，使用公共 Windows 文件名规范化规则处理非法字符。执行流程的 `Code` 继续使用独立时间戳，并与 MySQL 批次、诊断记录和完成回调保持一致。
+
+### KB 算法本地执行
+
+原“KB算法”流程节点和 KB 单文件调试都能在 ColorVision 进程内执行。关闭 CV 主服务后，仍需保留本机 `CVMainService_x64` 的安装注册、`plugin\Algorithm\CVAlgorithm.dll` 和配套依赖。数据库和 MQTT 继续使用。
+
+部署时同步更新 Engine 和随包的 `runtimes/win-x64/native/opencv_world401.dll`。如果相机或光谱使用后 KB 提示无法加载 DLL，检查 [OpenCV 4.0.1 的 photo 模块](../../02-developer-guide/engine-development/opencv-integration.md#opencv401-kb)。
+
+**单文件调试**可从算法分析台的“服务”页选择“键盘检测”，也可在 KB 历史结果上点击“调试”并选择文件。保留算法设备配置以确定模板库和历史归属。设备服务状态为“未知”时可计算，未授权时仍禁用。图像须能解码为 8/16 位单通道或三通道 RAW，例如 CVRAW、灰度 PNG 或 TIFF。选择已保存的键盘模板，点击运行或计算。单文件调试只在本机执行，缺少算法库、输入不适用或模板无效时直接提示，不向服务发起请求。
+
+调试结果以独立的 `KB_Raw` 写入所选设备的算法历史，不关联生产批次。分析台预览前 50 个键位的按键与光晕灰阶，缺失值显示为“—”。完整明细和标注图可在算法历史查看。
+
+**生产流程接线**
+
+1. 使用本地相机或“加载图片”提供方向已确定的 8/16 位单通道或三通道 RAW 帧。KB 节点的“图像文件”留空，选用键盘模板。持久化流程从批次所在库的字典 150 读取模板。
+2. KB 按模板顺序输出两行灰阶，第一行是按键，第二行是光晕。将 KB 输出接到校正节点，校正结果接实时 POI 的 `IN_CIE`，同一次 KB 输出另接 `IN_POI`。原校正和实时 POI 节点需在对应校正设备上启用“使用本地校正”。使用本地“校正+实时 POI”时，将 KB 输出同时接到 `IN_IMG` 和 `IN_POI`，并选择校正模板。
+3. ProjectKB 的亮度判定使用单通道亮度校正。验收时核对同批次的 `KB_Raw`、标注图、两行 CVRAW 与 `POI_Y_V2`，确认 `POISourceMasterId` 指向该 KB 主记录。每个键位保留按键和光晕两组读数及各自的有效像素数，空区域记录为 `PixNumber=0`、`Y=-1`。判定时由 ProjectKB 应用 `KeyScale` 和 `KBLVSacle`。
+
+流程节点自身的“图像文件”非空、输入帧不适用、模板无法匹配或算法库不可用时，节点仍会走原服务。已调用本地 SDK 后的失败不会再次发给服务。停服验收还需确认流程中其余节点均能本地执行，并检查是否有守护程序自动拉起服务。
 
 ## 界面主题
 

@@ -6,7 +6,6 @@ using System.ComponentModel;
 
 namespace ColorVision.UI.Tests;
 
-[Collection(AssemblyDiscoveryCollection.CollectionName)]
 public sealed class ImageExtensionDiscoveryTests
 {
     [Fact]

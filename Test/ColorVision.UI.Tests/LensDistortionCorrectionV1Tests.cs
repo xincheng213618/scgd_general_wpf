@@ -1,20 +1,13 @@
 using ColorVision.Algorithms;
 using ColorVision.Engine.FlowProcessing.Algorithms;
 using ColorVision.Engine.Services.Devices.Camera.Local;
-using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.BatchProcessing;
-using ColorVision.ImageEditor.EditorTools.Algorithms;
-using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.LensDistortionCorrection;
 using OpenCvSharp;
 using System.Buffers.Binary;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 
 namespace ColorVision.UI.Tests;
 
@@ -261,7 +254,7 @@ public sealed class LensDistortionCorrectionV1Tests
     [Fact]
     public async Task BatchAndFlowUseTheSameCatalogParametersAndProvider()
     {
-        BatchImageAlgorithmDefinition batch = BatchImageAlgorithms.CreateAll().Single(value => value.Descriptor?.Id == StandardAlgorithmIds.LensDistortionCorrection);
+        BatchImageAlgorithmDefinition batch = BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime).Single(value => value.Descriptor?.Id == StandardAlgorithmIds.LensDistortionCorrection);
         LensDistortionCorrectionParameters batchParameters = Assert.IsType<LensDistortionCorrectionParameters>(batch.Options);
         batchParameters.FxPixels = 50;
         batchParameters.FyPixels = 50;

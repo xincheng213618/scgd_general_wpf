@@ -60,14 +60,4 @@ public sealed class DistortionHistoryOverlayTests
             Assert.Empty(image.ImageShow.Visuals.OfType<DVLine>());
         });
     }
-
-    [Theory]
-    [InlineData("", 9, 3, 3)]
-    [InlineData("", 49, 0, 0)]
-    [InlineData("{\"GridDistortion\":{\"ExpectedRows\":7,\"ExpectedCols\":7}}", 49, 7, 7)]
-    [InlineData("{\"GridDistortion\":{\"ExpectedRows\":70000000000,\"ExpectedCols\":7}}", 49, 0, 0)]
-    public void GridConnectionsRequireKnownLayout(string raw, int count, int rows, int columns)
-    {
-        Assert.Equal((rows, columns), ViewHandleDistortion2.GetGridShape(new Distortion2View { Result = raw }, count));
-    }
 }

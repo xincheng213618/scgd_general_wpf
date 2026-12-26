@@ -154,7 +154,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
         public event EventHandler? Changed;
         public string Name => Target switch
         {
-            LumFourColorCorrectionTarget.SinglePoint => "单点",
+            LumFourColorCorrectionTarget.SinglePoint => EngineLocalization.Get("单点"),
             LumFourColorCorrectionTarget.Red => "R",
             LumFourColorCorrectionTarget.Green => "G",
             LumFourColorCorrectionTarget.Blue => "B",
@@ -178,7 +178,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
         public bool IsCameraEdited { get; private set; }
         public string CameraInputError { get; private set; } = string.Empty;
         public bool CanRestoreCamera => IsCameraEdited && acquiredCamera.HasValue;
-        public string CameraQuality => IsCameraEdited ? HasCameraMeasurement ? "手动值" : CameraInputError : HasCameraMeasurement ? "POI 测量" : "";
+        public string CameraQuality => IsCameraEdited ? HasCameraMeasurement ? EngineLocalization.Get("手动值") : CameraInputError : HasCameraMeasurement ? "POI 测量" : "";
         public float? CameraGain => Frame?.Gain;
         public string CameraExposure => Frame == null
             ? string.Empty
@@ -209,12 +209,30 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
         public string SpectrumDetailsHeading => IsReferenceEdited ? "原始光谱明细（仅供核对）" : "光谱明细";
         public string SpectrumMetadataHeading => IsReferenceEdited ? "原始记录（仅供核对）" : "测量记录";
         public string SpectrumQuality => IsReferenceEdited
-            ? HasSpectrumMeasurement ? "手动值" : ReferenceInputError
+            ? HasSpectrumMeasurement ? EngineLocalization.Get("手动值") : ReferenceInputError
             : !HasSpectrumMeasurement ? "" :
-            !SpectrumPeakAd.HasValue ? "IP 未知" : $"IP {SpectrumIpPercent:F2}% · {(LumFourColorDataChecks.SpectrumWarning(SpectrumPeakAd) == null ? "合格" : "待复核")}";
-        public string CameraState => HasCameraMeasurement ? IsCameraEdited ? "相机 · 手动" : "相机 ✓" : "相机 —";
-        public string SpectrumState => HasSpectrumMeasurement ? IsReferenceEdited ? "光谱 · 手动" : "光谱 ✓" : "光谱 —";
-        public string PoiDescription => Poi is PoiMeasurementPoint poi ? $"{(poi.Shape == PoiMeasurementShape.Circle ? "圆形" : "矩形")} · 中心 ({poi.X}, {poi.Y}) · {poi.Width} × {poi.Height} px" : "尚未绘制";
+            !SpectrumPeakAd.HasValue ? EngineLocalization.Get("IP 未知") :
+            LumFourColorDataChecks.SpectrumWarning(SpectrumPeakAd) == null
+                ? EngineLocalization.Format($"IP {SpectrumIpPercent:F2}% · 合格")
+                : EngineLocalization.Format($"IP {SpectrumIpPercent:F2}% · 待复核");
+        public string CameraState => !HasCameraMeasurement
+            ? EngineLocalization.Get(IsCameraEdited ? "相机 · 检查输入" : HasImage ? "相机 · 待绘制 POI" : "相机 · 待取图")
+            : IsCameraEdited ? EngineLocalization.Get("相机 · 手动") : EngineLocalization.Format($"相机 Y  {CameraY:G6}");
+
+        public string SpectrumState
+        {
+            get
+            {
+                if (!HasSpectrumMeasurement) return EngineLocalization.Get(IsReferenceEdited ? "光谱 · 检查输入" : "光谱 · 待采集");
+                if (IsReferenceEdited) return EngineLocalization.Get("光谱 · 手动");
+                if (!SpectrumCapturedAt.HasValue || LumFourColorDataChecks.SpectrumWarning(SpectrumPeakAd) != null)
+                    return EngineLocalization.Get("光谱 · 待复核");
+                return EngineLocalization.Format($"光谱 Y  {ReferenceY:G6}");
+            }
+        }
+        public string PoiDescription => Poi is PoiMeasurementPoint poi
+            ? EngineLocalization.Format($"{EngineLocalization.Get(poi.Shape == PoiMeasurementShape.Circle ? "圆形" : "矩形")} · 中心 ({poi.X}, {poi.Y}) · {poi.Width} × {poi.Height} px")
+            : EngineLocalization.Get("尚未绘制");
         public bool HasImage => Frame != null;
         public bool HasCameraMeasurement => CameraY.HasValue && CameraCieX.HasValue && CameraCieY.HasValue;
         public bool HasSpectrumMeasurement => ReferenceY.HasValue && ReferenceCieX.HasValue && ReferenceCieY.HasValue && (IsReferenceEdited || Spectrum.Count > 0);

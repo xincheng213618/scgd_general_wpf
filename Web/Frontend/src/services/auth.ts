@@ -7,16 +7,53 @@ import type {
 } from '../types/site'
 import { deleteJson, getJson, postJson, putJson } from './request'
 
-export function getSession(signal?: AbortSignal) {
-  return getJson<AuthSession>('/api/auth/session', signal, { discardIfAborted: signal })
+export async function getSession(signal?: AbortSignal) {
+  const session = await getJson<AuthSession>('/api/auth/session', signal, {
+    discardIfAborted: signal,
+    retryOnBadGateway: true,
+  })
+  if (typeof session?.authenticated !== 'boolean') throw new Error('无法确认登录状态')
+  return session
 }
 
-export function login(payload: { username: string; password: string; next?: string }) {
-  return postJson<AuthSession & { next?: string }>(
+type LoginSuccess = AuthSession & { authenticated: true; two_factor_required?: false; next: string }
+type PendingLogin = { authenticated: false; two_factor_required: true; expires_in: number; csrf_token: string }
+
+export function login(payload: { username: string; password: string; next?: string; remember?: boolean }) {
+  return postJson<LoginSuccess | PendingLogin>(
     '/api/auth/login',
     payload,
     { redirectOnUnauthorized: false },
   )
+}
+
+export function verifyLoginFactor(code: string) {
+  return postJson<LoginSuccess>('/api/auth/2fa/verify', { code }, { redirectOnUnauthorized: false })
+}
+
+export function cancelLoginFactor() {
+  return postJson('/api/auth/2fa/cancel', {}, { redirectOnUnauthorized: false })
+}
+
+interface FactorStatus {
+  enabled: boolean
+  remaining: number
+}
+
+export function getFactorStatus(signal: AbortSignal) {
+  return getJson<FactorStatus>('/api/account/2fa', signal)
+}
+
+export function beginFactorSetup(password: string) {
+  return postJson<{ uri: string; expires_in: number }>('/api/account/2fa/setup', { password })
+}
+
+export function cancelFactorSetup() {
+  return postJson('/api/account/2fa/cancel', {})
+}
+
+export function changeFactor(action: 'confirm' | 'disable' | 'recovery', code: string, password?: string) {
+  return postJson<FactorStatus & { recovery_codes: string[] }>(`/api/account/2fa/${action}`, { code, password })
 }
 
 export function register(payload: {

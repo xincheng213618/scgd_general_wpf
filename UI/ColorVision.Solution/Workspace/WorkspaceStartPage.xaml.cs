@@ -1,3 +1,5 @@
+using AvalonDock.Controls;
+using AvalonDock.Layout;
 using ColorVision.Solution.Editor;
 using log4net;
 using Microsoft.Web.WebView2.Core;
@@ -8,6 +10,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 
 namespace ColorVision.Solution.Workspace;
 
@@ -33,8 +36,23 @@ public partial class WorkspaceStartPage : UserControl, IDisposable
 
     private void FirstLoaded(object sender, RoutedEventArgs e)
     {
+        if (DataContext is LayoutDocumentPaneControl emptyPane)
+        {
+            ExpandEmptyPane(emptyPane);
+            return;
+        }
+
         Loaded -= FirstLoaded;
         if (!_disposed && IsVisible) AddressBox.Focus();
+    }
+
+    private static void ExpandEmptyPane(LayoutDocumentPaneControl pane)
+    {
+        // AvalonDock gives an empty pane a zero-sized cell. Expand only the last
+        // cell in the group, leaving split panes and saved dock lengths alone.
+        if (VisualTreeHelper.GetParent(pane) is not LayoutDocumentPaneGroupControl { Children.Count: 1 } group) return;
+        if (group.ColumnDefinitions is [{ Width.Value: 0 } column]) column.Width = new GridLength(1, GridUnitType.Star);
+        if (group.RowDefinitions is [{ Height.Value: 0 } row]) row.Height = new GridLength(1, GridUnitType.Star);
     }
 
     private async void Go_Click(object sender, RoutedEventArgs e) => await NavigateFromAddressAsync();
@@ -106,15 +124,25 @@ public partial class WorkspaceStartPage : UserControl, IDisposable
             return;
         }
 
+        // Only a real tab owns a browser and releases it on close.
+        var page = this;
+        if (DataContext is LayoutDocumentPaneControl host)
+        {
+            if (host.Model is not LayoutDocumentPane { Root: LayoutRoot layout, ChildrenCount: 0 } pane) return;
+            page = (WorkspaceStartPage)WorkspaceTabCommands.CreateBlankTab(layout, pane).Content;
+        }
+
+        await page.NavigateWebAsync(address);
+    }
+
+    private async Task NavigateWebAsync(Uri address)
+    {
+        AddressBox.Text = address.AbsoluteUri;
         SetStatus(null);
         try
         {
             if (_core is null) await InitializeBrowserAsync();
-            if (!_disposed && _core is not null)
-            {
-                AddressBox.Text = address.AbsoluteUri;
-                _core.Navigate(address.AbsoluteUri);
-            }
+            if (!_disposed) _core?.Navigate(address.AbsoluteUri);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException
             or System.Runtime.InteropServices.COMException or WebView2RuntimeNotFoundException)

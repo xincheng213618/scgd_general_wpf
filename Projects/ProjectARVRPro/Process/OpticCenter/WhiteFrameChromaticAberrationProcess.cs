@@ -62,7 +62,7 @@ public sealed class WhiteFrameChromaticAberrationViewResult
 
 public sealed class WhiteFrameChromaticAberrationProcess : ProcessWithRecipeBase<WhiteFrameChromaticAberrationProcessConfig, WhiteFrameChromaticAberrationRecipeConfig>
 {
-    private string OutputKey => KeyedTestResultDictionary.NormalizeKey(Config.OutputKey, "LCA");
+    internal string OutputKey => KeyedTestResultDictionary.NormalizeKey(Config.OutputKey, "LCA");
 
     public override Task<bool> Execute(IProcessExecutionContext ctx)
     {

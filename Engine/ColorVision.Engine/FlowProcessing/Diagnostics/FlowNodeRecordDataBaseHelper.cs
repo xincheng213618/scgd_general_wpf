@@ -632,13 +632,6 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             }
         }
 
-        internal static List<FlowNodeRecord> GetNodeRecordsForRuns(string nodeId, int[] batchIds, string[] serialNumbers)
-        {
-            EnsureInitialized();
-            using var db = CreateReadDb();
-            return SelectNodeRecordsForRuns(db.Queryable<FlowNodeRecord>(), nodeId, batchIds, serialNumbers).ToList();
-        }
-
         internal static ISugarQueryable<FlowNodeRecord> SelectNodeRecordsForRuns(
             ISugarQueryable<FlowNodeRecord> query, string nodeId, int[] batchIds, string[] serialNumbers)
         {

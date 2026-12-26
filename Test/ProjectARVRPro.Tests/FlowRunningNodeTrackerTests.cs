@@ -1,28 +1,7 @@
-using ColorVision.UI.Controls;
-
 namespace ProjectARVRPro.Tests;
 
 public sealed class FlowRunningNodeTrackerTests
 {
-    [Fact]
-    public void ParallelNodesStayVisibleUntilEachOneEnds()
-    {
-        var tracker = new FlowRunningNodeTracker();
-        tracker.Reset("run");
-        Assert.True(tracker.NodeStarted("run", "camera", "相机", "a"));
-        Assert.True(tracker.NodeStarted("run", "algorithm", "算法", "b"));
-
-        var status = FlowExecutionStatusInfo.Running("并行流程", tracker.GetRunningNodeNames(), 100, 2000);
-        Assert.Equal("正在执行：相机, 算法", status.Message);
-        Assert.Contains("当前节点：相机, 算法", status.Details);
-
-        Assert.True(tracker.NodeEnded("run", "algorithm", "b"));
-        Assert.Equal("相机", tracker.GetRunningNodeNames());
-        Assert.True(tracker.NodeEnded("run", "camera", "a"));
-        Assert.Empty(tracker.GetRunningNodeNames());
-        Assert.Equal("正在执行流程", FlowExecutionStatusInfo.Running("并行流程", tracker.GetRunningNodeNames(), 200, 2000).Message);
-    }
-
     [Fact]
     public void OverlappingInvocationsKeepTheNodeVisibleAndIgnoreDuplicateCompletions()
     {

@@ -27,6 +27,7 @@ namespace ProjectARVRPro.Exports
                 FindKeyedResult(_result.FieldOfViewTestResults, testScreenName, itemName) ??
                 FindKeyedResult(_result.BlackTestResults, testScreenName, itemName) ??
                 FindKeyedResult(_result.RingGhostTestResults, testScreenName, itemName) ??
+                FindKeyedResult(_result.LineGhostTestResults, testScreenName, itemName) ??
                 FindKeyedResult(_result.LuminanceChromaticityTestResults, testScreenName, itemName) ??
                 FindKeyedResult(_result.LuminanceChromaticityYWTestResults, testScreenName, itemName) ??
                 FindKeyedResult(_result.ChessboardTestResults, testScreenName, itemName) ??
@@ -37,8 +38,14 @@ namespace ProjectARVRPro.Exports
             if (keyedItem != null)
                 return keyedItem;
 
+            if (KeyedTestResultDictionary.TryGetValue(_result.CustomMTFTestResults, testScreenName, out var items) &&
+                KeyedTestResultDictionary.TryGetValue(items, itemName, out var metric))
+                return metric;
+
             object? screen = FindScreenObject(testScreenName);
-            return FindItem(screen, itemName);
+            return FindItem(screen, itemName) ??
+                FindKeyedResult(_result.DistortionTestResults, testScreenName, itemName) ??
+                FindKeyedResult(_result.OpticCenterTestResults, testScreenName, itemName);
         }
 
         public ObjectiveTestItem? FindAny(string testScreenName, params string[] itemNames)
@@ -81,13 +88,17 @@ namespace ProjectARVRPro.Exports
                     property.Name == nameof(ObjectiveTestResult.DynamicPoixyuvDatas) ||
                     property.Name == nameof(ObjectiveTestResult.DynamicScreenDefectResults) ||
                     property.Name == nameof(ObjectiveTestResult.DynamicMTFHV058TestResults) ||
+                    property.Name == nameof(ObjectiveTestResult.CustomMTFTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.MTFH07TestResults) ||
                     property.Name == nameof(ObjectiveTestResult.MTFV07TestResults) ||
                     property.Name == nameof(ObjectiveTestResult.LuminanceChromaticityTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.LuminanceChromaticityYWTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.FieldOfViewTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.BlackTestResults) ||
+                    property.Name == nameof(ObjectiveTestResult.DistortionTestResults) ||
+                    property.Name == nameof(ObjectiveTestResult.OpticCenterTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.RingGhostTestResults) ||
+                    property.Name == nameof(ObjectiveTestResult.LineGhostTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.DragGhostTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.ChessboardTestResults))
                     continue;

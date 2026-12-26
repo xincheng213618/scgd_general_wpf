@@ -650,7 +650,7 @@
     <value>Conoscope 设置</value>
   </data>
   <data name="TitleMvsCameraView" xml:space="preserve">
-    <value>MVS相机视图</value>
+    <value>MVS 观察相机</value>
   </data>
   <data name="TitleObservationCameraSettings" xml:space="preserve">
     <value>观察相机设置</value>
@@ -803,7 +803,7 @@
     <value>软触发</value>
   </data>
   <data name="LabelExposureMs" xml:space="preserve">
-    <value>曝光(ms)</value>
+    <value>曝光 (ms)</value>
   </data>
   <data name="LabelGain" xml:space="preserve">
     <value>增益</value>
@@ -833,19 +833,19 @@
     <value>测试区域</value>
   </data>
   <data name="TipCurrentModelApplies" xml:space="preserve">
-    <value>当前型号参数会直接作用到当前测试区域叠加。</value>
+    <value>选择直径或修改当前型号的标定参数后，预览会立即更新。</value>
   </data>
   <data name="LabelPixelType" xml:space="preserve">
-    <value>Pixel 类型</value>
+    <value>像素格式</value>
   </data>
   <data name="LabelSizeCoeff" xml:space="preserve">
-    <value>尺寸系数(mm/px)</value>
+    <value>尺寸系数 (mm/px)</value>
   </data>
   <data name="LabelCenterXPx" xml:space="preserve">
-    <value>中心 X(px)</value>
+    <value>圆心 X (px)</value>
   </data>
   <data name="LabelCenterYPx" xml:space="preserve">
-    <value>中心 Y(px)</value>
+    <value>圆心 Y (px)</value>
   </data>
   <data name="ColNumber" xml:space="preserve">
     <value>编号</value>
@@ -988,7 +988,7 @@
     <value>提示</value>
   </data>
   <data name="TestAreaSizeMustBePositive" xml:space="preserve">
-    <value>请输入大于 0 的测试区域尺寸。</value>
+    <value>请输入大于 0 的直径，最多保留 4 位小数。</value>
   </data>
   <data name="ObservationCameraSettings" xml:space="preserve">
     <value>观察相机设置</value>
@@ -1452,5 +1452,101 @@
   </data>
   <data name="SourceRequiresXyzChannels" xml:space="preserve">
     <value>Conoscope 需要完整的 XYZ 三通道色度数据。</value>
+  </data>
+  <data name="MvsDisconnected" xml:space="preserve">
+    <value>未连接</value>
+  </data>
+  <data name="MvsConnected" xml:space="preserve">
+    <value>已连接</value>
+  </data>
+  <data name="MvsStreaming" xml:space="preserve">
+    <value>采集中</value>
+  </data>
+  <data name="MvsStopping" xml:space="preserve">
+    <value>正在停止</value>
+  </data>
+  <data name="MvsNoDevice" xml:space="preserve">
+    <value>未发现相机</value>
+  </data>
+  <data name="MvsNoCs200" xml:space="preserve">
+    <value>未发现 CS200 相机</value>
+  </data>
+  <data name="MvsDriverError" xml:space="preserve">
+    <value>MVS 驱动不可用</value>
+  </data>
+  <data name="MvsDriverHint" xml:space="preserve">
+    <value>请检查海康 MVS 驱动，安装后重新查找设备。</value>
+  </data>
+  <data name="MvsConnectHint" xml:space="preserve">
+    <value>检查相机连接后，点击设备列表旁的刷新按钮。</value>
+  </data>
+  <data name="MvsFilterHint" xml:space="preserve">
+    <value>检查连接后刷新设备，或在设置中取消 CS200 筛选。</value>
+  </data>
+  <data name="MvsPreview" xml:space="preserve">
+    <value>相机预览</value>
+  </data>
+  <data name="MvsOpenHint" xml:space="preserve">
+    <value>打开设备并开始采集，即可查看实时画面。</value>
+  </data>
+  <data name="MvsStartHint" xml:space="preserve">
+    <value>设备已连接，点击“开始采集”查看实时画面。</value>
+  </data>
+  <data name="MvsWaiting" xml:space="preserve">
+    <value>正在等待相机返回图像…</value>
+  </data>
+  <data name="MvsOpenImage" xml:space="preserve">
+    <value>打开本地图像</value>
+  </data>
+  <data name="MvsParameters" xml:space="preserve">
+    <value>采集参数</value>
+  </data>
+  <data name="MvsDiameter" xml:space="preserve">
+    <value>直径</value>
+  </data>
+  <data name="MvsOverlayInfo" xml:space="preserve">
+    <value>直径 {0:0.##} px   ·   圆心 ({1:G}, {2:G})</value>
+  </data>
+  <data name="MvsShowControls" xml:space="preserve">
+    <value>展开相机控制面板</value>
+  </data>
+  <data name="MvsHideControls" xml:space="preserve">
+    <value>收起相机控制面板</value>
+  </data>
+  <data name="MvsImageCount" xml:space="preserve">
+    <value>图像数</value>
+  </data>
+  <data name="MvsExposureInvalid" xml:space="preserve">
+    <value>曝光时间须大于 0 且不超过 {0:G} ms。</value>
+  </data>
+  <data name="MvsInvalidNumber" xml:space="preserve">
+    <value>请输入有效数值。</value>
+  </data>
+  <data name="MvsAreaDiameters" xml:space="preserve">
+    <value>测试区域直径</value>
+  </data>
+  <data name="MvsNewDiameter" xml:space="preserve">
+    <value>新增直径</value>
+  </data>
+  <data name="MvsAdd" xml:space="preserve">
+    <value>添加</value>
+  </data>
+  <data name="MvsRemoveDiameter" xml:space="preserve">
+    <value>删除 {0:G} mm</value>
+  </data>
+  <data name="MvsNoDiameters" xml:space="preserve">
+    <value>添加直径后可显示测试区域</value>
+  </data>
+  <data name="MvsCalibration" xml:space="preserve">
+    <value>圆心与比例</value>
+  </data>
+  <data name="MvsDeviceOptions" xml:space="preserve">
+    <value>设备选项</value>
+  </data>
+  <data name="MvsPixelHint" xml:space="preserve">
+    <value>像素格式在下次打开设备时生效。</value>
+  </data>
+  <data name="MvsScaleInvalid" xml:space="preserve">
+    <value>尺寸系数须为非负数。</value>
   </data>
 </root>

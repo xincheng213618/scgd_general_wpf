@@ -1,4 +1,4 @@
-﻿<Window x:Class="ColorVision.Database.MySqlToolWindow"
+<Window x:Class="ColorVision.Database.MySqlToolWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -9,86 +9,147 @@
         xmlns:databaseProperties="clr-namespace:ColorVision.Database.Properties;assembly=ColorVision.Database"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance local:MySqlLocalServicesManager}"
-        Title="{x:Static properties:Resources.MysqlTool}" Height="620" Width="860" Background="{DynamicResource GlobalBackground}" Initialized="Window_Initialized">
+        Title="{x:Static properties:Resources.MysqlTool}" Height="650" Width="880" MinWidth="560" MinHeight="360"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
+        UseLayoutRounding="True" SnapsToDevicePixels="True" Initialized="Window_Initialized">
     <Window.Resources>
-        <local:SqlFileNameWithoutExtensionConverter x:Key="SqlFileNameWithoutExtensionConverter"/>
-        <Style TargetType="{x:Type TextBox}" BasedOn="{StaticResource TextBox.Small}">
-            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="ToolTip" Value="{ Binding Text,RelativeSource={RelativeSource Self}}"/>
+        <Style x:Key="ToolButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Margin" Value="0,0,8,6"/>
+            <Setter Property="Padding" Value="12,4"/>
+            <Setter Property="MinHeight" Value="30"/>
         </Style>
-        <Style TargetType="{x:Type TextBlock}" >
-            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
+        <Style x:Key="RowButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Margin" Value="6,0,0,0"/>
+            <Setter Property="Padding" Value="10,3"/>
+            <Setter Property="MinHeight" Value="26"/>
+            <Setter Property="MinWidth" Value="62"/>
+        </Style>
+        <Style x:Key="SortButton" TargetType="Button" BasedOn="{StaticResource RowButton}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+        </Style>
+        <DataTemplate x:Key="BackupDetails" DataType="{x:Type local:MysqlBack}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Viewbox Width="24" Height="28" Margin="0,2,14,0" VerticalAlignment="Top">
+                    <Grid Width="24" Height="28">
+                        <Path Stroke="{DynamicResource PrimaryBrush}" StrokeThickness="1.4" StrokeLineJoin="Round"
+                              Data="M3,2 L14,2 L21,9 L21,26 L3,26 Z M14,2 L14,9 L21,9"/>
+                        <TextBlock Text="SQL" FontSize="8" FontWeight="Bold" FontFamily="Segoe UI"
+                                   HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,4" Foreground="{DynamicResource PrimaryBrush}"/>
+                    </Grid>
+                </Viewbox>
+                <StackPanel Grid.Column="1">
+                    <TextBlock Text="{Binding Name}" ToolTip="{Binding FilePath}" TextWrapping="Wrap" FontSize="14"
+                               Foreground="{DynamicResource GlobalTextBrush}"/>
+                    <DockPanel Margin="0,4,0,0">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Content="{engine:EngineLang Key='在文件夹中显示'}" Command="{Binding SelectCommand}" Style="{StaticResource RowButton}"/>
+                            <Button Content="{engine:EngineLang Key='重命名'}" Click="RenameBackup_Click" Style="{StaticResource RowButton}" ToolTip="F2"/>
+                            <Border Width="1" Background="{DynamicResource ButtonBorderBrush}" Margin="12,4,6,4"/>
+                            <Button Content="{x:Static properties:Resources.Restore_Mysql}" Command="{Binding RestoreCommand}" Style="{StaticResource RowButton}"/>
+                        </StackPanel>
+                        <WrapPanel VerticalAlignment="Center" TextElement.Foreground="{DynamicResource SecondaryTextBrush}" TextElement.FontSize="12">
+                            <TextBlock Text="{Binding CreationTimeDisplay}" ToolTip="{x:Static properties:Resources.CreateDate}" Margin="0,1,16,1"/>
+                            <TextBlock Text="{Binding FileSizeDisplay}" ToolTip="{engine:EngineLang Key='文件大小'}" Margin="0,1,0,1"/>
+                        </WrapPanel>
+                    </DockPanel>
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="BackupRename" DataType="{x:Type local:MysqlBack}">
+            <StackPanel>
+                <TextBlock Text="{engine:EngineLang Key='备份名称（无需输入 .sql）：'}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,5"/>
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="{engine:EngineLang Key='保存'}" Style="{StaticResource RowButton}" Click="SaveRename_Click"
+                                CommandParameter="{Binding ElementName=RenameInput}"/>
+                        <Button Content="{engine:EngineLang Key='取消'}" Style="{StaticResource RowButton}" Click="CancelRename_Click"/>
+                    </StackPanel>
+                    <TextBox x:Name="RenameInput" TextWrapping="Wrap" VerticalContentAlignment="Center" MinHeight="28"
+                             Style="{StaticResource TextBox.Small}" Foreground="{DynamicResource GlobalTextBrush}"
+                             AutomationProperties.Name="{engine:EngineLang Key='重命名备份'}" Loaded="RenameInput_Loaded" KeyDown="RenameInput_KeyDown"/>
+                </DockPanel>
+            </StackPanel>
+        </DataTemplate>
+        <Style x:Key="BackupItem" TargetType="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="ContentTemplate" Value="{StaticResource BackupDetails}"/>
+            <Setter Property="ContextMenu" Value="{Binding ContextMenu}"/>
+            <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+            <EventSetter Event="PreviewMouseDown" Handler="BackupItem_PreviewMouseDown"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource CV.Border.Weak}" Background="Transparent">
+                            <Grid>
+                                <Border x:Name="Highlight" Background="{DynamicResource PrimaryBrush}" Opacity="0"/>
+                                <Border x:Name="SelectionMark" Background="{DynamicResource PrimaryBrush}" CornerRadius="2"
+                                        Width="3" Margin="0,10" HorizontalAlignment="Left" Visibility="Collapsed"/>
+                                <ContentPresenter Margin="14,10,12,10" HorizontalAlignment="Stretch"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Highlight" Property="Opacity" Value="0.045"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Highlight" Property="Opacity" Value="0.10"/>
+                                <Setter TargetName="SelectionMark" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
     </Window.Resources>
-    <Grid Margin="10">
+    <Grid Margin="16,14,16,16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
-
-        <WrapPanel Grid.Row="0">
-                <Button Content="{x:Static properties:Resources.MigrationBackup}" Command="{Binding BackupResourcesCommand}" Margin="0,0,5,0"/>
-                <Button Content="{x:Static properties:Resources.FullBackup}" Command="{Binding BackupAllResourcesCommand}" Margin="0,0,5,0"/>
-                <Button Content="{x:Static properties:Resources.LoadBackup}" Command="{Binding RestoreSelectCommand}" Background="Red" Foreground="White" Margin="0,0,5,0"/>
-                <Button Content="{x:Static properties:Resources.DataCleanup}" Click="OpenCleanupWindow_Click" Margin="0,0,5,0"/>
-                <Button x:Name="UpdateFlowNodesButton" Content="{engine:EngineLang Key='更新流程节点'}" Click="UpdateFlowNodes_Click" Margin="0,0,5,0"
-                        ToolTip="{engine:EngineLang Key='将当前数据库中的流程节点标识更新为当前版本，保留参数和连线'}"/>
-                <Button x:Name="InitializeTablesButton" Content="{x:Static databaseProperties:Resources.MenuMySqlInitTables}" Click="InitializeTables_Click" Background="Red" Foreground="White"/>
+        <WrapPanel>
+            <Button Content="{x:Static properties:Resources.MigrationBackup}" Command="{Binding BackupResourcesCommand}" Style="{StaticResource ToolButton}"/>
+            <Button Content="{x:Static properties:Resources.FullBackup}" Command="{Binding BackupAllResourcesCommand}" Style="{StaticResource ToolButton}"/>
+            <Button Content="{x:Static properties:Resources.LoadBackup}" Command="{Binding RestoreSelectCommand}" Style="{StaticResource ToolButton}"/>
+            <Button Content="{x:Static properties:Resources.DataCleanup}" Click="OpenCleanupWindow_Click" Style="{StaticResource ToolButton}"/>
+            <Button x:Name="InitializeTablesButton" Content="{x:Static databaseProperties:Resources.MenuMySqlInitTables}" Click="InitializeTables_Click"
+                    Style="{StaticResource ToolButton}" BorderBrush="{DynamicResource CV.Status.Error}"/>
         </WrapPanel>
-
-        <TextBlock x:Name="UpdateFlowNodesStatus" Grid.Row="1" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
-
-        <ListView Grid.Row="2" x:Name="listView1" Background="Transparent" Margin="0,10,0,0" Padding="0" BorderThickness="0" KeyDown="ListView1_KeyDown">
-                <ListView.ItemContainerStyle>
-                    <Style TargetType="{x:Type ListViewItem}" BasedOn="{StaticResource ListViewItemBaseStyle.Small}">
-                        <Setter Property="ContextMenu" Value="{Binding ContextMenu}"/>
-                    </Style>
-                </ListView.ItemContainerStyle>
-                <ListView.View>
-                    <GridView>
-                        <GridView.ColumnHeaderContainerStyle>
-                            <Style TargetType="{x:Type GridViewColumnHeader}" BasedOn="{StaticResource GridViewColumnHeaderBase}">
-                                <Setter Property="Visibility" Value="Visible"/>
-                                <Setter Property="Background" Value="Transparent"/>
-                                <Setter Property="BorderThickness" Value="0"/>
-                            </Style>
-                        </GridView.ColumnHeaderContainerStyle>
-                        <GridViewColumn Width="380">
-                            <GridViewColumn.Header>
-                                <GridViewColumnHeader x:Name="FileNameColumnHeader" Tag="Name" Content="{x:Static properties:Resources.FileName_Mysql}" Click="GridViewColumnHeader_Click"/>
-                            </GridViewColumn.Header>
-                            <GridViewColumn.CellTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding Name, Converter={StaticResource SqlFileNameWithoutExtensionConverter}}"/>
-                                </DataTemplate>
-                            </GridViewColumn.CellTemplate>
-                        </GridViewColumn>
-                        <GridViewColumn Width="180">
-                            <GridViewColumn.Header>
-                                <GridViewColumnHeader x:Name="CreationTimeColumnHeader" Tag="CreationTime" Content="{x:Static properties:Resources.CreateDate}" Click="GridViewColumnHeader_Click"/>
-                            </GridViewColumn.Header>
-                            <GridViewColumn.CellTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding CreationTimeDisplay}"/>
-                                </DataTemplate>
-                            </GridViewColumn.CellTemplate>
-                        </GridViewColumn>
-                        <GridViewColumn Width="230" Header="{x:Static properties:Resources.Restore_Mysql}">
-                            <GridViewColumn.CellTemplate>
-                                <DataTemplate>
-                                    <StackPanel Orientation="Horizontal">
-                                        <Button Content="{x:Static properties:Resources.Restore_Mysql}" Command="{Binding RestoreCommand}" Margin="0,0,5,0"/>
-                                        <Button Content="{x:Static properties:Resources.Selected}" Command="{Binding SelectCommand}" Margin="0,0,5,0"/>
-                                        <Button Content="{engine:EngineLang Key='重命名'}" Tag="{Binding}" Click="RenameBackup_Click"/>
-                                    </StackPanel>
-                                </DataTemplate>
-                            </GridViewColumn.CellTemplate>
-                        </GridViewColumn>
-                    </GridView>
-                </ListView.View>
-        </ListView>
+        <DockPanel Grid.Row="1" Margin="0,10,0,8">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="TimeSort" Tag="CreationTime" Style="{StaticResource SortButton}" Click="Sort_Click"/>
+                <Button x:Name="NameSort" Tag="Name" Style="{StaticResource SortButton}" Click="Sort_Click"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="{engine:EngineLang Key='备份文件'}" FontSize="16" FontWeight="SemiBold"/>
+                <TextBlock Text="{Binding Items.Count, ElementName=BackupList}" Margin="8,0,0,0" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+            </StackPanel>
+        </DockPanel>
+        <Border Grid.Row="2" BorderBrush="{DynamicResource ButtonBorderBrush}" BorderThickness="1" CornerRadius="7" Padding="1">
+            <Grid>
+                <ListBox x:Name="BackupList" Background="Transparent" BorderThickness="0" Padding="0" SelectionMode="Single"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="False"
+                         ItemContainerStyle="{StaticResource BackupItem}" KeyDown="BackupList_KeyDown" SelectionChanged="BackupList_SelectionChanged"/>
+                <TextBlock Text="{engine:EngineLang Key='暂无备份文件'}" Foreground="{DynamicResource SecondaryTextBrush}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasItems, ElementName=BackupList}" Value="False">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+        </Border>
     </Grid>
 </Window>

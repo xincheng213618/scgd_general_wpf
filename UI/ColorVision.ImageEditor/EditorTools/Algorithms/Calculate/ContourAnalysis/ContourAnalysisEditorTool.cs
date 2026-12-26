@@ -81,6 +81,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ContourAnalys
             AlgorithmResult result;
             try
             {
+                LocalAlgorithmPreferences.Current.Commit(parameters);
                 Progress<AlgorithmProgress> progress = new(value => progressWindow.Report(value));
                 result = await image.AlgorithmRuntime.Runner.RunAsync(new AlgorithmRunRequest
                 {
@@ -159,7 +160,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ContourAnalys
 
         private static ContourAnalysisParameters? EditParameters()
         {
-            ContourAnalysisParameters parameters = new();
+            var parameters = LocalAlgorithmPreferences.Current.Create<ContourAnalysisParameters>();
             PropertyEditorWindow window = new(parameters)
             {
                 Title = LocalizedText.Get("轮廓提取参数"),

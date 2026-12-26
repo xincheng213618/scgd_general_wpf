@@ -1,190 +1,84 @@
-using LocalizedText = global::ColorVision.ImageEditor.DisplayText;
 using ColorVision.Algorithms;
 using ColorVision.ImageEditor.Algorithms;
-using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageComparison;
-using Microsoft.Win32;
 using System;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
-using System.Windows.Media.Imaging;
 
-namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageRegistration
+namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageRegistration;
+
+/// <summary>Registers a moving image against the captured reference. The workbench owns successful results.</summary>
+internal static class ImageRegistrationEditorTool
 {
-    /// <summary>ImageView adapter for strict two-input local registration.</summary>
-    public sealed class ImageRegistrationEditorTool
+    internal static async Task ExecuteAsync(ImageProcessingContext image, string movingPath, ImageRegistrationParameters parameters,
+        string? presetId, Action<AlgorithmResult, Func<AlgorithmResult, Window>> present)
     {
-        private readonly ImageProcessingContext _image;
-        private readonly DrawEditorContext? _draw;
-        private readonly Guid _ownerId = Guid.NewGuid();
+        var owner = AlgorithmAnalysisWindowOwner.Capture();
+        Guid document = image.DocumentInstanceId;
+        var reference = ImageAlgorithmInputFactory.Acquire(image, "reference");
+        using var referenceBuffer = reference.Image;
+        var moving = await Task.Run(() => ImageComparisonEditorTool.Load(movingPath));
+        if (!long.TryParse(reference.SourceRevision, NumberStyles.Integer, CultureInfo.InvariantCulture, out long revision)
+            || image.IsDisposed || image.DocumentInstanceId != document || !image.IsCurrentImageRevision(revision))
+            throw new InvalidOperationException(DisplayText.Get("当前图像在创建配准快照时已改变，请重试。"));
 
-        public ImageRegistrationEditorTool(ImageProcessingContext image, DrawEditorContext? draw = null)
+        using var movingBuffer = ImageAlgorithmInputFactory.Copy(moving);
+        var movingInput = new AlgorithmInput
         {
-            _image = image ?? throw new ArgumentNullException(nameof(image));
-            _draw = draw;
-        }
-
-        public async Task ExecuteAsync()
+            Name = "moving",
+            Image = movingBuffer,
+            Ownership = AlgorithmInputOwnership.Transferred,
+            SourceUri = Path.GetFullPath(movingPath),
+            ColorSpace = "encoded-device-values",
+        };
+        var invocation = new AlgorithmInvocation
         {
-            ImageRegistrationParametersWindow parametersWindow = new(_image.AlgorithmRuntime.Catalog) { Owner = Application.Current.GetActiveWindow() };
-            if (parametersWindow.ShowDialog() != true) return;
-            OpenFileDialog dialog = new()
-            {
-                Title = LocalizedText.Get("选择 moving 图像"),
-                Filter = "图像文件|*.bmp;*.gif;*.ico;*.jpg;*.jpeg;*.png;*.tif;*.tiff;*.webp|所有文件|*.*",
-                CheckFileExists = true,
-                Multiselect = false,
-            };
-            if (dialog.ShowDialog(Application.Current.GetActiveWindow()) != true) return;
-            await ExecuteAsync(dialog.FileName, parametersWindow.Parameters, parametersWindow.PresetId);
-        }
-
-        internal async Task ExecuteAsync(string movingPath, ImageRegistrationParameters parameters, string? presetId = null)
+            AlgorithmId = StandardAlgorithmIds.ImageRegistration,
+            ParameterSchemaVersion = parameters.SchemaVersion,
+            Parameters = AlgorithmJson.ToElement(parameters),
+            PresetId = presetId,
+            Inputs =
+            [
+                new AlgorithmInputReference("reference", Revision: reference.SourceRevision),
+                new AlgorithmInputReference("moving", Uri: movingInput.SourceUri),
+            ],
+        };
+        using var cancellation = ImageAlgorithmAnalysisSession.Begin(image, document, revision, Guid.NewGuid(), invocation.InvocationId);
+        ImageAlgorithmProgressWindow? progress = null;
+        AlgorithmResult? result = null;
+        try
         {
-            ArgumentException.ThrowIfNullOrWhiteSpace(movingPath);
-            ArgumentNullException.ThrowIfNull(parameters);
-            Guid documentId = _image.DocumentInstanceId;
-            AlgorithmInput? referenceInput = null;
-            AlgorithmInput? movingInput = null;
-            try
+            if (cancellation.IsCancellationRequested) return;
+            progress = new ImageAlgorithmProgressWindow(DisplayText.Get("图像配准"), cancellation);
+            if (!owner.TryAssign(progress)) return;
+            progress.ShowDelayed();
+            result = await image.AlgorithmRuntime.Runner.RunAsync(new AlgorithmRunRequest
             {
-                referenceInput = ImageAlgorithmInputFactory.Acquire(_image, "reference");
-                BitmapSource movingSnapshot = await Task.Run(() => ImageComparisonEditorTool.Load(movingPath));
-                movingInput = new AlgorithmInput
-                {
-                    Name = "moving",
-                    Image = ImageAlgorithmInputFactory.Copy(movingSnapshot),
-                    Ownership = AlgorithmInputOwnership.Transferred,
-                    SourceUri = Path.GetFullPath(movingPath),
-                    ColorSpace = "encoded-device-values",
-                };
-            }
-            catch (Exception exception)
-            {
-                referenceInput?.Image.Dispose();
-                movingInput?.Image.Dispose();
-                MessageBox.Show(Application.Current.GetActiveWindow(), exception.Message, LocalizedText.Get("图像配准"), MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
-            }
-
-            if (!long.TryParse(referenceInput.SourceRevision, NumberStyles.Integer, CultureInfo.InvariantCulture, out long sourceRevision)
-                || !_image.IsCurrentImageRevision(sourceRevision))
-            {
-                referenceInput.Image.Dispose();
-                movingInput.Image.Dispose();
-                MessageBox.Show(Application.Current.GetActiveWindow(), LocalizedText.Get("当前图像在创建配准快照时已改变，请重试。"), LocalizedText.Get("图像配准"), MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
-
-            AlgorithmInvocation baseInvocation = AlgorithmInvocation.Create(StandardAlgorithmIds.ImageRegistration, parameters);
-            AlgorithmInvocation invocation = new()
-            {
-                InvocationId = baseInvocation.InvocationId,
-                AlgorithmId = baseInvocation.AlgorithmId,
-                ParameterSchemaVersion = baseInvocation.ParameterSchemaVersion,
-                Parameters = baseInvocation.Parameters,
-                PresetId = presetId,
-                Inputs =
-                [
-                    new AlgorithmInputReference("reference", Revision: referenceInput.SourceRevision),
-                    new AlgorithmInputReference("moving", Uri: movingInput.SourceUri),
-                ],
-            };
-            using CancellationTokenSource cancellation = ImageAlgorithmAnalysisSession.Begin(_image, documentId, sourceRevision, _ownerId, invocation.InvocationId);
-            ImageAlgorithmProgressWindow progressWindow;
-            try
-            {
-                progressWindow = new ImageAlgorithmProgressWindow("图像配准", cancellation) { Owner = Application.Current.GetActiveWindow() };
-                progressWindow.Show();
-            }
-            catch (Exception exception)
-            {
-                referenceInput.Image.Dispose();
-                movingInput.Image.Dispose();
-                ImageAlgorithmAnalysisSession.Release(_image, invocation.InvocationId);
-                MessageBox.Show(Application.Current.GetActiveWindow(), exception.Message, LocalizedText.Get("图像配准"), MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
-            }
-
-            AlgorithmResult result;
-            try
-            {
-                Progress<AlgorithmProgress> progress = new(value => progressWindow.Report(value));
-                result = await _image.AlgorithmRuntime.Runner.RunAsync(new AlgorithmRunRequest
-                {
-                    Invocation = invocation,
-                    Inputs = [referenceInput, movingInput],
-                    RequiredCapabilities = AlgorithmHostCapabilities.Interactive | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.MultiInput,
-                    Progress = progress,
-                }, cancellation.Token);
-            }
-            catch (Exception exception)
-            {
-                referenceInput.Image.Dispose();
-                movingInput.Image.Dispose();
-                ImageAlgorithmAnalysisSession.Release(_image, invocation.InvocationId);
-                if (!progressWindow.WasCancelled)
-                    MessageBox.Show(progressWindow.Owner, exception.Message, LocalizedText.Get("图像配准"), MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
-            }
-            finally
-            {
-                progressWindow.Complete();
-                ImageAlgorithmAnalysisSession.CompleteRun(_image, invocation.InvocationId, cancellation);
-            }
-
-            if (result.Status == AlgorithmResultStatus.Cancelled || progressWindow.WasCancelled)
-            {
-                result.Dispose();
-                ImageAlgorithmAnalysisSession.Release(_image, invocation.InvocationId);
-                return;
-            }
-            if (!ImageAlgorithmAnalysisSession.IsCurrent(_image, documentId, sourceRevision, invocation.InvocationId))
-            {
-                result.Dispose();
-                ImageAlgorithmAnalysisSession.Release(_image, invocation.InvocationId);
-                return;
-            }
+                Invocation = invocation,
+                Inputs = [reference, movingInput],
+                RequiredCapabilities = AlgorithmHostCapabilities.Interactive | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.MultiInput,
+                Progress = new Progress<AlgorithmProgress>(progress.Report),
+            }, cancellation.Token);
+            progress.Complete();
+            if (result.Status == AlgorithmResultStatus.Cancelled || cancellation.IsCancellationRequested
+                || !ImageAlgorithmAnalysisSession.IsCurrent(image, document, revision, invocation.InvocationId)) return;
             if (result.Status != AlgorithmResultStatus.Succeeded)
-            {
-                string message = string.Join(Environment.NewLine, result.Failures.Select(failure => $"[{failure.Code}] {failure.Message}"));
-                result.Dispose();
-                ImageAlgorithmAnalysisSession.Release(_image, invocation.InvocationId);
-                MessageBox.Show(progressWindow.Owner, message, LocalizedText.Get("图像配准失败"), MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
-            }
-            if (!ImageAlgorithmAnalysisSession.CanPresent(_image, documentId, sourceRevision, invocation.InvocationId, out Window? previous))
-            {
-                result.Dispose();
-                ImageAlgorithmAnalysisSession.Release(_image, invocation.InvocationId);
-                return;
-            }
+                throw new InvalidDataException(string.Join(Environment.NewLine, result.Failures.Select(f => $"[{f.Code}] {f.Message}")));
 
-            previous?.Close();
-            ImageRegistrationResultWindow resultWindow;
-            try
-            {
-                resultWindow = new ImageRegistrationResultWindow(result, Path.GetFileName(movingPath), _image, _draw) { Owner = Application.Current.GetActiveWindow() };
-            }
-            catch (Exception exception)
-            {
-                result.Dispose();
-                ImageAlgorithmAnalysisSession.Release(_image, invocation.InvocationId);
-                MessageBox.Show(Application.Current.GetActiveWindow(), exception.Message, LocalizedText.Get("图像配准结果"), MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
-            }
-            if (!ImageAlgorithmAnalysisSession.Present(_image, invocation.InvocationId, resultWindow))
-            {
-                resultWindow.Close();
-                result.Dispose();
-                ImageAlgorithmAnalysisSession.Release(_image, invocation.InvocationId);
-                return;
-            }
-            resultWindow.Show();
+            string movingName = Path.GetFileName(movingPath);
+            present(result, value => new ImageRegistrationResultWindow(value, movingName));
+            result = null;
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        finally
+        {
+            result?.Dispose();
+            progress?.Complete();
+            ImageAlgorithmAnalysisSession.CompleteRun(image, invocation.InvocationId, cancellation);
+            ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId);
         }
     }
 }

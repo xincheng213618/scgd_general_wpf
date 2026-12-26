@@ -21,9 +21,6 @@ namespace ColorVision.ImageEditor.Algorithms
     {
         public const int DefaultMaximumSamples = 100_000;
         public const int AbsoluteMaximumSamples = 1_000_000;
-        public const int ExecutionMaximumSamples = 50_000;
-        public const int MaximumPathPoints = 4_096;
-        public const long MaximumEstimatedResultBytes = 64L * 1024 * 1024;
 
         [DisplayName("采样间距 (px)")]
         [Description("沿折线累计像素距离采样；开放路径始终包含首尾点。")]
@@ -47,7 +44,7 @@ namespace ColorVision.ImageEditor.Algorithms
         public bool IncludeAlpha { get; set; } = true;
 
         [DisplayName("最大采样点数")]
-        [Description("V1 持久契约允许到 1000000；实际执行仍受当前资源和结果字节预算限制。")]
+        [Description("按路径长度和采样间距检查采样点数，允许设置 2 到 1000000。")]
         public int MaximumSamples { get; set; } = DefaultMaximumSamples;
 
         public override AlgorithmValidationResult Validate()

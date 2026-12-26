@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -7,17 +6,7 @@ namespace ColorVision.Copilot
 {
     public sealed class CopilotInspectGitWorkingTreeTool : ICopilotFrameworkApprovedTool, ICopilotFrameworkContextualApprovalPresentation, ICopilotAgentDrivenTool
     {
-        private readonly CopilotGitWorkingTreeInspectionService _service;
-
-        public CopilotInspectGitWorkingTreeTool()
-            : this(new CopilotGitWorkingTreeInspectionService())
-        {
-        }
-
-        internal CopilotInspectGitWorkingTreeTool(CopilotGitWorkingTreeInspectionService service)
-        {
-            _service = service ?? throw new ArgumentNullException(nameof(service));
-        }
+        private readonly CopilotGitWorkingTreeInspectionService _service = new();
 
         public string Name => "InspectGitWorkingTree";
 
@@ -44,7 +33,7 @@ namespace ColorVision.Copilot
         public bool IsAvailable(CopilotAgentRequest request) => request != null
             && request.Mode != CopilotAgentMode.Chat
             && OperatingSystem.IsWindows()
-            && (request.SearchRootPaths.Any() || request.WritableLocalRootPaths.Any())
+            && (request.SearchRootPaths.Count > 0 || request.WritableLocalRootPaths.Count > 0)
             && CopilotToolIntentPolicy.NeedsGitWorkingTreeInspection(request);
 
         public Task<CopilotToolResult> ExecuteAsync(

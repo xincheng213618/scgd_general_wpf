@@ -1,0 +1,51 @@
+<Window x:Class="ColorVision.ImageEditor.EditorTools.Filters.GrayGainWindow" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:ColorVision.ImageEditor"
+        Title="{local:DisplayText Key='灰度增益曲线'}" WindowStartupLocation="CenterOwner"
+        Width="580" Height="462" MinWidth="502" MinHeight="418" ShowInTaskbar="False"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}">
+    <Grid Margin="18,16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <DockPanel VerticalAlignment="Center">
+            <CheckBox x:Name="Preview" DockPanel.Dock="Right" VerticalAlignment="Center" IsChecked="True"
+                      Content="{local:DisplayText Key='预览增益'}" Click="PreviewChanged"/>
+            <TextBlock Text="{local:DisplayText Key='作用范围'}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+            <ComboBox x:Name="Scope" MinWidth="132" MaxWidth="280" HorizontalAlignment="Left" VerticalContentAlignment="Center">
+                <ComboBoxItem Content="{local:DisplayText Key='整幅图像'}"/>
+                <ComboBoxItem Content="{local:DisplayText Key='选中区域'}"/>
+            </ComboBox>
+        </DockPanel>
+        <Border Grid.Row="1" Background="#141D2A" Margin="0,14,0,10" CornerRadius="6" Padding="48,16,21,26">
+            <Canvas x:Name="Plot" Background="Transparent" Cursor="Cross" Focusable="True"
+                    SizeChanged="PlotSizeChanged" MouseLeftButtonDown="StartDrag" MouseMove="Drag"
+                    MouseLeftButtonUp="EndDrag" MouseRightButtonDown="RemoveAnchor" KeyDown="EditKey"/>
+        </Border>
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="LevelLabel" MinWidth="90" VerticalAlignment="Center" FontWeight="SemiBold"/>
+            <Slider x:Name="Gain" Grid.Column="1" Margin="6,0,12,0" VerticalAlignment="Center" Minimum="0.1" Maximum="20"
+                    SmallChange="0.01" LargeChange="0.1" ValueChanged="ChangeGain" AutomationProperties.Name="{local:DisplayText Key='增益'}"/>
+            <TextBlock x:Name="GainLabel" Grid.Column="2" MinWidth="74" TextAlignment="Right" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        </Grid>
+        <TextBlock Grid.Row="3" Opacity="0.78" Margin="0,10,0,16" TextWrapping="Wrap"
+                   Text="{local:DisplayText Key='单击添加锚点，拖动调整，右键删除。仅影响显示，测量使用原始数据。'}"/>
+        <DockPanel Grid.Row="4" LastChildFill="False">
+            <Button Content="{local:DisplayText Key='载入曲线'}" Click="LoadCurve" Padding="10,5" Margin="0,0,6,0"/>
+            <Button Content="{local:DisplayText Key='保存曲线'}" Click="SaveCurve" Padding="10,5" Margin="0,0,6,0"/>
+            <Button Content="{local:DisplayText Key='重置'}" Click="ResetCurve" Padding="10,5"/>
+            <Button Content="{local:DisplayText Key='应用'}" DockPanel.Dock="Right" Click="Accept" IsDefault="True" MinWidth="72" Padding="10,5" Margin="8,0,0,0"/>
+            <Button Content="{local:DisplayText Key='取消'}" DockPanel.Dock="Right" IsCancel="True" MinWidth="72" Padding="10,5"/>
+        </DockPanel>
+    </Grid>
+</Window>

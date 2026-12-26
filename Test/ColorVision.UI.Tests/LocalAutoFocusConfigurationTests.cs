@@ -4,17 +4,21 @@ using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Camera.Templates.AutoFocus;
 using ColorVision.Engine.Services.PhyCameras.Configs;
-using ColorVision.Engine.Templates;
-using ColorVision.Themes;
+using cvColorVision;
 using Newtonsoft.Json;
 using System.IO;
-using System.Windows;
-using System.Windows.Controls;
 
 namespace ColorVision.UI.Tests;
 
 public class LocalAutoFocusConfigurationTests
 {
+    private sealed class TempDirectory : IDisposable
+    {
+        private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("AutoFocus-");
+        public string Path => directory.FullName;
+        public void Dispose() => directory.Delete(recursive: true);
+    }
+
     private static AutoFocusParam Example() => new()
     {
         MinPosition = 120000, MaxPosition = 150000, CurStep = 5000, Forwardparam = 500,
@@ -77,114 +81,6 @@ public class LocalAutoFocusConfigurationTests
         foreach (int invalid in new[] { -1, 0, 30001 })
             Assert.Throws<ArgumentException>(() => (value with { MaxDiffStepOverride = invalid }).Build(new MotorConfig()));
     }
-
-    [Fact]
-    public void EditorImportsLegacySelectionAndKeepsLocalPresetsAndDeviceSettingsSeparate() => WpfTestHost.Invoke(() =>
-    {
-        var dictionaries = ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase)
-            .Select(uri => new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) }).ToArray();
-        foreach (var dictionary in dictionaries) Application.Current.Resources.MergedDictionaries.Add(dictionary);
-        var previous = TemplateAutoFocus.Params;
-        string database = Path.Combine(Path.GetTempPath(), $"focus-{Guid.NewGuid():N}.db");
-        var store = new LocalTemplateStore(database);
-        var display = new DisplayCameraConfig { AutoFocusTemplateIndex = 1 };
-        var original = Example();
-        try
-        {
-            TemplateAutoFocus.Params = [new("Unused", new AutoFocusParam()), new("AutoFocus1", original)];
-            var editor = new LocalAutoFocusConfigurationWindow(display, new MotorConfig(), store)
-            {
-                WindowStartupLocation = WindowStartupLocation.Manual, ShowInTaskbar = false, ShowActivated = false, Left = -10000, Top = -10000
-            };
-            try
-            {
-                editor.Show();
-                editor.UpdateLayout();
-                Assert.Equal("150", editor.Fine.Text);
-                Assert.Contains("34–68", editor.PreviewText.Text);
-                Assert.Equal("300", editor.TimeoutSeconds.Text);
-                Assert.True(editor.TryRead(out var initial, out _));
-                Assert.Equal(LocalAutoFocusParameters.FromTemplate(original), initial);
-                Assert.False(editor.Advanced.IsExpanded);
-                editor.Advanced.IsExpanded = true;
-                editor.UpdateLayout();
-                Assert.True(editor.TimeoutSeconds.IsVisible);
-                editor.Fine.Text = "1000";
-                Assert.Contains("6–11", editor.PreviewText.Text);
-                editor.Swing.Text = "600";
-                Assert.Equal("1000", editor.Fine.Text);
-                editor.LinkButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Assert.Equal("180", editor.Fine.Text);
-                editor.Fine.Text = "invalid";
-                Assert.False(editor.ApplyButton.IsEnabled);
-                editor.Fine.Text = "1000";
-                editor.TimeoutSeconds.Text = "0";
-                Assert.False(editor.ApplyButton.IsEnabled);
-                editor.TimeoutSeconds.Text = (300.001m).ToString();
-                Assert.True(editor.ApplyButton.IsEnabled);
-                editor.SaveAsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                editor.PresetName.Text = "Test";
-                editor.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                var saved = Assert.Single(store.List(LocalAutoFocusConfigurationWindow.TemplateKind));
-                editor.Sources.SelectedIndex = 1;
-                editor.Sources.SelectedIndex = 0;
-                Assert.Equal("150", editor.Fine.Text);
-                editor.Sources.SelectedIndex = editor.Sources.Items.Count - 1;
-                Assert.True(editor.TryRead(out var loaded, out _));
-                Assert.Equal(1000, loaded.MaxDiffStepOverride);
-                Assert.Equal(300001, loaded.Timeout);
-                Assert.Equal(loaded, LocalAutoFocusParameters.FromJson(saved.Payload));
-                Assert.Equal(500, original.Forwardparam);
-                Assert.Equal(300000, original.nTimeout);
-            }
-            finally { editor.Close(); }
-            Assert.Empty(display.LocalAutoFocusJson);
-            Assert.False(display.UseLocalAutoFocus);
-            Assert.Equal(1, display.AutoFocusTemplateIndex);
-            LocalAutoFocusConfigurationWindow NodeEditor(string json) => new(display, new MotorConfig(), store, json)
-            {
-                WindowStartupLocation = WindowStartupLocation.Manual, ShowInTaskbar = false, ShowActivated = false, Left = -10000, Top = -10000
-            };
-            var custom = NodeEditor(string.Empty);
-            custom.Loaded += (_, _) =>
-            {
-                custom.Fine.Text = "320";
-                custom.ApplyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            };
-            Assert.True(custom.ShowDialog());
-            Assert.Equal(320, LocalAutoFocusParameters.FromJson(custom.NodeJson).MaxDiffStepOverride);
-            var follow = NodeEditor(custom.NodeJson!);
-            follow.Loaded += (_, _) =>
-            {
-                follow.RestoreDeviceButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                follow.ApplyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            };
-            Assert.True(follow.ShowDialog());
-            Assert.Equal(string.Empty, follow.NodeJson);
-            Assert.Empty(display.LocalAutoFocusJson);
-            TemplateAutoFocus.Params = [];
-            var motor = new MotorConfig { MinPosition = 100, MaxPosition = 200, FindFuncModel = FindFuncModel.FindDichotomy };
-            var firstRun = new LocalAutoFocusConfigurationWindow(display, motor, store);
-            try
-            {
-                Assert.True(firstRun.TryRead(out var defaults, out var settings));
-                Assert.Equal((100, 200), (settings.Minimum, settings.Maximum));
-                Assert.Equal(Visibility.Collapsed, firstRun.StopPanel.Visibility);
-                firstRun.Fine.Text = "5";
-                Assert.True(firstRun.TryRead(out var changed, out _));
-                Assert.Equal(5, changed.StopStep);
-                Assert.Null(changed.MaxDiffStepOverride);
-                Assert.NotEqual(defaults.StopStep, changed.StopStep);
-            }
-            finally { firstRun.Close(); }
-        }
-        finally
-        {
-            TemplateAutoFocus.Params = previous;
-            foreach (var dictionary in dictionaries) Application.Current.Resources.MergedDictionaries.Remove(dictionary);
-            File.Delete(database);
-        }
-    });
 
     [Fact]
     public void FractionalLegacyPitchSurvivesCopyAndPreservesSignedSampling()
@@ -289,6 +185,112 @@ public class LocalAutoFocusConfigurationTests
         }
         finally { TemplateAutoFocus.Params = previous; }
     });
+
+    [Fact]
+    public void ExplicitFitOverridesTheDeviceAndLegacyRecipesStillInheritItsPreference()
+    {
+        var motor = new MotorConfig();
+        var device = new DisplayCameraConfig();
+        var legacy = LocalAutoFocusParameters.FromTemplate(Example());
+        var weighted = legacy with { FitMode = FocusFitMode.GaussianWeightedQuadratic, FitSigmaSteps = 1.25, FitScoreTolerancePercent = 2.5 };
+        Assert.Throws<IOException>(() => weighted.Apply(device, () => throw new IOException()));
+        Assert.Equal(FocusFitMode.FullRangeQuadratic, device.FocusFitMode);
+        Assert.Equal(1, device.FocusFitSigmaSteps);
+        Assert.Equal(1, device.FitScoreTolerancePercent);
+        weighted.Apply(device, () => { });
+        var inherited = LocalAutoFocusParameters.FromJson(legacy.ToJson()).Build(motor, device).WithCameraPreferences(device);
+        Assert.Equal(FocusFitMode.GaussianWeightedQuadratic, inherited.FitMode);
+        Assert.Equal(1.25, inherited.FitSigmaSteps);
+        Assert.Equal(2.5, inherited.FitScoreTolerancePercent);
+        var node = legacy with { FitMode = FocusFitMode.FullRangeQuadratic, FitScoreTolerancePercent = 0 };
+        var explicitSettings = LocalAutoFocusParameters.FromJson(node.ToJson()).Build(motor, device).WithCameraPreferences(device);
+        Assert.Equal(FocusFitMode.FullRangeQuadratic, explicitSettings.FitMode);
+        Assert.Equal(0, explicitSettings.FitScoreTolerancePercent);
+        device.FocusFitMode = FocusFitMode.LocalFivePointQuadratic;
+        var current = LocalAutoFocusParameters.ResolveSelection(device, motor, () => { }, out _);
+        Assert.Equal(device.FocusFitMode, current.FitMode);
+        Assert.Equal(2.5, current.FitScoreTolerancePercent);
+    }
+
+    [Fact]
+    public void EditorKeepsMetricNamesAndReadsFitAndFractionalSecondsIntoANode() => WpfTestHost.Invoke(() =>
+    {
+        using var directory = new TempDirectory();
+        var store = new LocalTemplateStore(Path.Combine(directory.Path, "presets.db"));
+        var editor = new LocalAutoFocusConfigurationWindow(new DisplayCameraConfig(), new MotorConfig(), store,
+            nodeJson: LocalAutoFocusParameters.FromTemplate(Example()).ToJson());
+        try
+        {
+            Assert.Equal(FocusFitMode.FullRangeQuadratic, editor.FitMode.SelectedValue);
+            editor.FitMode.SelectedValue = FocusFitMode.GaussianWeightedQuadratic;
+            editor.Evaluation.SelectedItem = EvaFunc.Laplace;
+            Assert.Equal("Laplace", editor.Evaluation.Text);
+            editor.TimeoutSeconds.Text = 32.5m.ToString();
+            editor.SigmaSteps.Text = "0";
+            Assert.False(editor.ApplyButton.IsEnabled);
+            editor.SigmaSteps.Text = 1.25m.ToString();
+            editor.Advanced.IsExpanded = true;
+            editor.Tolerance.Text = "101";
+            Assert.False(editor.ApplyButton.IsEnabled);
+            editor.Tolerance.Text = 0.75m.ToString();
+            editor.Score.Text = "12";
+            Assert.True(editor.TryRead(out var parameters, out var settings), editor.Status.Text);
+            Assert.Equal(0.75, settings.FitScoreTolerancePercent);
+            Assert.Equal(12, settings.MinimumScore);
+            Assert.Equal(32500, settings.Timeout);
+            Assert.Equal(EvaFunc.Laplace, settings.Evaluation);
+            Assert.Equal(FocusFitMode.GaussianWeightedQuadratic, settings.FitMode);
+            Assert.Equal(1.25, settings.FitSigmaSteps);
+            Assert.Equal(parameters, LocalAutoFocusParameters.FromJson(parameters.ToJson()));
+        }
+        finally { editor.Close(); }
+    });
+
+    [Fact]
+    public void CameraConfigurationLeavesBothFitOptionsToTheFocusEditor()
+    {
+        Assert.DoesNotContain(nameof(DisplayCameraConfig.FocusFitMode), CameraAcquisitionSettingsDraft.EditableProperties);
+        Assert.DoesNotContain(nameof(DisplayCameraConfig.FitScoreTolerancePercent), CameraAcquisitionSettingsDraft.EditableProperties);
+    }
+
+    [Fact]
+    public void NewNodeOpensWithMotorDefaultsAndKeepsTheFineStepWhileEditingTimeout() => WpfTestHost.Invoke(() =>
+    {
+        using var directory = new TempDirectory();
+        var store = new LocalTemplateStore(Path.Combine(directory.Path, "presets.db"));
+        var display = new DisplayCameraConfig { AutoFocusTemplateIndex = -1 };
+        var editor = new LocalAutoFocusConfigurationWindow(display, new MotorConfig(), store, nodeJson: "");
+        try
+        {
+            Assert.Equal("Variance", editor.Evaluation.Text);
+            Assert.Equal("0", editor.Minimum.Text);
+            Assert.Equal("7800", editor.Maximum.Text);
+            Assert.Equal("5000", editor.Initial.Text);
+            Assert.Equal("600", editor.Fine.Text);
+            Assert.Equal("30", editor.TimeoutSeconds.Text);
+            editor.TimeoutSeconds.Clear();
+            Assert.Equal("600", editor.Fine.Text);
+            Assert.False(editor.ApplyButton.IsEnabled);
+        }
+        finally { editor.Close(); }
+    });
+
+    [Fact]
+    public void TimingUsesTheLastFiveMatchingSuccessfulScansAndIncludesAnOptionalVerification()
+    {
+        using var directory = new TempDirectory();
+        string file = Path.Combine(directory.Path, "20261102.txt");
+        const string begin = "[LocalAutoFocus] Begin Camera=A Method=FindMaxDiff FineOnly=False Evaluation=Variance Range=[0,1000]";
+        const string end = "[LocalAutoFocus] Completed Camera=A Position=500 Score=50 Samples=10 TotalMs=";
+        File.WriteAllLines(file, new[] { 100, 100, 200, 300, 400, 9000 }.SelectMany(ms => new[] { begin, end + ms })
+            .Concat([begin.Replace("Camera=A", "Camera=AB"), end.Replace("Camera=A", "Camera=AB") + "8888",
+                begin + " HardwareRoi=50", end + "8888", begin.Replace("FineOnly=False", "FineOnly=True"), end + "9999",
+                begin, "[LocalAutoFocus] Failed Camera=A", begin.Replace("Variance", "Laplace"), end + "500"]));
+        var history = LocalAutoFocusTiming.ReadRecent(file, "A");
+        Assert.Equal((330d, 540d, 5), history.Estimate(EvaFunc.Variance, (2, 9, 15)));
+        Assert.Equal((550d, 900d, 1), history.Estimate(EvaFunc.Laplace, (2, 9, 15)));
+        Assert.Null(history.Estimate(EvaFunc.Tenengrad, (2, 9, 15)));
+    }
 
     [Fact]
     public void DeviceSettingsSurviveReloadWithoutChangingSharedTemplateIndex()

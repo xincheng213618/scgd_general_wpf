@@ -1,5 +1,6 @@
 #pragma warning disable CS0168
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.Black;
 using ProjectARVRPro.Process.KeyedResults;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using ProjectARVRPro.Process.OpticCenter;
@@ -139,20 +140,26 @@ namespace ProjectARVRPro
             foreach (var prop in results.GetType().GetProperties())
             {
                 // Skip dynamic dictionaries - handled separately below
-                if (prop.Name == nameof(ObjectiveTestResult.DynamicTestResults) ||
+                if (prop.Name == nameof(ObjectiveTestResult.OpticalCalibration) ||
+                    prop.Name == nameof(ObjectiveTestResult.Mtf048) ||
+                    prop.Name == nameof(ObjectiveTestResult.DynamicTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.DemuraTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.DynamicPoixyuvDatas) ||
                     prop.Name == nameof(ObjectiveTestResult.DynamicScreenDefectResults) ||
                     prop.Name == nameof(ObjectiveTestResult.DynamicRgbCrossResults) ||
                     prop.Name == nameof(ObjectiveTestResult.DynamicMTFHV058TestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.MTFHV0478_5TestResults) ||
+                    prop.Name == nameof(ObjectiveTestResult.CustomMTFTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.MTFH07TestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.MTFV07TestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.LuminanceChromaticityTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.LuminanceChromaticityYWTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.FieldOfViewTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.BlackTestResults) ||
+                    prop.Name == nameof(ObjectiveTestResult.DistortionTestResults) ||
+                    prop.Name == nameof(ObjectiveTestResult.OpticCenterTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.RingGhostTestResults) ||
+                    prop.Name == nameof(ObjectiveTestResult.LineGhostTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.StrayLightTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.DragGhostTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.ChessboardTestResults))
@@ -166,7 +173,8 @@ namespace ProjectARVRPro
                     FieldOfViewCompatibility.FindKeyedWhite(results) != null)
                     continue;
 
-                if (prop.Name == nameof(ObjectiveTestResult.BlackTestResult) && results.HasKeyedBlackResult())
+                if (prop.Name == nameof(ObjectiveTestResult.BlackTestResult) &&
+                    KeyedTestResultDictionary.HasValue(results.BlackTestResults, BlackProcessConfig.DefaultKey))
                     continue;
 
                 if (prop.Name == nameof(ObjectiveTestResult.ChessboardTestResult) &&
@@ -216,17 +224,24 @@ namespace ProjectARVRPro
                 }
             }
 
+            if (results.Mtf048 != null) rows.AddRange(results.Mtf048.GetRows());
             CollectRowsFromKeyedResults(results.DynamicMTFHV058TestResults, rows, useUniformityDisplayUnits);
             if (results.MTFHV0478_5TestResults != null)
                 foreach (var (screen, mtf) in results.MTFHV0478_5TestResults)
                     rows.AddRange(ObjectiveTestCsvRowCollector.FromObject(mtf, screen));
+            AddCustomMtfRows(results, rows);
             CollectRowsFromKeyedResults(results.MTFH07TestResults, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.MTFV07TestResults, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.LuminanceChromaticityTestResults, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.LuminanceChromaticityYWTestResults, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.FieldOfViewTestResults, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.BlackTestResults, rows, useUniformityDisplayUnits);
+            foreach (var (key, source) in ObjectiveTestCsvRowCollector.EnumerateScreens(results, results.DistortionTestResults))
+                rows.AddRange(ObjectiveTestCsvRowCollector.FromObject(source, key, useUniformityDisplayUnits));
+            foreach (var (key, source) in ObjectiveTestCsvRowCollector.EnumerateScreens(results, results.OpticCenterTestResults))
+                rows.AddRange(ObjectiveTestCsvRowCollector.FromObject(source, key, useUniformityDisplayUnits));
             CollectRowsFromKeyedResults(results.RingGhostTestResults, rows, useUniformityDisplayUnits);
+            CollectRowsFromKeyedResults(results.LineGhostTestResults, rows, useUniformityDisplayUnits);
             if (results.StrayLightTestResults != null)
             {
                 foreach (var (screen, item) in results.StrayLightTestResults)
@@ -247,6 +262,18 @@ namespace ProjectARVRPro
             }
 
             return rows;
+        }
+
+        internal static void AddCustomMtfRows(ObjectiveTestResult result, List<ObjectiveTestCsvRow> rows)
+        {
+            if (result.CustomMTFTestResults == null) return;
+            foreach (var (screen, items) in result.CustomMTFTestResults)
+            {
+                if (items == null) continue;
+                foreach (var (name, item) in items)
+                    if (item != null)
+                        rows.Add(CreateCsvRow(screen, name, item, item.DisplayAsPercentage ? 100 : 1));
+            }
         }
     }
 

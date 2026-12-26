@@ -64,7 +64,9 @@ GET尝试将现有值转int，缺失、bool、不能转换或越界时显示默�
 
 ## 快照安全清理不是所有凭据吊销
 
-`scrub_account_security_database` 在单个SQLite事务内删除快照中的以下临时表内容（表缺失则记0）：`user_sessions`、`login_attempts`、`registration_rate_limits`、`password_recovery_rate_limits`、`password_recovery_requests`。它不对在线库执行这份“全部清空”操作。
+`scrub_account_security_database` 在单个 SQLite 事务内清空快照中的 `user_sessions`、`two_factor_challenges`、`login_attempts`、`registration_rate_limits`、`password_recovery_rate_limits` 和 `password_recovery_requests`，表缺失时记 0。在线库仅按过期规则清理。
+
+快照保留两步验证绑定和恢复码摘要。首次清理时会替换已有的配置管理员非零绑定版本，使之前的配置管理员 Cookie 失效。数据库文件不含 `two-factor.key`，该密钥需单独受控备份和恢复。恢复旧快照可能恢复当时有效的恢复码，恢复后应重新生成。
 
 快照用户密码hash、资料、角色和权限仍保留；若users有 `auth_version` 且尚未到 `BACKUP_SECURITY_SCRUB_VERSION=1`，则全部账号版本加1，并在有schema_version表时保存 `backup_security_scrub` 标记。重复处理已有标记的快照不再反复加版本；旧结构缺少对应列/标记表的行为须按该分支核对。quick_check在此事务commit前完成，失败回滚本次安全清理。
 

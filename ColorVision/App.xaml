@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:ColorVision">
     <Application.Resources>
-        <!-- Application_Startup applies the configured theme before creating any WPF window. -->
+        <!-- The standalone viewer can show its first image before applying the configured theme. -->
         <ResourceDictionary />
     </Application.Resources>
 </Application>

@@ -77,7 +77,6 @@ namespace ColorVision.Engine.FlowProcessing.Editor
         }
 
         public STNodeEditor NodeEditor => STNodeEditorMain;
-        public Grid NodePropertyPanelContainer => PropertyEditorPanel;
         public StackPanel NodePropertyPanel => NodePropertyPanelContent;
 
         internal void SetExecutionReadOnly(bool value)
@@ -101,13 +100,9 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             CommandManager.InvalidateRequerySuggested();
         }
 
-        public FlowEditorCanvas() : this(ConfigService.Instance?.GetRequiredService<FlowEditorSettings>() ?? new FlowEditorSettings())
+        public FlowEditorCanvas()
         {
-        }
-
-        internal FlowEditorCanvas(FlowEditorSettings settings)
-        {
-            _settings = settings;
+            _settings = ConfigService.Instance?.GetRequiredService<FlowEditorSettings>() ?? new FlowEditorSettings();
             _themeManager = ThemeManager.Current;
             InitializeComponent();
             ConfigurationViewButton.Content = GetInspectorText("Flow_NodeInspector_Configuration");
@@ -391,8 +386,6 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 PropertyEditorHelper.GetResourceManager(node), metadataProvider: FlowNodePropertyMetadataProvider.Instance,
                 advancedOptions: FlowNodePropertyMetadataProvider.GetInspectorOptions(IsListView)));
         }
-
-        internal bool IsShowingNodeDocumentation => _showNodeDocumentation;
 
         internal void ShowNodeDocumentation(bool showDocumentation)
         {

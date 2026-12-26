@@ -1,0 +1,262 @@
+.feedback-preview .ant-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: clamp(350px, 70dvh, 760px);
+  padding-top: 8px;
+  overflow: auto;
+}
+
+.feedback-preview-heading,
+.feedback-entry-nav {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+}
+
+.feedback-preview-heading {
+  margin-right: 28px;
+}
+
+.feedback-preview-heading span,
+.feedback-entry-nav bdi {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.feedback-preview-heading span,
+.feedback-preview-loading {
+  color: var(--cv-muted-text);
+}
+
+.feedback-preview-loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: auto;
+}
+
+.feedback-image-viewer:not([hidden]) {
+  display: flex;
+  flex: 1;
+  min-height: 160px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 8px;
+  background: var(--cv-muted);
+}
+
+.feedback-image-viewer canvas {
+  flex: none;
+  margin: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.feedback-image-viewer canvas.is-original {
+  max-width: none;
+  max-height: none;
+}
+
+.feedback-entry-nav {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--cv-border);
+}
+
+.feedback-log,
+.feedback-archive:not([hidden]) {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.feedback-preview-meta {
+  display: flex;
+  gap: 4px 16px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--cv-muted-text);
+}
+
+.feedback-preview-meta strong {
+  font-weight: 500;
+  color: #99440d;
+}
+
+.feedback-archive .ant-input-affix-wrapper {
+  flex: 1 1 180px;
+}
+
+.feedback-archive-list,
+.feedback-log-text {
+  flex: 1;
+  min-height: 160px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 8px;
+  margin: 0;
+}
+
+.feedback-archive-list {
+  border: 1px solid var(--cv-border-strong);
+  list-style: none;
+  padding: 0;
+}
+
+.feedback-archive-list li + li {
+  border-top: 1px solid var(--cv-border);
+}
+
+.feedback-archive-list button {
+  width: 100%;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 80px 160px;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 12px 14px;
+  font: inherit;
+  color: var(--cv-muted-text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.feedback-archive-list button:disabled {
+  cursor: default;
+}
+
+.feedback-archive-list button:enabled:is(:hover, :focus-visible) {
+  background: var(--cv-primary-soft);
+}
+
+.feedback-archive-list button:focus-visible {
+  outline: 2px solid var(--cv-primary);
+  outline-offset: -2px;
+}
+
+.feedback-archive-list bdi {
+  color: var(--cv-text);
+  font-size: 14px;
+}
+
+.feedback-archive-list button > :last-child {
+  text-align: right;
+}
+
+.feedback-archive-list strong {
+  font-weight: 500;
+  color: var(--cv-primary-strong);
+}
+
+.feedback-log-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.feedback-log-search [role='status'],
+.feedback-entry-nav [aria-live] {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--cv-muted-text);
+}
+
+.feedback-log-search .feedback-log-error:enabled {
+  color: #b42318;
+  border-color: #f6b8b3;
+}
+
+.feedback-log-search .feedback-log-warning:enabled {
+  color: #99440d;
+  border-color: #f4c890;
+}
+
+.feedback-log-search .feedback-log-error[aria-pressed='true'] {
+  background: #fee4e2;
+  border-color: currentColor;
+}
+
+.feedback-log-search .feedback-log-warning[aria-pressed='true'] {
+  background: #ffedcb;
+  border-color: currentColor;
+}
+
+.feedback-log-text {
+  position: relative;
+  padding: 14px 16px;
+  background: #111d31;
+  color: #e5eefb;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+  font: 13px/1.7 Consolas, "Microsoft YaHei UI", monospace;
+}
+
+.feedback-log-text mark {
+  background: #ffe48c;
+  color: #2c1d00;
+  outline: 2px solid #ffe48c;
+  border-radius: 2px;
+}
+
+@media (max-width: 720px) {
+  .feedback-preview .ant-modal-content {
+    padding: 14px;
+  }
+
+  .feedback-entry-nav {
+    grid-template-columns: auto 1fr;
+    gap: 8px;
+  }
+
+  .feedback-entry-nav bdi {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .feedback-entry-nav > :last-child {
+    justify-self: end;
+  }
+
+  .feedback-log-search {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .feedback-log-search > .ant-input-affix-wrapper {
+    flex: 1 1 100%;
+  }
+
+  .feedback-archive-list button {
+    grid-template-columns: auto 1fr auto;
+    gap: 4px 8px;
+    padding: 10px;
+  }
+
+  .feedback-archive-list bdi {
+    grid-column: 2 / -1;
+  }
+
+  .feedback-archive-list button > :nth-child(3) {
+    grid-column: 2;
+    min-width: 60px;
+  }
+
+  .feedback-log-text {
+    padding: 10px;
+  }
+}

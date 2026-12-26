@@ -28,7 +28,7 @@
                 <displayUi:DisplayControlHeaderActions DockPanel.Dock="Right">
                     <Button Style="{DynamicResource ButtonProperty.OnDeviceRow}" Command="{Binding PropertyCommand}" ToolTip="{x:Static properties:Resources.Property}" />
                 </displayUi:DisplayControlHeaderActions>
-                <ToggleButton x:Name="DisplayHeaderToggle" Content="{Binding Config.Name}" FontSize="15" IsChecked="True" Style="{DynamicResource CV.DeviceControl.HeaderToggle}" ToolTip="{Binding DService.DeviceStatus}" />
+                <ToggleButton x:Name="DisplayHeaderToggle" Content="{Binding Config.Name}" IsChecked="True" Style="{DynamicResource CV.DeviceControl.HeaderToggle}" ToolTip="{Binding DService.DeviceStatus}" />
             </DockPanel>
         </displayUi:DisplayControlHeader>
         <Border x:Name="DisPlayBorder" Style="{DynamicResource CV.DeviceControl.Body}" Visibility="{Binding ElementName=DisplayHeaderToggle, Path=IsChecked, Converter={StaticResource bool2VisibilityConverter}}">
@@ -64,8 +64,8 @@
                     <StackPanel x:Name="StackPanelOpen" Margin="0,3,0,0">
                         <DockPanel Margin="0,0,0,5">
                             <TextBlock Margin="0,0,5,0" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{x:Static properties:Resources.AverageTimes}" />
-                            <TextBox Width="50" DockPanel.Dock="Right" Text="{Binding ElementName=SpectrumSliderAveNum, Path=Value}" />
-                            <hc:PreviewSlider x:Name="SpectrumSliderAveNum" IsSnapToTickEnabled="True" LargeChange="1" Maximum="{Binding DisplayConfig.MaxAveNum}" SmallChange="1" TickFrequency="1" Value="{Binding DisplayConfig.AveNum}">
+                            <TextBox Width="62" DockPanel.Dock="Right" Text="{Binding ElementName=SpectrumSliderAveNum, Path=Value}" />
+                            <hc:PreviewSlider x:Name="SpectrumSliderAveNum" IsSnapToTickEnabled="True" LargeChange="1" Minimum="1" Maximum="{Binding DisplayConfig.MaxAveNum}" SmallChange="1" TickFrequency="1" Value="{Binding DisplayConfig.AveNum}">
                                 <hc:PreviewSlider.PreviewContent>
                                     <Label Content="{Binding Path=(hc:PreviewSlider.PreviewPosition), RelativeSource={RelativeSource Self}}" ContentStringFormat="#0" Style="{StaticResource LabelPrimary}" />
                                 </hc:PreviewSlider.PreviewContent>
@@ -73,7 +73,14 @@
                         </DockPanel>
                         <DockPanel Margin="0,0,0,5">
                             <TextBlock Margin="0,0,5,0" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{x:Static properties:Resources.IntegrationTime}" />
-                            <TextBox Width="50" DockPanel.Dock="Right" Text="{Binding ElementName=SpectrumSliderIntTime, Path=Value}" />
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="2,0,0,0"
+                                        Visibility="{Binding IsLocalSpectrumBackend, Converter={StaticResource bool2VisibilityConverter}}">
+                                <Button Style="{DynamicResource CV.Button.AutoIcon}" Command="{Binding CalculateIntegrationTimeCommand}"
+                                        ToolTip="{display:EngineLang Spectrum_CalculateIntegrationTime}" ToolTipService.ShowOnDisabled="True"/>
+                                <Button Style="{DynamicResource CV.Button.SettingsIcon}" Command="{Binding EditCommand}" CommandParameter="Acquisition"
+                                        ToolTip="{x:Static properties:Resources.SpectrumAcquisitionSettings}"/>
+                            </StackPanel>
+                            <TextBox Width="62" DockPanel.Dock="Right" Text="{Binding DisplayConfig.PanelIntTime, StringFormat={}{0:G7}}" />
                             <hc:PreviewSlider x:Name="SpectrumSliderIntTime" IsSnapToTickEnabled="True" LargeChange="1" Maximum="{Binding DisplayConfig.MaxIntTime}" SmallChange="1" TickFrequency="1" Value="{Binding DisplayConfig.IntTime}">
                                 <hc:PreviewSlider.PreviewContent>
                                     <Label Content="{Binding Path=(hc:PreviewSlider.PreviewPosition), RelativeSource={RelativeSource Self}}" ContentStringFormat="#0" Style="{StaticResource LabelPrimary}" />
@@ -94,9 +101,10 @@
                                     <CheckBox Margin="0,0,5,0" IsChecked="{Binding DisplayConfig.IsAutoDark}" />
                                     <TextBlock Text="{x:Static properties:Resources.AutoZeroCalibration}" />
                                 </DockPanel>
-                                <DockPanel Margin="0,0,0,2">
+                                <DockPanel Margin="0,0,0,2" ToolTipService.IsEnabled="{Binding IsLocalSpectrumBackend}"
+                                           ToolTip="{display:EngineLang Key='使用已初始化的自适应暗数据'}">
                                     <CheckBox Margin="0,0,5,0" IsChecked="{Binding DisplayConfig.IsShutter}" />
-                                    <TextBlock Text="{x:Static properties:Resources.AdaptiveZeroCalibration}" />
+                                    <TextBlock Text="{x:Static properties:Resources.AdaptiveZeroCalibration}" IsHitTestVisible="False" />
                                 </DockPanel>
                             </UniformGrid>
                         </StackPanel>
@@ -118,11 +126,26 @@
                                 <Button x:Name="btn_autoTest" Margin="2" Click="Button_Click_AutoTest" Content="{x:Static properties:Resources.ContinuousMeasurement}" />
                             </StackPanel>
                             <Button x:Name="btn_stopTest" Margin="2" HorizontalAlignment="Left" Click="Button_Click_StopTest" Content="{display:EngineLang Key='停止采集'}" Visibility="Collapsed" />
+                            <TextBlock Margin="2,2,2,4" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" TextTrimming="None"
+                                       Text="{Binding LocalContinuousError}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding LocalContinuousError}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsLocalSpectrumBackend}" Value="False">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                             <DockPanel>
                                 <Button x:Name="btn_oneInitDark" Margin="2" Click="Button_Click_Init_Dark" Content="{x:Static properties:Resources.SingleZeroCalibration}" />
                                 <!--  半透明遮罩层  -->
                                 <Rectangle x:Name="Overlay" Fill="#7F000000" Visibility="Collapsed" />
-                                <Border x:Name="LoadingPanel" Padding="20" HorizontalAlignment="Center" VerticalAlignment="Center" Background="White" CornerRadius="5" Visibility="Collapsed">
+                                <Border x:Name="LoadingPanel" Padding="20" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{DynamicResource CV.Surface.Control}" CornerRadius="5" Visibility="Collapsed">
                                     <StackPanel Orientation="Vertical">
                                         <ProgressBar Width="200" Height="20" IsIndeterminate="True" />
                                         <TextBlock Margin="0,10,0,0" HorizontalAlignment="Center" Text="{x:Static properties:Resources.Processing}" />
@@ -134,7 +157,7 @@
                                     <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}"/>
                                 </Button>
                                 <Button x:Name="btn_resetDark" Margin="2" HorizontalAlignment="Left" Click="Button_Click_Reset_Dark" Content="{display:EngineLang Key='重置'}"
-                                        ToolTip="{display:EngineLang Key='清除此光谱仪保存的暗谱和自适应暗表，并关闭自动校零和自适应暗校正。'}"
+                                        ToolTip="{display:EngineLang Key='清除此光谱仪保存的实采暗谱和自适应暗表，保留勾选状态。'}"
                                         Visibility="{Binding IsLocalSpectrumBackend, Converter={StaticResource bool2VisibilityConverter}}" />
                             </DockPanel>
                         </StackPanel>

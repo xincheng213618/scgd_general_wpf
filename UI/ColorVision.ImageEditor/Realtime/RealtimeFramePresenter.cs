@@ -47,7 +47,6 @@ namespace ColorVision.ImageEditor.Realtime
         private bool _renderQueued;
         private bool _disposed;
         private bool _hasRenderedFrame;
-        private Task _completion = Task.CompletedTask;
         private WriteableBitmap? _lastPresentedSource;
         private ImageSource? _lastPresentedDisplay;
         private long _lastPresentedRevision;
@@ -65,8 +64,6 @@ namespace ColorVision.ImageEditor.Realtime
 
         /// <summary>Raised on the dispatcher when a new frame from this presenter reaches the display.</summary>
         public event EventHandler? FrameDisplayed;
-
-        internal Task Completion { get { lock (_gate) return _completion; } }
 
         public void Configure(RealtimeFrameOptions options)
         {
@@ -143,7 +140,7 @@ namespace ColorVision.ImageEditor.Realtime
                     if (!_renderQueued)
                     {
                         _renderQueued = true;
-                        _completion = Task.Run(RenderLatestFramesAsync, CancellationToken.None);
+                        _ = Task.Run(RenderLatestFramesAsync, CancellationToken.None);
                     }
                 }
             }

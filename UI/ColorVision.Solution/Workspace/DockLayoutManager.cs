@@ -768,8 +768,6 @@ namespace ColorVision.Solution.Workspace
             _isDeferred = isDeferred;
         }
 
-        public bool IsValueCreated => _content.IsValueCreated;
-
         public object GetOrCreate() => _content.Value;
 
         public object GetForLayout(Action<long> materialized, Action<Exception> materializationFailed) =>

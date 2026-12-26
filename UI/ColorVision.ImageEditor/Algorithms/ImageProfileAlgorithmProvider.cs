@@ -72,7 +72,7 @@ namespace ColorVision.ImageEditor.Algorithms
         // Keep the sampling footprint in original pixel coordinates for clamp/skip/reject.
         internal static Int32Rect? GetDisplaySlice(PolylineAlgorithmRoi path, ImageProfileParameters parameters, ImageSelectionScope scope)
         {
-            if (path.CoordinateSpace != AlgorithmCoordinateSpace.Pixel || path.Points.Count > ImageProfileParameters.MaximumPathPoints
+            if (path.CoordinateSpace != AlgorithmCoordinateSpace.Pixel
                 || scope.PixelWidth <= 0 || scope.PixelHeight <= 0 || !path.Validate().IsValid || !parameters.Validate().IsValid)
                 return null;
 
@@ -128,14 +128,6 @@ namespace ColorVision.ImageEditor.Algorithms
             cancellationToken.ThrowIfCancellationRequested();
             if (context.Invocation.Roi is not PolylineAlgorithmRoi path)
                 return Failure(context, "profile_path_required", "Image profile requires a polyline ROI.", "roi");
-            if (path.Points.Count > ImageProfileParameters.MaximumPathPoints)
-            {
-                return Failure(
-                    context,
-                    "profile_path_point_limit_exceeded",
-                    $"The profile path contains {path.Points.Count} points, exceeding the platform limit of {ImageProfileParameters.MaximumPathPoints}.",
-                    "roi.points");
-            }
 
             ImageProfileParameters parameters = (ImageProfileParameters)context.Parameters;
             AlgorithmPoint[] points = new AlgorithmPoint[path.Points.Count];
@@ -164,14 +156,6 @@ namespace ColorVision.ImageEditor.Algorithms
                     $"The path requires {requestedSamples} samples, exceeding MaximumSamples={parameters.MaximumSamples}.",
                     nameof(parameters.MaximumSamples));
             }
-            if (requestedSamples > ImageProfileParameters.ExecutionMaximumSamples)
-            {
-                return Failure(
-                    context,
-                    "profile_execution_sample_budget_exceeded",
-                    $"The path requires {requestedSamples} samples, exceeding the execution budget of {ImageProfileParameters.ExecutionMaximumSamples}. The schema-v1 MaximumSamples value remains valid for preset compatibility.",
-                    nameof(parameters.SampleSpacingPixels));
-            }
 
             ChannelDefinition[] channels = image.Source != null ? image.Source.ChannelNames
                 .Select((name, index) => new ChannelDefinition(name, values => image.Source.GetChannelValue(index, values), index))
@@ -196,14 +180,6 @@ namespace ColorVision.ImageEditor.Algorithms
             catch (OverflowException)
             {
                 estimatedResultBytes = long.MaxValue;
-            }
-            if (estimatedResultBytes > ImageProfileParameters.MaximumEstimatedResultBytes)
-            {
-                return Failure(
-                    context,
-                    "profile_result_budget_exceeded",
-                    $"The requested {requestedSamples} rows and {columns.Count} columns require an estimated {estimatedResultBytes} bytes, exceeding the platform result budget of {ImageProfileParameters.MaximumEstimatedResultBytes} bytes.",
-                    nameof(parameters.SampleSpacingPixels));
             }
 
             List<IReadOnlyDictionary<string, JsonElement>> rows = new(requestedSamples);
@@ -375,7 +351,6 @@ namespace ColorVision.ImageEditor.Algorithms
                 requestedSamples,
                 returnedSamples = rows.Count,
                 estimatedResultBytes,
-                resultBudgetBytes = ImageProfileParameters.MaximumEstimatedResultBytes,
                 skipped,
                 clamped,
                 distanceRule = "piecewise-euclidean-pixel-and-dpi-aware-millimetres",

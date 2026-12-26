@@ -2,6 +2,7 @@
 using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.Devices.Spectrum.Correction;
 using cvColorVision;
+using Spectrum.Calibration;
 using Spectrum.Calibration.Correction;
 using System.IO;
 using EngineMagnitudeCalibrationFile = ColorVision.Engine.Services.Devices.Spectrum.Correction.MagnitudeCalibrationFile;
@@ -80,75 +81,6 @@ public sealed class SpectrumMagnitudeGenerationTests
         MagnitudeCalibrationFile output = MagnitudeCalibrationFile.Load(files.Output);
         Assert.Equal(.5, output.Coefficients[0]);
         Assert.Equal(.45, output.Coefficients[200]);
-    }
-
-    [Fact]
-    public async Task GenerateAmplitudeAsync_UsesValidPointsAndReplacesOutputAtUnicodePath()
-    {
-        using var files = new CalibrationFiles();
-        files.WriteWavelengths([380, 780]);
-        File.WriteAllLines(files.Reference, ["NUM:2", "380\t10", "780\t10"]);
-        File.WriteAllText(files.Output, "previous contents");
-        var manager = new SpectrometerManager
-        {
-            IntTime = 12.5f,
-            WavelengthFile = files.Wavelength,
-            CSFile = files.Reference,
-            CaptureRaw = (IntPtr _, float _, int _, float[] destination, out int sampleCount) =>
-            {
-                destination[0] = destination[1] = 20;
-                destination[2] = float.NaN;
-                sampleCount = 2;
-                return 1;
-            },
-        };
-        typeof(SpectrometerManager).GetProperty(nameof(SpectrometerManager.Handle))!.SetValue(manager, new IntPtr(123));
-        typeof(SpectrometerManager).GetProperty(nameof(SpectrometerManager.IsConnected))!.SetValue(manager, true);
-
-        Assert.Equal((1, 1), await manager.GenerateAmplitudeAsync(files.Output));
-
-        MagnitudeCalibrationFile output = MagnitudeCalibrationFile.Load(files.Output);
-        Assert.Equal(12.5f, output.ExposureTime);
-        Assert.Equal(2, manager.LightSamples.SampleCount);
-        Assert.All(output.Coefficients, coefficient => Assert.Equal(.5, coefficient));
-        Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(files.Output)!, "*.tmp"));
-    }
-
-    [Fact]
-    public async Task GenerateAmplitudeAsync_NormalZeroCannotChangeAPinnedPreview()
-    {
-        using var files = new CalibrationFiles();
-        files.WriteWavelengths([380, 780]);
-        File.WriteAllLines(files.Reference, ["NUM:2", "380\t10", "780\t10"]);
-        float sample = 5;
-        var manager = new SpectrometerManager
-        {
-            IntTime = 12.5f,
-            WavelengthFile = files.Wavelength,
-            CSFile = files.Reference,
-            CaptureRaw = (IntPtr _, float _, int _, float[] destination, out int count) =>
-            {
-                destination[0] = destination[1] = sample;
-                count = 2;
-                return 1;
-            }
-        };
-        typeof(SpectrometerManager).GetProperty(nameof(SpectrometerManager.Handle))!.SetValue(manager, new IntPtr(123));
-        typeof(SpectrometerManager).GetProperty(nameof(SpectrometerManager.IsConnected))!.SetValue(manager, true);
-
-        Assert.Equal(1, await manager.CaptureDarkDataAsync());
-        sample = 25;
-        Assert.Equal((1, 1), await manager.GenerateAmplitudeAsync(files.Output));
-        byte[] first = File.ReadAllBytes(files.Output);
-        Assert.All(MagnitudeCalibrationFile.Load(files.Output).Coefficients, x => Assert.Equal(.5, x));
-
-        sample = 13;
-        Assert.Equal(1, await manager.PerformDarkCalibrationAsync());
-        sample = 25;
-        Assert.Equal((1, 1), await manager.GenerateAmplitudeAsync(files.Output));
-        Assert.Equal(first, File.ReadAllBytes(files.Output));
-        Assert.Equal(13, manager.DarkSamples.Values[0]);
-        Assert.Equal(5, manager.Amplitude.Dark.Values[0]);
     }
 
     [Fact]

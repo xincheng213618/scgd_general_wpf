@@ -20,12 +20,13 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         private static readonly ReaderWriterLockSlim SharedCacheLifecycleGate = new(LockRecursionPolicy.NoRecursion);
         private readonly string deviceCode;
         private readonly Lock executionGate = new();
-        private readonly OpenCvLocalCalibrationCache cache = new();
+        private readonly OpenCvLocalCalibrationCache cache;
         private bool disposed;
 
         public LocalCalibrationCacheManager(string deviceCode)
         {
             this.deviceCode = deviceCode;
+            cache = new(deviceCode);
         }
 
         public string BackendName => "opencv_helper";

@@ -165,7 +165,7 @@ public static class SfrAnalyzer
         {
             int code = OpenCVMediaHelper.M_AnalyzeSfrV2(image, roi, options.ToJson(), out pointer);
             if (code <= 0 || pointer == IntPtr.Zero)
-                throw new InvalidOperationException($"SFR 无法分析输入（返回码 {code}）。请检查 ROI、位深和黑白电平；浮点图默认范围为 0..1。单 ROI 最多 1600 万像素，边长不超过 8192。");
+                throw new InvalidOperationException($"SFR 无法分析输入（返回码 {code}）。请检查 ROI、位深和黑白电平；浮点图默认范围为 0..1。");
             return SfrAnalysisResult.Parse(Marshal.PtrToStringUTF8(pointer, code - 1) ?? string.Empty);
         }
         catch (EntryPointNotFoundException exception)

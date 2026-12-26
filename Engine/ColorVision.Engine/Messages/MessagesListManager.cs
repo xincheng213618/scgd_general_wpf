@@ -213,9 +213,7 @@ namespace ColorVision.Engine.Messages
             {
                 Title = Properties.Resources.MsgList,
                 DateField = nameof(MsgRecord.SendTime),
-                QuickFields = [nameof(MsgRecord.MsgID), nameof(MsgRecord.MsgRecordState)],
-                PreviewFields = [nameof(MsgRecord.Id), nameof(MsgRecord.MsgID), nameof(MsgRecord.MsgRecordState),
-                    nameof(MsgRecord.SendTopic), nameof(MsgRecord.SendTime)]
+                QuickFields = [nameof(MsgRecord.MsgID), nameof(MsgRecord.MsgRecordState)]
             });
         }
 

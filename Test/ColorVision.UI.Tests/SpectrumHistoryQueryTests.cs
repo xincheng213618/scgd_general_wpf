@@ -1,17 +1,14 @@
 using ColorVision.Database;
 using ColorVision.Engine;
-using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Spectrum;
-using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using ColorVision.Engine.Services.Devices.Spectrum.Dao;
 using ColorVision.Engine.Services.Devices.Spectrum.Views;
 using ColorVision.Themes;
-using ColorVision.UI;
 using SqlSugar;
-using System.IO;
-using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
 
@@ -19,112 +16,42 @@ public sealed class SpectrumHistoryQueryTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
-    [Theory]
-    [InlineData(false, "owner")]
-    [InlineData(false, "other")]
-    [InlineData(false, "unknown")]
-    [InlineData(true, "owner")]
-    public Task RecentHistoryKeepsTheLatestQueryAndPreservesTheListOnFaultOrEndpointChange(bool retireEndpoint, string rowSource) => WpfTestHost.Invoke(async () =>
+    [Fact]
+    public Task ExposureColumnUsesDisplayedIpAndUpdatesExistingRows() => WithAdvancedHistory(async view =>
     {
-        IConfigService previous = ConfigService.Instance;
-        List<ResourceDictionary> dictionaries = [];
-        string samples = Path.GetTempFileName();
-        File.WriteAllText(samples, "[1,0.5]");
-        var otherRoot = Directory.CreateTempSubdirectory("spectrum-history-");
-        string otherSamples = Path.Combine(otherRoot.FullName, Path.GetFileName(samples));
-        File.WriteAllText(otherSamples, "[3,4]");
-        var managerField = typeof(ServiceManager).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var previousManager = ServiceManager.Current;
-        try
+        var list = (ListView)view.FindName("listView1");
+        var columns = ((GridView)list.View).Columns;
+        int ip = columns.IndexOf(columns.Single(c => Equals(c.Header, "IP")));
+        Assert.Equal(EngineLocalization.Get("Spectrum_ExposureStatus"), columns[ip - 1].Header);
+
+        ViewSpectrum.Config.Height = 360;
+        // 6553 and 58982 fall just outside the limits before rounding to 10% and 90%.
+        foreach (float? peak in new float?[] { 65876, 6553, 58982, 0, null, float.NaN })
+            view.ViewResults.Add(ViewResultSpectrum.CreateHistorySummary(new SpectumResultEntity { fIp = peak }, null));
+        view.ViewResults.Add(ViewResultSpectrum.CreateHistorySummary(new SpectumResultEntity { fIp = 65535 }, null, "failed"));
+        list.Measure(new Size(900, 360));
+        list.Arrange(new Rect(0, 0, 900, 360));
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+        string Status(int index)
         {
-            TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
-            foreach (string uri in ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase))
-            {
-                var dictionary = new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) };
-                dictionaries.Add(dictionary);
-                Application.Current.Resources.MergedDictionaries.Add(dictionary);
-            }
-
-            var device = (DeviceSpectrum)RuntimeHelpers.GetUninitializedObject(typeof(DeviceSpectrum));
-            string code = $"spectrum-history-{Guid.NewGuid():N}";
-            device.SysResourceModel = new SysResourceModel { Id = 1, Code = code };
-            device.Config = new ConfigSpectrum { Code = code };
-            device.Config.FileServerCfg.DataBasePath = Path.GetDirectoryName(samples)!;
-            string otherCode = code + ".OTHER";
-            string rowCode = rowSource switch { "owner" => code, "other" => otherCode, _ => code + ".UNKNOWN" };
-            device.DisplayConfig.IsLuminousFluxMode = false;
-            using var view = new ViewSpectrum(device);
-            var firstOpening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            int openings = 0;
-            bool originalCurrent = true;
-            device.ResultDatabaseEndpoint = new MySqlConnectedEndpoint(_ => Volatile.Read(ref originalCurrent), () =>
-            {
-                Assert.False(view.Dispatcher.CheckAccess());
-                int attempt = Interlocked.Increment(ref openings);
-                if (attempt == 1)
-                {
-                    firstOpening.SetResult();
-                    releaseFirst.Task.WaitAsync(Deadline).GetAwaiter().GetResult();
-                }
-                if (attempt == 3) throw new IOException("Synthetic history read failure.");
-                return OpenHistory(Path.GetFileName(samples), rowCode);
-            });
-
-            var otherDevice = (DeviceSpectrum)RuntimeHelpers.GetUninitializedObject(typeof(DeviceSpectrum));
-            otherDevice.SysResourceModel = new SysResourceModel { Id = 2, Code = otherCode };
-            otherDevice.Config = new ConfigSpectrum { Code = otherCode };
-            otherDevice.Config.FileServerCfg.DataBasePath = otherRoot.FullName;
-            otherDevice.ResultDatabaseEndpoint = device.ResultDatabaseEndpoint;
-            var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
-            manager.DeviceServices = [device, otherDevice];
-            managerField.SetValue(null, manager);
-
-            var previousResult = new ViewResultSpectrum { Id = 99 };
-            view.AddViewResultSpectrum(previousResult);
-            Task oldRequest = view.LoadRecentHistoryAsync();
-            try
-            {
-                await firstOpening.Task.WaitAsync(Deadline);
-                Assert.Same(previousResult, Assert.Single(view.ViewResults));
-                if (retireEndpoint)
-                {
-                    Volatile.Write(ref originalCurrent, false);
-                    device.ResultDatabaseEndpoint = new MySqlConnectedEndpoint(_ => true,
-                        () => throw new InvalidOperationException("An old query must never open a replacement database."));
-                }
-                else
-                {
-                    device.DisplayConfig.IsLuminousFluxMode = true;
-                    await view.LoadRecentHistoryAsync().WaitAsync(Deadline);
-                }
-            }
-            finally { releaseFirst.TrySetResult(); }
-
-            await oldRequest.WaitAsync(Deadline);
-            if (retireEndpoint)
-            {
-                Assert.Same(previousResult, Assert.Single(view.ViewResults));
-                Assert.Equal(1, openings);
-                return;
-            }
-            ViewResultSpectrum latest = Assert.Single(view.ViewResults);
-            Assert.True(latest.AcquisitionFluxMode);
-            float[] expected = rowSource switch { "owner" => [1, .5f], "other" => [3, 4], _ => [0, .25f] };
-            Assert.Equal(expected, latest.fPL);
-            Assert.Equal(expected, latest.CreateRawExportRecord(false).Samples);
-            await Assert.ThrowsAsync<IOException>(() => view.LoadRecentHistoryAsync());
-            Assert.Same(latest, Assert.Single(view.ViewResults));
+            var row = list.ItemContainerGenerator.ContainerFromIndex(index);
+            var presenter = ViewHelper.FindVisualChild<GridViewRowPresenter>(row);
+            return CellText(VisualTreeHelper.GetChild(presenter, ip - 1));
         }
-        finally
-        {
-            managerField.SetValue(null, previousManager);
-            File.Delete(samples);
-            File.Delete(otherSamples);
-            otherRoot.Delete();
-            foreach (ResourceDictionary dictionary in dictionaries) Application.Current.Resources.MergedDictionaries.Remove(dictionary);
-            TestEnvironment.SetConfig(previous);
-        }
+
+        static string CellText(DependencyObject node) => node is TextBlock text ? text.Text :
+            string.Concat(Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(node)).Select(i => CellText(VisualTreeHelper.GetChild(node, i))));
+
+        string normal = "●" + EngineLocalization.Get("正常");
+        string under = "▼" + EngineLocalization.Get("欠曝");
+        string over = "▲" + EngineLocalization.Get("过曝");
+        Assert.Equal(new[] { over, normal, normal, under, "—", "—", "—" }, Enumerable.Range(0, 7).Select(Status));
+        ViewSpectrum.Config.UnderexposureThreshold = 11;
+        ViewSpectrum.Config.OverexposureThreshold = 89;
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        Assert.Equal(under, Status(1));
+        Assert.Equal(over, Status(2));
     });
 
     [Theory]
@@ -177,6 +104,82 @@ public sealed class SpectrumHistoryQueryTests
             Assert.False(Assert.Single(output).DataType);
         }
     });
+
+    [Fact]
+    public Task LateDetailsCannotPopulateClearedHistory() => WithAdvancedHistory(async view =>
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int opens = 0;
+        view.Device.ResultDatabaseEndpoint = new MySqlConnectedEndpoint(_ => true, () =>
+        {
+            if (Interlocked.Increment(ref opens) == 3)
+            {
+                Assert.False(view.Dispatcher.CheckAccess());
+                started.SetResult();
+                release.Task.WaitAsync(Deadline).GetAwaiter().GetResult();
+            }
+            return OpenAdvancedHistory(8);
+        });
+        using var query = view.CreateAdvancedHistoryQuery();
+        query.AddPropertyInfo(typeof(SpectumResultEntity).GetProperty(nameof(SpectumResultEntity.BatchId))!);
+        Assert.Single(query.QueryConditions).InputText = "5";
+        await query.QueryDBAsync(CancellationToken.None).WaitAsync(Deadline);
+        var row = Assert.Single(view.ViewResults);
+        Assert.Equal(5, row.Id);
+        var load = view.EnsureHistoryDetailsAsync([row]);
+        try
+        {
+            await started.Task.WaitAsync(Deadline);
+            view.Clear();
+        }
+        finally { release.TrySetResult(); }
+        Assert.False(await load.WaitAsync(Deadline));
+        Assert.True(row.NeedsHistoryDetails);
+        Assert.Empty(view.ViewResults);
+    });
+
+    private static Task WithAdvancedHistory(Func<ViewSpectrum, Task> test) => WpfTestHost.Invoke(async () =>
+    {
+        IConfigService previous = ConfigService.Instance;
+        List<ResourceDictionary> dictionaries = [];
+        try
+        {
+            TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
+            foreach (string uri in ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase))
+            {
+                var dictionary = new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) };
+                dictionaries.Add(dictionary);
+                Application.Current.Resources.MergedDictionaries.Add(dictionary);
+            }
+            using var device = new DeviceSpectrum(new SysResourceModel { Id = -2, Code = "spec_unit", Value = "{}" });
+            using var view = new ViewSpectrum(device);
+            await test(view);
+        }
+        finally
+        {
+            foreach (var dictionary in dictionaries) Application.Current.Resources.MergedDictionaries.Remove(dictionary);
+            TestEnvironment.SetConfig(previous);
+        }
+    });
+
+    private static SqlSugarClient OpenAdvancedHistory(int count)
+    {
+        var db = new SqlSugarClient(new ConnectionConfig
+        {
+            DbType = DbType.Sqlite, ConnectionString = "Data Source=:memory:", IsAutoCloseConnection = false,
+            InitKeyType = InitKeyType.Attribute,
+        });
+        db.CodeFirst.InitTables<SpectumResultEntity>();
+        db.Ado.ExecuteCommand("""
+            WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM seq WHERE x<@count)
+            INSERT INTO t_scgd_measure_result_spectrometer
+                (id,data_type,device_code,batch_id,create_date,fPL,fSpect1,fSpect2,fInterval,fPlambda,cie_data_ex)
+            SELECT x,0,'spec_unit',x,'2026-12-19 06:41:19',CASE WHEN x=4 THEN '[bad' ELSE '[1,-0.5,0.25]' END,
+                500,502,1,2,'{"fCIEx":42}' FROM seq
+            """, new { count });
+        return db;
+    }
 
     private static SqlSugarClient OpenHistory(string? samples = null, string? code = null)
     {

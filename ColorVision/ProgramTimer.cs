@@ -369,15 +369,17 @@ namespace ColorVision
 
     public static class ProgramTimer
     {
-        private static readonly ILog log = LogManager.GetLogger(typeof(App));
         private static Stopwatch _stopwatch;
         public static InitAppender InitAppender { get; set; }
         private static Hierarchy Hierarchy { get; set; }
 
-        public static void Start()
-        
+        public static void Start() => Start(collectStartupLog: true);
+
+        internal static void Start(bool collectStartupLog)
         {
             _stopwatch = Stopwatch.StartNew();
+            // Only StartWindow consumes and detaches this in-memory appender.
+            if (!collectStartupLog) return;
 
             Hierarchy = (Hierarchy)LogManager.GetRepository();
             InitAppender = new InitAppender();
@@ -388,6 +390,7 @@ namespace ColorVision
 
         public static void StopAndReport()
         {
+            ILog log = LogManager.GetLogger(typeof(App));
             if (_stopwatch != null)
             {
                 _stopwatch.Stop();

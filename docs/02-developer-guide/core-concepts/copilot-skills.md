@@ -3,7 +3,7 @@ knowledge_id: "copilot.skills"
 knowledge_type: "topic"
 status: "current"
 summary: "Copilot 技能的项目/用户/内置发现路径、显式调用、同名选择、开关、按需加载、使用统计和 MCP 依赖配置。"
-aliases: ["技能", "内置技能", "Skill 什么时候加载", "/skills", "SKILL.md", "SKILL.json", ".agents/skills", "allow_implicit_invocation", "Skill 没有出现","技能说明乱码", "CopilotAgentSkills", "CopilotAgentSkillCatalog", "CopilotAgentSkillMetadata", "CopilotAgentSkillReference", "CopilotAgentSkillOverrideConfig", "CopilotAgentSkillUsageStore", "Skill MCP 依赖", "colorvision-flow-diagnostics", "colorvision-script-automation"]
+aliases: ["技能", "内置技能", "Skill 什么时候加载", "/skills", "SKILL.md", "SKILL.json", ".agents/skills", "allow_implicit_invocation", "Skill 没有出现", "技能说明乱码", "CopilotAgentSkills", "CopilotAgentSkillCatalog", "CopilotAgentSkillMetadata", "CopilotAgentSkillReference", "CopilotAgentSkillOverrideConfig", "CopilotAgentSkillUsageStore", "Skill MCP 依赖", "colorvision-script-automation"]
 code_paths: ["ColorVision/Copilot/Agent/CopilotAgentSkills.cs", "ColorVision/Copilot/Agent/CopilotAgentSkillCatalog.cs", "ColorVision/Copilot/Agent/CopilotAgentSkillCatalogMonitor.cs", "ColorVision/Copilot/Agent/CopilotAgentSkillMetadata.cs", "ColorVision/Copilot/Agent/CopilotAgentSkillSelectionPolicy.cs", "ColorVision/Copilot/Agent/CopilotAgentSkillUsageStore.cs", "ColorVision/Copilot/Agent/CopilotAgentSkillReference.cs", "ColorVision/Copilot/Agent/CopilotAgentSkillCommand.cs", "ColorVision/Copilot/Agent/CopilotAgentSkillDiagnostics.cs", "ColorVision/Copilot/Agent/CopilotAgentSkillMcpDependencyPolicy.cs", "ColorVision/Copilot/Agent/CopilotAgentSkillMcpDependencyInstaller.cs", "ColorVision/Copilot/Config/CopilotAgentSkillOverrideConfig.cs", "ColorVision/Copilot/CopilotChatViewModel.SupportCommands.cs", "ColorVision/Copilot/CopilotChatViewModel.SkillMcpDependencies.cs", "ColorVision/Copilot/CopilotChatViewModel.ConfigPersistence.cs", "ColorVision/Copilot/CopilotSettingsViewModel.Diagnostics.cs", "ColorVision/Copilot/CopilotSettingsWindow.xaml", "ColorVision/Copilot/Skills", "ColorVision/ColorVision.csproj"]
 related: ["copilot.lifecycle", "copilot.configuration", "copilot.interactions", "copilot.extensions", "copilot.tool-contracts"]
 ---
@@ -118,8 +118,6 @@ MCP 依赖写在 `dependencies.tools` 中，使用 `type: mcp`、服务标识 `v
 
 | 技能 | 用途与产品说明 |
 | --- | --- |
-| `colorvision-flow-diagnostics` | 关联流程、设备、超时和结果证据；跨层检查清单随包提供。实时来源见[业务上下文](./copilot-agent-extensions.md) |
-| `colorvision-flow-authoring` | 检查图、查节点/属性/端口、预览单项修改、审批与复核；见 [Flow 编辑契约](./copilot-agent-tool-contracts.md#flow-图语义与受保护编辑) |
 | `colorvision-database-operations` | 查询 Schema、表分类和受保护写入；见[数据库工具权限与迁移保留](./copilot-agent-session-and-tools.md#数据库工具权限与迁移保留) |
 | `colorvision-batch-image-conversion` | [批量图像工具](./image-algorithm-platform-v1.md#copilot-批量图像工具)和 [CVRAW/CVCIE 原生导出](../../04-api-reference/engine-components/cv-image-export.md) |
 | `colorvision-script-automation` | 使用工作区补丁和 Shell 创建、执行脚本；见[工作区与内置工具](./copilot-agent-session-and-tools.md)，专有图像继续使用原生解码路径 |

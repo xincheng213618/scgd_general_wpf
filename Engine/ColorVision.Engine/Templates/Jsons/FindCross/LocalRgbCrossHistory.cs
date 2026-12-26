@@ -61,7 +61,7 @@ internal sealed class LocalRgbCrossHistory : IViewResult
             Require(coordinates.GetProperty(key).GetString() == value, "结果不是受支持的原图像素坐标。");
         JsonElement source = root.GetProperty("source");
         int width = source.GetProperty("width").GetInt32(), height = source.GetProperty("height").GetInt32();
-        Require(width >= 32 && height >= 32 && (long)width * height <= DisplayMetrologyProvider.MaximumRgbCrossPixels, "原图尺寸超出十字测量范围。");
+        Require(width >= 32 && height >= 32, "十字原图尺寸无效。");
         Box image = new(0, 0, width, height);
         Box? search = ReadBox(root.GetProperty("searchRegion"), image);
         int gridRows = 3, gridColumns = 3;

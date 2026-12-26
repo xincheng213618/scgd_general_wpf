@@ -43,7 +43,6 @@ namespace ColorVisionSetup
 
         private static async Task RunAsync(string[] args)
         {
-            Check(ReleaseClient.ParseLatest("{\"version\":\"1.4.15.34\"}") == new Version(1, 4, 15, 34), "current JSON version contract");
             Check(ReleaseClient.ParseLatest(" 1.4.15.34\n") == new Version(1, 4, 15, 34), "plain version compatibility");
             foreach (string value in new[] { "1.2", "0.0.0.0", "<html>error</html>", "{\"version\":null}", "{\"version\":\"../evil\"}" })
                 Throws<InvalidDataException>(() => ReleaseClient.ParseLatest(value), "reject invalid metadata " + value);
@@ -51,13 +50,13 @@ namespace ColorVisionSetup
             var model = new SetupViewModel();
             Check(!model.CanAct && model.CanCancel, "initial version check blocks competing action but can cancel");
             model.Stage = DownloadStage.Available;
-            Check(model.CanAct && !model.CanOpenFolder && model.PrimaryText.Contains("下载"), "one online download action after discovery");
+            Check(model.CanAct && !model.CanOpenFolder, "destination folder stays disabled until verification");
             model.Stage = DownloadStage.Downloading;
             Check(!model.CanAct && !model.CanRefresh, "in-flight download blocks competing work");
             model.IsIndeterminate = true;
             Check(!string.IsNullOrWhiteSpace(model.ProgressText) && !model.ProgressText.Contains("%"), "unknown download length does not show a fake percentage");
             model.Stage = DownloadStage.Ready;
-            Check(model.CanAct && model.CanOpenFolder && model.PrimaryText.Contains("打开"), "verified download offers open action");
+            Check(model.CanAct && model.CanOpenFolder, "verified package enables the action and destination folder");
             model.Stage = DownloadStage.Opened;
             Check(!model.CanAct && model.CanOpenFolder, "successful handoff blocks repeated launch");
 

@@ -25,6 +25,27 @@ using System.Windows.Input;
 
 namespace ColorVision.Engine.Services.Devices.Spectrum.Views
 {
+    internal sealed class SpectrumExposureConverter : IMultiValueConverter
+    {
+        private sealed record Indicator(string Text, string Symbol, string Color);
+        private static readonly Indicator Unknown = new("—", "", "Transparent");
+
+        public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+        {
+            if (values is not [ViewResultSpectrum { IpPercent: double ip }, double lower, double upper, _] ||
+                !ViewSpectrumConfig.AreExposureThresholdsValid(lower, upper))
+                return Unknown;
+
+            // The workspace background and accent can both be customized independently of the theme.
+            bool dark = values[3] is System.Windows.Media.Color bg && bg.R * .2126 + bg.G * .7152 + bg.B * .0722 < 128;
+            if (ip > upper) return new Indicator(EngineLocalization.Get("过曝"), "▲", dark ? "#FF7981" : "#C52638");
+            if (ip < lower) return new Indicator(EngineLocalization.Get("欠曝"), "▼", dark ? "#74BCFF" : "#125FC5");
+            return new Indicator(EngineLocalization.Get("正常"), "●", dark ? "#4AD596" : "#087647");
+        }
+
+        public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) => throw new NotSupportedException();
+    }
+
     public class BoolToWidthConverter : IValueConverter
     {
         public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
@@ -50,7 +71,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
     public partial class ViewSpectrum : UserControl, IDisposable
     {
         private const string HistorySourceChanged = "光谱仪或结果来源已更改，请重新打开历史结果。";
-        public ObservableCollection<ViewResultSpectrum> ViewResults { get; set; } = new ObservableCollection<ViewResultSpectrum>();
+        public ObservableCollection<ViewResultSpectrum> ViewResults { get; set; } = new HistoryRows();
         public static ViewSpectrumConfig Config => ViewSpectrumConfig.Instance;
 
         public DisplaySpectrumConfig DisplayConfig => Device.DisplayConfig;
@@ -153,7 +174,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             }
             listView1.CommandBindings.Add(new CommandBinding(ApplicationCommands.Delete, (s, e) => Delete(), (s, e) => e.CanExecute = listView1.SelectedIndex > -1));
             listView1.CommandBindings.Add(new CommandBinding(ApplicationCommands.SelectAll, (s, e) => listView1.SelectAll(), (s, e) => e.CanExecute = true));
-            listView1.CommandBindings.Add(new CommandBinding(ApplicationCommands.Copy, ListViewUtils.Copy, (s, e) => e.CanExecute = true));
+            listView1.CommandBindings.Add(new CommandBinding(ApplicationCommands.Copy, CopySpectrum, (s, e) => e.CanExecute = true));
             listView1.CommandBindings.Add(new CommandBinding(ApplicationCommands.Save, Button_Click,(s, e) => e.CanExecute = true));
 
             DisplayConfig_IsIsLuminousFluxModeChanged();
@@ -173,6 +194,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             if (_isDisposed) return;
             _isDisposed = true;
             CancelHistoryQuery();
+            StopHistoryDetails();
             Loaded -= View_Loaded;
             IsVisibleChanged -= View_IsVisibleChanged;
             if (_isInitialized)
@@ -265,7 +287,11 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
         {
             var selected = listView1.SelectedItems.Cast<ViewResultSpectrum>().ToArray();
             if (selected.Length > 0) CancelHistoryQuery();
-            foreach (var result in selected) ViewResults.Remove(result);
+            foreach (var result in selected)
+            {
+                _historyDetails?.Remove(result);
+                ViewResults.Remove(result);
+            }
             if (ViewResults.Count == 0) Clear();
             else
             {
@@ -297,7 +323,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
 
 
 
-        private void Button_Click(object sender, RoutedEventArgs e)
+        private async void Button_Click(object sender, RoutedEventArgs e)
         {
             var selectedResults = GetSpectrumExportResults(sender);
             if (selectedResults.Length == 0)
@@ -313,11 +339,18 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             dialog.FileName = (fluxMode ? "EQE" : "SpectrometerExport") + DateTime.Now.ToString("yyyy-MM-dd-HH-mm-ss");
             dialog.RestoreDirectory = true;
             if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+            if (!await EnsureHistoryDetailsAsync(selectedResults)) return;
 
-            if (fluxMode)
-                SpectrumCsvExportHelper.ExportLuminousFluxMode(dialog.FileName, selectedResults);
-            else
-                SpectrumCsvExportHelper.ExportLuminanceMode(dialog.FileName, selectedResults);
+            string fileName = dialog.FileName;
+            try
+            {
+                await Task.Run(() =>
+                {
+                    if (fluxMode) SpectrumCsvExportHelper.ExportLuminousFluxMode(fileName, selectedResults);
+                    else SpectrumCsvExportHelper.ExportLuminanceMode(fileName, selectedResults);
+                });
+            }
+            catch (Exception error) { MessageBox.Show(EngineLocalization.Format($"导出失败：{error.GetBaseException().Message}")); }
         }
 
         private readonly SpectrumPlotSeries<ViewResultSpectrum> spectrumSeries = new();
@@ -352,6 +385,13 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             if (listView1.SelectedItem is not ViewResultSpectrum selected)
             {
                 ClearPlot();
+                return;
+            }
+            if (selected.NeedsHistoryDetails)
+            {
+                ClearPlot();
+                if (selected.HistoryDetailError is { } error) HistoryStatus.Text = error;
+                else RequestHistoryRow(selected);
                 return;
             }
             bool absolute = IsShowingAbsoluteSpectrum;
@@ -391,9 +431,15 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
 
         private bool IsShowingAbsoluteSpectrum { get; set; } = false;
 
-        private void Button1_Click(object sender, RoutedEventArgs e)
+        private async void Button1_Click(object sender, RoutedEventArgs e)
         {
-            MulComparison = !MulComparison;
+            bool compare = ToggleSpectrumComparison.IsChecked == true;
+            if (compare && !await EnsureHistoryDetailsAsync(ViewResults.ToArray()))
+            {
+                ToggleSpectrumComparison.IsChecked = false;
+                return;
+            }
+            MulComparison = ToggleSpectrumComparison.IsChecked == true;
             if (listView1.SelectedIndex <= -1)
             {
                 if (listView1.Items.Count == 0)
@@ -426,17 +472,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
 
         private void Button2_Click(object sender, RoutedEventArgs e) => Clear();
 
-        private void ToolBar1_Loaded(object sender, RoutedEventArgs e)
-        {
-            if (sender is ToolBar toolBar)
-            {
-                if (toolBar.Template.FindName("OverflowGrid", toolBar) is FrameworkElement overflowGrid)
-                    overflowGrid.Visibility = Visibility.Collapsed;
-                if (toolBar.Template.FindName("MainPanelBorder", toolBar) is FrameworkElement mainPanelBorder)
-                    mainPanelBorder.Margin = new Thickness(0);
-            }
-        }
-
         private void listView1_PreviewKeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key == Key.Delete && listView1.SelectedIndex >= 0)
@@ -459,6 +494,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
         public void Clear()
         {
             CancelHistoryQuery();
+            StopHistoryDetails();
             ViewResults.Clear();
             ClearPlot();
         }
@@ -487,14 +523,33 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             else if (MulComparison) DrawPlot();
         }
 
-        internal void ReplaceHistoryResults(IEnumerable<ViewResultSpectrum> results)
+        private void ReplaceHistoryResults(IReadOnlyList<ViewResultSpectrum> results, HistoryDetails? details = null)
         {
-            var snapshot = results.ToArray();
             CancelHistoryQuery();
-            ViewResults.Clear();
-            foreach (var result in snapshot) ViewResults.Add(result);
-            if (ViewResults.Count > 0) listView1.SelectedIndex = 0;
+            StopHistoryDetails();
+            _historyDetails = details;
+            if (details != null)
+            {
+                // Comparing every curve is an explicit request to fetch the entire new result set.
+                MulComparison = false;
+                ToggleSpectrumComparison.IsChecked = false;
+            }
+            // Reset the old viewport before WPF realizes rows for the replacement list.
+            if (listView1.IsLoaded && ViewResults.Count > 0)
+                System.Windows.Media.ViewHelper.FindVisualChild<VirtualizingStackPanel>(listView1)?.SetVerticalOffset(0);
+            if (ViewResults is HistoryRows rows) rows.Replace(results);
+            else
+            {
+                ViewResults.Clear();
+                foreach (var result in results) ViewResults.Add(result);
+            }
+            if (ViewResults.Count > 0)
+            {
+                listView1.SelectedIndex = 0;
+                listView1.ScrollIntoView(ViewResults[0]);
+            }
         }
+
         private async void Inquire_Click(object sender, RoutedEventArgs e)
         {
             try { await LoadRecentHistoryAsync(); }
@@ -531,67 +586,88 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
 
         private void SearchAdvanced_Click(object sender, RoutedEventArgs e)
         {
-            CancellationToken cancellation = default;
             try
             {
-                var target = CaptureHistoryTarget();
-                using var db = target.Endpoint.CreateDbClient();
-                var queryResults = new List<ViewResultSpectrum>();
-                void RequireTarget()
-                {
-                    if (!OwnsHistoryTarget(target)) throw new InvalidOperationException(EngineLocalization.Get(HistorySourceChanged));
-                }
-                var query = new SpectrumHistoryQuery(db, queryResults, () =>
-                {
-                    RequireTarget();
-                    CancelHistoryQuery();
-                })
-                {
-                    BackgroundQueryClientFactory = () =>
-                    {
-                        if (!target.Endpoint.IsCurrent) throw new InvalidOperationException(EngineLocalization.Get(HistorySourceChanged));
-                        return target.Endpoint.CreateDbClient();
-                    },
-                };
-                query.PreQuery += (_, _) =>
-                {
-                    RequireTarget();
-                    cancellation = BeginHistoryQuery();
-                    CancellationToken requestCancellation = cancellation;
-                    double? minimumLuminance = ViewResultSpectrum.GetMinimumLuminance();
-                    query.BatchConverter = rows => MaterializeHistoryRows(rows, target, minimumLuminance, requestCancellation);
-                };
-                query.QueryCompleted += (_, _) =>
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    RequireTarget();
-                    ReplaceHistoryResults(queryResults);
-                };
+                using var query = CreateAdvancedHistoryQuery();
                 GenericQueryWindow.ShowFor(query, new()
                 {
                     Title = Properties.Resources.Spectrometer,
-                    QuickFields = [nameof(SpectumResultEntity.BatchId), nameof(SpectumResultEntity.DeviceCode)],
-                    PreviewFields = [nameof(SpectumResultEntity.Id), nameof(SpectumResultEntity.BatchId), nameof(SpectumResultEntity.DeviceCode),
-                        nameof(SpectumResultEntity.LuminousFlux), nameof(SpectumResultEntity.ResultCode), nameof(SpectumResultEntity.CreateDate)]
+                    QuickFields = [nameof(SpectumResultEntity.BatchId), nameof(SpectumResultEntity.DeviceCode)]
                 });
             }
             catch (Exception error) { ReportHistoryFailure(error); }
-            finally { FinishHistoryQuery(cancellation); }
         }
 
-        private sealed class SpectrumHistoryQuery(SqlSugarClient db, IList<ViewResultSpectrum> results, Action beforeTableMutation)
-            : GenericQuery<SpectumResultEntity, ViewResultSpectrum>(db, results, row => new ViewResultSpectrum(row))
+        internal SpectrumHistoryQuery CreateAdvancedHistoryQuery()
         {
+            var target = CaptureHistoryTarget();
+            void RequireTarget()
+            {
+                if (!OwnsHistoryTarget(target)) throw new InvalidOperationException(EngineLocalization.Get(HistorySourceChanged));
+            }
+
+            double? minimumLuminance = null;
+            var summaries = new List<ViewResultSpectrum>();
+            var query = new SpectrumHistoryQuery(target.Endpoint.CreateDbClient(), summaries, this, RequireTarget)
+            {
+                CreateBaseQuery = client => client.Queryable<SpectumResultEntity>()
+                    .IgnoreColumns(row => new { row.fPL, row.fPL_file_name, row.fRi, row.CieDataEx, row.Params }),
+                BackgroundQueryClientFactory = () =>
+                {
+                    if (!target.Endpoint.IsCurrent) throw new InvalidOperationException(EngineLocalization.Get(HistorySourceChanged));
+                    return target.Endpoint.CreateDbClient();
+                }
+            };
+            query.PreQuery += (_, _) =>
+            {
+                RequireTarget();
+                query.Request = BeginHistoryQuery();
+                var cancellation = query.Request;
+                minimumLuminance = ViewResultSpectrum.GetMinimumLuminance();
+                query.BatchConverter = rows => rows.Select(row =>
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    return ViewResultSpectrum.CreateHistorySummary(row, minimumLuminance);
+                });
+            };
+            query.QueryCompleted += (_, args) =>
+            {
+                query.Request.ThrowIfCancellationRequested();
+                RequireTarget();
+                ReplaceHistoryResults(summaries, new HistoryDetails(this, target, minimumLuminance, summaries));
+                log4net.LogManager.GetLogger(typeof(ViewSpectrum)).InfoFormat(
+                    "Spectrum history loaded {0} summaries in {1} ms; details on demand.", summaries.Count, args.Elapsed.TotalMilliseconds);
+            };
+            return query;
+        }
+
+        internal sealed class SpectrumHistoryQuery(SqlSugarClient db, IList<ViewResultSpectrum> results, ViewSpectrum view, Action requireTarget)
+            : GenericQuery<SpectumResultEntity, ViewResultSpectrum>(db, results, row => new ViewResultSpectrum(row)), IDisposable
+        {
+            internal CancellationToken Request { get; set; }
+
+            public void Dispose()
+            {
+                view.FinishHistoryQuery(Request);
+                Db.Dispose();
+            }
+
             public override void DeleteAll()
             {
-                beforeTableMutation();
+                if (IsReadOnly) return;
+                requireTarget();
+                view.CancelHistoryQuery();
                 base.DeleteAll();
+                view.StopHistoryDetails();
             }
 
             public override void TruncateTable()
             {
-                beforeTableMutation();
+                if (IsReadOnly) return;
+                requireTarget();
+                view.CancelHistoryQuery();
                 base.TruncateTable();
+                view.StopHistoryDetails();
             }
         }
 
@@ -602,7 +678,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             {
                 cancellation.ThrowIfCancellationRequested();
                 if (!target.Endpoint.IsCurrent) throw new InvalidOperationException(EngineLocalization.Get(HistorySourceChanged));
-                yield return new ViewResultSpectrum(row, minimumLuminance, target.GetFileRoots(row.DeviceCode));
+                yield return ViewResultSpectrum.CreateHistoryRow(row, minimumLuminance, target.GetFileRoots(row.DeviceCode));
             }
         }
 
@@ -611,13 +687,11 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             Dispatcher.VerifyAccess();
             DeviceSpectrum owner = Device;
             ObjectDisposedException.ThrowIf(_isDisposed || owner.IsDisposed, this);
-            var boundEndpoint = owner.ResultDatabaseEndpoint;
-            var endpoint = boundEndpoint ?? MySqlControl.GetInstance().ConnectedEndpoint;
-            if (endpoint is not { IsCurrent: true })
+            if (owner.ResultDatabaseEndpoint is not { IsCurrent: true } endpoint)
                 throw new InvalidOperationException(EngineLocalization.Get("数据库未连接，无法查询光谱结果。"));
             var ownerFileRoots = owner.CaptureSpectrumMeasurementFileRoots();
             var devices = (ServiceManager.Current?.DeviceServices.OfType<DeviceSpectrum>() ?? [])
-                .Where(device => !device.IsDisposed && ReferenceEquals(device.ResultDatabaseEndpoint, endpoint))
+                .Where(device => !device.IsDisposed)
                 .Append(owner).Distinct();
             var rootsByCode = devices.Where(device => !string.IsNullOrWhiteSpace(device.Code))
                 .GroupBy(device => device.Code, StringComparer.OrdinalIgnoreCase)
@@ -626,13 +700,13 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
                     group => ReferenceEquals(group.First(), owner) ? ownerFileRoots : group.First().CaptureSpectrumMeasurementFileRoots(),
                     StringComparer.OrdinalIgnoreCase);
             var sharedRoots = ownerFileRoots with { DataRoot = null, AllowWorkingDirectory = false };
-            return new(owner, endpoint, boundEndpoint, ReferenceEquals(owner.ViewRegistration?.Current, this), rootsByCode, sharedRoots);
+            return new(owner, endpoint, ReferenceEquals(owner.ViewRegistration?.Current, this), rootsByCode, sharedRoots);
         }
 
         private bool OwnsHistoryTarget(HistoryTarget target) => !_isDisposed && target.IsCurrent(Device)
             && (!target.Docked || ReferenceEquals(target.Owner.ViewRegistration.Current, this));
 
-        private sealed class HistoryTarget(DeviceSpectrum owner, MySqlConnectedEndpoint endpoint, MySqlConnectedEndpoint? boundEndpoint,
+        private sealed class HistoryTarget(DeviceSpectrum owner, MySqlConnectedEndpoint endpoint,
             bool docked, IReadOnlyDictionary<string, SpectrumMeasurementFileRoots> rootsByCode, SpectrumMeasurementFileRoots sharedRoots)
         {
             private readonly ConfigSpectrum configuration = owner.Config;
@@ -654,7 +728,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
                 && ReferenceEquals(owner.Config, configuration) && ReferenceEquals(owner.SysResourceModel, resource)
                 && resource.Id == resourceId && resource.Type == resourceType && resource.TenantId == tenantId && resource.Pid == parentId
                 && !resource.IsDelete && string.Equals(owner.Code, deviceCode, StringComparison.Ordinal)
-                && ReferenceEquals(owner.ResultDatabaseEndpoint, boundEndpoint) && endpoint.IsCurrent;
+                && endpoint.IsCurrent;
         }
 
         private CancellationToken BeginHistoryQuery()
@@ -685,20 +759,21 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             MessageBox.Show(Application.Current.GetActiveWindow(), EngineLocalization.Get("光谱查询失败，当前列表已保留。详情请查看日志。"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
         }
 
-
-        private void ContextMenu_Click(object sender, RoutedEventArgs e)
-        {
-
-        }
-
         private void MenuItem_Click(object sender, RoutedEventArgs e)
         {
 
         }
 
-        private void GridViewColumnSort(object sender, RoutedEventArgs e)
+        private async void GridViewColumnSort(object sender, RoutedEventArgs e)
         {
-            e.Handled = ViewResults.SortByGridViewColumn<ViewResultImage>(sender, GridViewColumnVisibilitys, Properties.Resources.ResourceManager);
+            if (sender is GridViewColumnHeader { Column: { } column } &&
+                (column == BlueColumn || column == LuminousEfficacyColumn || column == MeanWavelengthColumn ||
+                 column == RaColumn || column == RenderingStatusColumn))
+            {
+                e.Handled = true;
+                if (!await EnsureHistoryDetailsAsync(ViewResults.ToArray())) return;
+            }
+            e.Handled = ViewResults.SortByGridViewColumn<ViewResultSpectrum>(sender, GridViewColumnVisibilitys, Properties.Resources.ResourceManager);
         }
     }
 }

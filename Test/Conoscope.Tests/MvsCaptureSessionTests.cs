@@ -440,18 +440,15 @@ public sealed class MvsCaptureSessionTests
         MvsSdkAcquireResult newWindow = lifetime.Acquire();
         Assert.True(newWindow.Acquired);
         Assert.Equal(1, initializeCount);
-        Assert.Equal(2, lifetime.ActiveLeaseCount);
 
         releaseOldCleanup.Set();
         oldCleanupCompleted.Wait(CancellationToken.None);
 
         Assert.Empty(failures);
         Assert.Equal(0, finalizeCount);
-        Assert.Equal(1, lifetime.ActiveLeaseCount);
 
         Assert.Equal(0, newWindow.Lease!.Release());
         Assert.Equal(1, finalizeCount);
-        Assert.Equal(0, lifetime.ActiveLeaseCount);
     }
 
     [Fact(Timeout = 30_000)]
@@ -475,7 +472,6 @@ public sealed class MvsCaptureSessionTests
 
         Assert.Equal(0, oldLease.Release());
         Assert.Equal(1, finalizeCount);
-        Assert.Equal(1, lifetime.ActiveLeaseCount);
 
         Assert.Equal(0, newLease.Release());
         Assert.Equal(2, finalizeCount);

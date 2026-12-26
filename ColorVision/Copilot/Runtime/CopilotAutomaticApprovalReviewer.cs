@@ -45,18 +45,7 @@ namespace ColorVision.Copilot
                 CopilotTokenUsage.Empty);
     }
 
-    internal interface ICopilotAutomaticApprovalReviewer
-    {
-        Task<CopilotAutomaticApprovalReviewResult> ReviewAsync(
-            IChatClient chatClient,
-            CopilotAgentRequest request,
-            ICopilotTool tool,
-            ConfirmableAction action,
-            string approvalReason,
-            CancellationToken cancellationToken);
-    }
-
-    internal sealed class CopilotAutomaticApprovalReviewer : ICopilotAutomaticApprovalReviewer
+    internal sealed class CopilotAutomaticApprovalReviewer
     {
         internal const int MaximumTranscriptMessages = 12;
         internal const int MaximumTranscriptCharacters = 24_000;

@@ -1,5 +1,4 @@
 using ColorVision.Database;
-using log4net;
 using Microsoft.Data.Sqlite;
 using System.Globalization;
 using System.IO;
@@ -11,10 +10,13 @@ namespace ProjectARVRPro.Offline;
 /// <summary>One imported set of diagnostic files; never changes live database paths or configuration.</summary>
 public sealed class ArvrOfflineDataSource
 {
-    private static readonly ILog Log = LogManager.GetLogger(typeof(ArvrOfflineDataSource));
     private const long ParallelArchiveEntryMinimumBytes = 32 * 1024 * 1024;
-    private static readonly string[] DatabaseNames = ["ProjectARVRPro.db", "FlowNodeRecords.db", "SocketMessages.db", "MsgRecords.db"];
+    internal static readonly string[] DatabaseNames = ["ProjectARVRPro.db", "FlowNodeRecords.db", "SocketMessages.db", "MsgRecords.db"];
+    private readonly Lock _lifetime = new();
+    private int _users;
+    private bool _released;
     public string SourcePath { get; }
+    internal string OriginalFilePath { get; }
     public string DirectoryPath { get; }
     public string Label { get; }
     public string ProjectDatabasePath => Path.Combine(DirectoryPath, DatabaseNames[0]);
@@ -25,11 +27,14 @@ public sealed class ArvrOfflineDataSource
     internal DateTime? LatestBatchDate { get; }
     internal DateTime? LatestFlowDate { get; }
     public ResultStatisticsDataStore Statistics { get; }
-    public string Description => $"现场只读：{Label} · 节点库{(FlowDatabasePath != null ? "已包含" : "未提供")} · Socket{(SocketDatabasePath != null ? "已包含" : "未提供")} · MQTT{(MqttDatabasePath != null ? "已包含" : "未提供")}";
+    public string Description => DisplayText.Format($"现场只读：{Label} · 节点库{Availability(FlowDatabasePath)} · Socket{Availability(SocketDatabasePath)} · MQTT{Availability(MqttDatabasePath)}");
 
-    private ArvrOfflineDataSource(string sourcePath, string directoryPath, string? aggregateLabel)
+    private static string Availability(string? path) => DisplayText.Get(path == null ? "未提供" : "已包含");
+
+    private ArvrOfflineDataSource(string sourcePath, string originalFilePath, string directoryPath, string? aggregateLabel)
     {
         SourcePath = sourcePath;
+        OriginalFilePath = originalFilePath;
         DirectoryPath = directoryPath;
         var parent = new DirectoryInfo(System.IO.Directory.Exists(sourcePath) ? sourcePath : Path.GetDirectoryName(sourcePath)!);
         if (parent.Name.Equals("Database", StringComparison.OrdinalIgnoreCase) && parent.Parent != null) parent = parent.Parent;
@@ -65,7 +70,7 @@ public sealed class ArvrOfflineDataSource
     public static ArvrOfflineDataSource Open(string path, string? cacheRoot = null)
     {
         string sourcePath = Path.GetFullPath(path);
-        string root = Path.GetFullPath(cacheRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ColorVision", "OfflineData"));
+        string root = Path.GetFullPath(cacheRoot ?? OfflineFileMaintenanceProvider.DefaultRoot);
         string directory = Path.Combine(root, Guid.NewGuid().ToString("N"));
         if (Path.Exists(directory) || Path.Exists(directory + ".owner.json"))
             throw new IOException($"现场数据副本目录已存在：{directory}");
@@ -77,7 +82,7 @@ public sealed class ArvrOfflineDataSource
         }
         catch
         {
-            if (ownsDirectory) DiscardImportCopy(directory);
+            if (ownsDirectory) _ = OfflineFileMaintenanceProvider.ReleaseImportAsync(directory);
             throw;
         }
     }
@@ -85,7 +90,9 @@ public sealed class ArvrOfflineDataSource
     private static ArvrOfflineDataSource CopyAndOpen(string sourcePath, string directory, ref bool ownsDirectory)
     {
         string? aggregateLabel = null;
-        if (Path.GetExtension(sourcePath).Equals(".zip", StringComparison.OrdinalIgnoreCase))
+        string originalFile = sourcePath;
+        bool isDirectory = Directory.Exists(sourcePath);
+        if (!isDirectory && Path.GetExtension(sourcePath).Equals(".zip", StringComparison.OrdinalIgnoreCase))
         {
             using var archive = ZipFile.OpenRead(sourcePath);
             var files = FindArchiveFiles(archive);
@@ -95,7 +102,6 @@ public sealed class ArvrOfflineDataSource
         }
         else
         {
-            bool isDirectory = System.IO.Directory.Exists(sourcePath);
             string sourceDirectory = isDirectory ? sourcePath : Path.GetDirectoryName(sourcePath)!;
             bool copyPublishedGeneration = false;
             if (isDirectory)
@@ -107,31 +113,36 @@ public sealed class ArvrOfflineDataSource
                 else if (aggregateLabel != null)
                     copyPublishedGeneration = DatabaseNames.All(name => !HasSqliteSidecar(Path.Combine(sourceDirectory, name)));
             }
-            string projectSource = isDirectory ? Path.Combine(sourceDirectory, DatabaseNames[0]) : sourcePath;
-            if (!File.Exists(projectSource)) throw new FileNotFoundException("所选资料中没有 ProjectARVRPro.db。", projectSource);
+            originalFile = isDirectory ? Path.Combine(sourceDirectory, DatabaseNames[0]) : sourcePath;
+            if (!File.Exists(originalFile)) throw new FileNotFoundException("所选资料中没有 ProjectARVRPro.db。", originalFile);
             OfflineFileMaintenanceProvider.CreateImportDirectory(directory);
             ownsDirectory = true;
             foreach (string name in DatabaseNames)
             {
-                string original = name == DatabaseNames[0] ? projectSource : Path.Combine(sourceDirectory, name);
+                string original = name == DatabaseNames[0] ? originalFile : Path.Combine(sourceDirectory, name);
                 if (!File.Exists(original)) continue;
                 string target = Path.Combine(directory, name);
                 if (copyPublishedGeneration)
                 {
-                    File.Copy(original, target);
-                    // Keep the app-owned copy removable even when the published file is marked read-only.
-                    FileAttributes attributes = File.GetAttributes(target);
-                    if ((attributes & FileAttributes.ReadOnly) != 0)
-                        File.SetAttributes(target, attributes & ~FileAttributes.ReadOnly);
+                    CopyFile(original, target);
                 }
                 else
                 {
                     BackupDatabase(original, target);
                 }
-                if (File.Exists(original + ".export.json")) File.Copy(original + ".export.json", Path.Combine(directory, name + ".export.json"));
+                if (File.Exists(original + ".export.json")) CopyFile(original + ".export.json", target + ".export.json");
             }
         }
-        return new ArvrOfflineDataSource(sourcePath, directory, aggregateLabel);
+        return new ArvrOfflineDataSource(sourcePath, originalFile, directory, aggregateLabel);
+    }
+
+    private static void CopyFile(string original, string target)
+    {
+        File.Copy(original, target);
+        // File.Copy also inherits the read-only flag on exported metadata.
+        FileAttributes attributes = File.GetAttributes(target);
+        if ((attributes & FileAttributes.ReadOnly) != 0)
+            File.SetAttributes(target, attributes & ~FileAttributes.ReadOnly);
     }
 
     private static (string Name, ZipArchiveEntry? Database, ZipArchiveEntry? Status)[] FindArchiveFiles(ZipArchive archive)
@@ -177,39 +188,37 @@ public sealed class ArvrOfflineDataSource
         return files;
     }
 
-    internal void DiscardUnpublishedImport() => DiscardImportCopy(DirectoryPath);
-
-    private static void DiscardImportCopy(string directory)
+    // A queued read may not have opened its SQLite handle when the owning window closes.
+    internal IDisposable Retain()
     {
-        try
+        lock (_lifetime)
         {
-            try
-            {
-                if (System.IO.Directory.Exists(directory) && (File.GetAttributes(directory) & FileAttributes.ReparsePoint) == 0)
-                {
-                    foreach (string name in DatabaseNames)
-                    {
-                        string database = Path.Combine(directory, name);
-                        File.Delete(database + "-wal");
-                        File.Delete(database + "-shm");
-                        File.Delete(database + "-journal");
-                        File.Delete(database + ".export.json");
-                        File.Delete(database);
-                    }
-                    System.IO.Directory.Delete(directory);
-                }
-            }
-            finally
-            {
-                // If a copy cannot be removed now, release its ownership for future cache maintenance.
-                string marker = directory + ".owner.json";
-                if (File.Exists(marker)) File.Delete(marker);
-            }
+            ObjectDisposedException.ThrowIf(_released, this);
+            ++_users;
+            return new Usage(this);
         }
-        catch (Exception cleanupError) when (cleanupError is IOException or UnauthorizedAccessException)
+    }
+
+    private sealed class Usage(ArvrOfflineDataSource source) : IDisposable
+    {
+        private ArvrOfflineDataSource? _source = source;
+        public void Dispose() => Interlocked.Exchange(ref _source, null)?.Release();
+    }
+
+    internal async Task<T> ReadAsync<T>(Func<T> read)
+    {
+        using var usage = Retain();
+        return await Task.Run(read).ConfigureAwait(false);
+    }
+
+    private void Release()
+    {
+        lock (_lifetime)
         {
-            Log.Warn($"清理未完成的现场数据副本失败：{directory}", cleanupError);
+            if (--_users != 0) return;
+            _released = true;
         }
+        _ = OfflineFileMaintenanceProvider.ReleaseImportAsync(DirectoryPath);
     }
 
     private static void ExtractArchiveFiles(string sourcePath, string directory,

@@ -185,7 +185,16 @@ namespace ColorVision.ImageEditor.EditorTools.AppCommand
             [
                 new() { GuidId = "ImageViewSettings", Order = 303, Header = Properties.Resources.ImageView_ContextSettings, Command = openSettingsCommand, Icon = MenuItemIcon.TryFindResource("DIExpand") },
             ];
-            if (!hasImage || !context.ImageView.HasPixelEdits) return items;
+            if (!hasImage) return items;
+            var gain = context.ProcessingContext.DisplayEffects.GrayGain;
+            items.Add(new MenuItemMetadata
+            {
+                GuidId = "GrayGainCurve", Order = 302, Header = DisplayText.Get("灰度增益曲线…"),
+                Command = new RelayCommand(_ => gain.Edit())
+            });
+            if (gain.IsActive)
+                items.Add(new MenuItemMetadata { GuidId = "ClearGrayGain", Order = 302, Header = DisplayText.Get("清除灰度增益"), Command = new RelayCommand(_ => gain.Reset()) });
+            if (!context.ImageView.HasPixelEdits) return items;
 
             items.Add(new MenuItemMetadata { GuidId = "ClearImage", Order = 11, Header = Properties.Resources.Clear, Command = ApplicationCommands.Close, Icon = MenuItemIcon.TryFindResource("DIDelete") });
 

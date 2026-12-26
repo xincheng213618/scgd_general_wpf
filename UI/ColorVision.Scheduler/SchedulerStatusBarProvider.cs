@@ -22,13 +22,11 @@ namespace ColorVision.Scheduler
         private readonly QuartzSchedulerManager _manager;
         private readonly HashSet<SchedulerInfo> _trackedTasks = new();
 
-        public SchedulerStatusBarProvider() : this(QuartzSchedulerManager.GetInstance()) { }
-
-        internal SchedulerStatusBarProvider(QuartzSchedulerManager manager)
+        public SchedulerStatusBarProvider()
         {
-            _manager = manager;
-            manager.TaskInfos.CollectionChanged += OnTaskInfosChanged;
-            manager.ActiveExecutionsChanged += RefreshStatusText;
+            _manager = QuartzSchedulerManager.GetInstance();
+            _manager.TaskInfos.CollectionChanged += OnTaskInfosChanged;
+            _manager.ActiveExecutionsChanged += RefreshStatusText;
             RefreshTaskSubscriptions();
             RefreshStatusText();
         }

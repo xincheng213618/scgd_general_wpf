@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.IO.Ports;
+using System.Text;
 
 namespace ColorVision.Engine.Services.Devices.CfwPort.Local;
 
@@ -8,9 +9,9 @@ internal interface ILocalCfwPortTransport
 {
     void Open(LocalCfwPortConnection config);
     void Close();
-    void SetPort(int port);
-    void SetCameraPort(int port, int timeout) => SetPort(port);
+    void SetPort(int port, int timeout);
     int ReadPort(int timeout);
+    string Diagnostic(string command, int timeout);
 }
 
 internal sealed class LocalCfwPortTransport : ILocalCfwPortTransport
@@ -38,10 +39,7 @@ internal sealed class LocalCfwPortTransport : ILocalCfwPortTransport
         serialPort = null;
     }
 
-    public void SetPort(int port) => SendPosition(port, 10000);
-    public void SetCameraPort(int port, int timeout) => SendPosition(port, timeout);
-
-    private void SendPosition(int port, int timeout)
+    public void SetPort(int port, int timeout)
     {
         serialPort!.DiscardInBuffer();
         // The wheel uses one byte for all positions: '0' plus the zero-based index.
@@ -55,6 +53,47 @@ internal sealed class LocalCfwPortTransport : ILocalCfwPortTransport
     }
 
     internal static int ReadPosition(Stream stream, int timeout) => Exchange(stream, "NOW"u8, timeout) - '0';
+
+    public string Diagnostic(string command, int timeout)
+    {
+        serialPort!.DiscardInBuffer();
+        return ExchangeDiagnostic(serialPort.BaseStream, command, timeout);
+    }
+
+    internal static string ExchangeDiagnostic(Stream stream, string command, int timeout)
+    {
+        ReadOnlySpan<byte> request = command switch
+        {
+            "VRS" => "VRS"u8,
+            "MXP" => "MXP"u8,
+            "RESET" => "RESET"u8,
+            _ => throw new NotSupportedException(command)
+        };
+        stream.WriteTimeout = timeout;
+        stream.Write(request);
+        // RESET has no synchronous position reply. The session probes NOW after the wheel restarts.
+        if (command == "RESET") return string.Empty;
+
+        // Keep the controller's actual reply, including leading zeroes. Firmware revisions
+        // can use different lengths and need not terminate the reply with a newline.
+        Span<byte> buffer = stackalloc byte[32];
+        int count = 0;
+        stream.ReadTimeout = timeout;
+        while (count < buffer.Length)
+        {
+            int value;
+            try { value = stream.ReadByte(); }
+            catch (TimeoutException) when (count > 0) { break; }
+            if (value < 0) throw new EndOfStreamException("串口已断开。");
+            if (value is '\r' or '\n' or 0) break;
+            buffer[count++] = (byte)value;
+            if (count == 1) stream.ReadTimeout = Math.Min(timeout, 150);
+        }
+        if (count == 0) throw new InvalidDataException($"{command} 返回空数据。");
+        var reply = buffer[..count];
+        return reply.ContainsAnyExceptInRange((byte)0x20, (byte)0x7e)
+            ? $"0x{Convert.ToHexString(reply)}" : Encoding.ASCII.GetString(reply);
+    }
 
     private static int Exchange(Stream stream, ReadOnlySpan<byte> command, int timeout)
     {

@@ -20,7 +20,7 @@ related: ["engine.index", "engine.mysql-maintenance", "ui.sqlite-storage", "ui.d
 
 无参数 `OpenWindow()` 建立全局窗口，默认 ViewModel 通过 `AssemblyHandler.RefreshAssemblies()` 和 `LoadImplementations<IDatabaseCleanupSourceProvider>()` 实例化 provider，再按 `Order`、`DisplayName` 排序。该刷新会重建程序集列表并清空接口实现类型缓存，但不会替换已经打开的维护窗口持有的 provider 实例；发现规则见[程序集与扩展发现](./../../02-developer-guide/core-concepts/extensibility.md)。这里不扫描磁盘上所有 `.db` 文件，也不保证未加载的项目 provider 可见。
 
-`OpenWindow(owner, source)` 只注入一个 provider，Socket 使用此入口。MySQL 工具窗口的“数据清理”和本机“流程分析”中的“数据库清理”均打开全局窗口。清理目标由维护窗口内选择的数据源和确认操作决定。离线只读的流程分析隐藏清理入口。
+`OpenWindow(owner, source)` 只注入一个 provider，Socket 使用此入口。MySQL 工具窗口的“数据清理”和本机“流程分析”右上角的“⋯ → 数据库清理”均打开全局窗口。清理目标由维护窗口内选择的数据源和确认操作决定。流程概览和节点分析的同一菜单分别提供“清理当前流程”和“清理当前节点”。离线只读的流程分析隐藏该菜单。
 
 必须保留真正的 `public static void OpenWindow()` 无参数重载：已发布的 ARVR、KB 等项目插件可能仍引用这个二进制签名。把它替换为带可选参数的方法，只能兼容重新编译的源码，旧 DLL 点击“数据清理”会抛 `MissingMethodException`。无参数重载转入同一全局窗口逻辑，不改变单源范围或清理行为；
 
@@ -28,7 +28,7 @@ related: ["engine.index", "engine.mysql-maintenance", "ui.sqlite-storage", "ui.d
 
 生产入口设置 `refreshOnLoad: true`，第一次 Loaded 调用 `RefreshAllAsync()`，以 `Task.WhenAll` 统计该窗口的**所有** sources；全局模式不是只读取当前选中项。单源只统计注入来源。提供者构造、描述属性和 `LoadTables` 是否会初始化目录/schema/连接需由 owner 核对，不能为回答“有哪些数据源”而直接打开真实维护窗口。
 
-MySQL 在统计前取得已验证的连接。统计结果与清理或优化确认显示该连接的库名和主机端口，备份、执行及操作后的统计沿用同一目标。更换连接会清除旧统计与勾选项；若连接在确认期间更换，确认失效，用户需要刷新统计后重新选择。该绑定只确定目标库和当前连接，表统计仍是整表汇总。
+MySQL 在统计前取得已验证的连接。统计结果与清理或优化确认显示该连接的库名和主机端口，备份、执行及操作后的统计沿用同一目标。断线重连后请刷新统计并重新选择。表统计是整表汇总。
 
 ## 接口决定能力，不决定安全保证
 
@@ -93,7 +93,7 @@ ARVRPro 和 KB 在 SQLite 事务中提交同一次清理的表删除。KB 全部
 
 ## 忙碌、关闭与并发
 
-工作以 `Task.Run` 执行，UI 更新通过 Dispatcher；`IsBusy` 是每个 source ViewModel 的状态。当前来源的操作卡片在忙时禁用，但不是所有窗口和来源共用的锁。全局/单源窗口对同一库可能有不同 ViewModel，运行中切换来源也不会使原操作变成新来源；实际互斥由 provider 自己提供。
+工作以 `Task.Run` 执行，UI 更新通过 Dispatcher；`IsBusy` 是每个 source ViewModel 的状态。当前来源的操作卡片在忙时禁用，但不是所有窗口和来源共用的锁。全局/单源窗口对同一库可能有不同 ViewModel；实际互斥由 provider 自己提供。
 
 窗口没有取消按钮、CancellationToken 或 Closing 阶段的等待/拒绝协议。确认框取消只阻止尚未开始的动作；关闭已运行窗口不取消后台数据库操作、不回滚、不终止外部工具。关闭后窗口注册项被移除，重开可能建立另一套状态，不能用“新窗口不忙”判断旧维护已结束。
 

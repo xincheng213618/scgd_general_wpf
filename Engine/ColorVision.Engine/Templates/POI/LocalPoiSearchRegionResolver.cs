@@ -1,5 +1,4 @@
 ﻿using ColorVision.Core;
-using ColorVision.Database;
 using SqlSugar;
 using System;
 using System.Collections.Generic;
@@ -11,13 +10,13 @@ namespace ColorVision.Engine.Templates.POI;
 internal static class LocalPoiSearchRegionResolver
 {
     // Read persisted service point types directly: editor GraphicTypes has different values.
-    public static Int32Rect Load(string templateName, MySqlConnectedEndpoint? endpoint, PoiTemplateStorage? storage = null)
+    public static Int32Rect Load(string templateName, PoiTemplateStorage? storage = null)
     {
         string name = templateName.Trim();
         if (name.Length == 0) throw new ArgumentException("搜索区域关注点模板名称不能为空。", nameof(templateName));
         storage ??= PoiTemplateStorage.Default;
         if (storage.IsLocal) return Resolve(LocalRegionDetails(storage.ReadLocalByName(name)), name);
-        using SqlSugarClient db = storage.OpenTemplateDatabase(endpoint);
+        using SqlSugarClient db = storage.CaptureDatabase().Open();
         PoiMasterModel? master = db.Queryable<PoiMasterModel>()
             .Where(item => item.Name == name && item.TenantId == 0 && item.IsDelete == false)
             .OrderBy(item => item.Id).First();

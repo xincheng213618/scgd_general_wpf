@@ -101,8 +101,6 @@ public partial class CieSampleAnalysisView : UserControl
     public void AddSamples(IEnumerable<CieAnalysisSample> samples)
     {
         var batch = samples.ToList();
-        if (_samples.Count + batch.Count > CieAnalysisSession.MaximumSamples)
-            throw new ArgumentException(LocalizedText.Format($"最多支持 {CieAnalysisSession.MaximumSamples} 个样品，请分批建立会话。"));
         foreach (CieAnalysisSample sample in batch) sample.Validate();
         if (_samples.Concat(batch).Select(s => s.Id).Distinct().Count() != _samples.Count + batch.Count)
             throw new ArgumentException(LocalizedText.Get("样品 ID 重复。"));
@@ -418,17 +416,11 @@ public partial class CieSampleAnalysisView : UserControl
         Status(LocalizedText.Get("已添加标记为“示例”的两组数据；可更改参考白、阈值或继续添加样品。"));
     });
 
-    private static string ReadSmallFile(string path)
-    {
-        if (new FileInfo(path).Length > 16 * 1024 * 1024) throw new ArgumentException(LocalizedText.Get("文件超过 16 MiB，请分批导入。"));
-        return File.ReadAllText(path, Encoding.UTF8);
-    }
-
     private void Import_Click(object sender, RoutedEventArgs e) => Execute(() =>
     {
         var dialog = new OpenFileDialog { Filter = LocalizedText.Get("CSV / TSV|*.csv;*.tsv|文本|*.txt") };
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-        var samples = CieAnalysisIO.ImportSamples(ReadSmallFile(dialog.FileName), _settings);
+        var samples = CieAnalysisIO.ImportSamples(File.ReadAllText(dialog.FileName, Encoding.UTF8), _settings);
         AddSamples(samples);
         Status(LocalizedText.Format($"已导入 {samples.Count} 个样品。"));
     });
@@ -519,7 +511,7 @@ public partial class CieSampleAnalysisView : UserControl
     {
         var dialog = new OpenFileDialog { Filter = LocalizedText.Get("色度分析会话|*.cie-session.json;*.json") };
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-        CieAnalysisSession session = CieAnalysisIO.LoadSession(ReadSmallFile(dialog.FileName));
+        CieAnalysisSession session = CieAnalysisIO.LoadSession(File.ReadAllText(dialog.FileName, Encoding.UTF8));
         if (!ConfirmReplace()) return;
         LoadSession(session);
         _sessionPath = dialog.FileName;

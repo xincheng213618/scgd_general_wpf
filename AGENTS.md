@@ -4,10 +4,10 @@ ColorVision is a Windows WPF inspection platform. Use PowerShell from the reposi
 
 ## Scope and decisions
 
-- Read and apply each `AGENTS.md` from the repository root down to the target directory. Resolve conflicts in favor of the closest file. Preserve unrelated work in the checkout.
-- Publishing, deleting data, operating hardware and accessing credentials require task authorization. Commit, tag or push only on explicit request. Command examples grant no permissions.
+- Read and apply each `AGENTS.md` from the repository root down to each target directory. Resolve conflicts in favor of the closest file. Preserve unrelated work in the checkout.
+- Tag, push or publish only on explicit request. Deleting data, operating hardware and accessing credentials require task authorization. Command examples grant no permissions.
 - Protect credentials. Before recursive deletes or moves, verify the resolved absolute path and use `-LiteralPath`.
-- Preserve measurement semantics, algorithm decisions, device behavior and customer protocols during optimization and refactoring. Explain cross-module or protocol impact before editing. For requested behavior changes, describe the difference and how you verified it.
+- Preserve measurement semantics, algorithm decisions, device behavior and customer protocols during optimization and refactoring. State cross-module or protocol impact before editing, and confirm unrequested contract or protocol changes first. For requested behavior changes, describe the difference and how you verified it.
 
 ## Project knowledge
 
@@ -17,6 +17,7 @@ ColorVision is a Windows WPF inspection platform. Use PowerShell from the reposi
 
 ## Architecture and compatibility
 
+- Never let tests dictate production architecture. Module boundaries, dependency direction and APIs must have a production rationale independent of tests. Never add or retain abstractions, injection points, wider type or member visibility, protocol fields, state or branches solely for testing.
 - Devices and services belong in `Engine/ColorVision.Engine/Services/`, algorithm templates in `Engine/ColorVision.Engine/Templates/` and flow primitives in `Engine/FlowEngineLib/`. Keep UI access to Engine behind existing abstractions. Use PropertyGrid metadata where supported.
 - Engine history uses `IViewResult` and `IResultHandleBase` via `ResultHandleRegistry`. Unified local algorithms emit neutral Geometry/Overlay artifacts without Engine DAOs or handlers. `AlgorithmOverlayRenderer` renders overlays and `AlgorithmOverlayManager` manages their lifecycle. Keep customer judgments, exports and protocol fields in `Projects/` and shared drawing in `UI/ColorVision.ImageEditor/Draw/`. See `docs/04-api-reference/engine-components/result-handoff-chain.md`.
 - Preserve project and package runtime dependencies, including `DLL/scgd_internal_dll/` and `OpenCvSharp5.runtime.win`. Use `CopyToOutputDirectory` for runtime assets as needed. `CVCommCore.*` and `MQTTMessageLib.*` compile into `cvColorVision.dll`. Retain matching standalone DLLs for plugins referencing those assembly identities. See `docs/04-api-reference/engine-components/cvColorVision.md`.
@@ -26,7 +27,11 @@ ColorVision is a Windows WPF inspection platform. Use PowerShell from the reposi
 ## Verification
 
 - Check `Directory.Build.props` and the owning project for framework and platform. Keep strong-name signing when `ColorVision.snk` exists. For the main app use `dotnet build .\ColorVision\ColorVision.csproj -p:Platform=x64`. Full solution prerequisites and commands are in `docs/00-getting-started/prerequisites.md`.
-- Run the closest relevant build or tests per `docs/02-developer-guide/testing.md`. Resolve stale tests against verified production behavior and documented contracts. Keep managed, script, UI and performance tests local. Reserve `.github/workflows/dotnet.yml` for Release/x64 builds and delivery contracts.
+- Run the closest relevant build or tests per `docs/02-developer-guide/testing.md`. Keep managed, script, UI and performance tests local. Reserve `.github/workflows/dotnet.yml` for Release/x64 builds and delivery contracts.
+- During open-ended improvement work, separate the observed defect from the proposed fix. Check how the fix affects other callers before turning a new restriction into a regression test.
+- When a test conflicts with a requested change, identify the observable outcome and check it against the request, real callers, external contracts or a reproduced failure. Code, tests and docs from one decision count as one source.
+- Preserve behavior during refactors. If a test fails, base any production fix on the verified defect. If only an implementation detail changed, adapt the test to the observable contract. For changed requirements, keep still-valid checks and update or remove obsolete assertions. Explain which behavior changed.
+- Keep a new regression test when it catches a distinct failure missed by existing coverage. Prefer observable results over private state or call counts unless the mechanism itself is a requirement.
 - Review the final diff. Report what you verified, blockers and gaps. Distinguish offline checks from hardware validation and delivery acceptance.
 
 ## Feedback

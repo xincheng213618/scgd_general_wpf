@@ -41,14 +41,13 @@ internal static class FlowTemplateCoverRenderer
         var canvas = StnV1NeutralCodec.Decode(data, new StnV1CodecOptions(), allowMissingNodes: true);
         using var bitmap = new Bitmap(FlowTemplateCoverService.PixelWidth, FlowTemplateCoverService.PixelHeight);
         using var graphics = Graphics.FromImage(bitmap);
-        using var titleFont = STNodeEndCap.CreateTitleFont();
         var connected = new HashSet<NeutralPort>();
         foreach (var edge in canvas.Connections)
         {
             connected.Add(edge.Input);
             connected.Add(edge.Output);
         }
-        Node[] nodes = canvas.Nodes.Select(node => ReadNode(node, graphics, titleFont, connected)).ToArray();
+        Node[] nodes = canvas.Nodes.Select(node => ReadNode(node, connected)).ToArray();
         var byId = nodes.ToDictionary(node => node.Source.NodeId);
         graphics.Clear(style.Theme.Canvas);
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -90,19 +89,20 @@ internal static class FlowTemplateCoverRenderer
         return output.ToArray();
     }
 
-    private static Node ReadNode(NeutralNode node, Graphics graphics, Font titleFont, IReadOnlySet<NeutralPort> connected)
+    private static Node ReadNode(NeutralNode node, IReadOnlySet<NeutralPort> connected)
     {
         var state = STNodeSavedState.Parse(node.Payload);
         int Read(string key) => state.Properties.TryGetValue(key, out var bytes) && bytes.Length == sizeof(int)
             ? BitConverter.ToInt32(bytes) : throw new InvalidDataException($"Invalid saved node geometry: {key}");
         var bounds = new Rectangle(Read("Left"), Read("Top"), Read("Width"), Read("Height"));
         if (bounds.Width <= 0 || bounds.Height <= 0) throw new InvalidDataException("Invalid saved node dimensions.");
-        var ports = STNodeSavedState.ReadPortLayout(state.Properties);
+        var ports = state.ReadPortLayout();
         int rows = Math.Max(node.Inputs.Length, node.Outputs.Length);
         STNodePreviewAppearance appearance;
         if (node.Schema.NodeType == typeof(STMissingNode))
             appearance = new(state.Properties.TryGetValue("Title", out var titleBytes) ? Encoding.UTF8.GetString(titleBytes) : ports?.Title ?? "?",
-                Color.Goldenrod, "courier new", 8.25f, FontStyle.Regular, GraphicsUnit.Point, 26, 20, [], [], []);
+                Color.Goldenrod, "courier new", 8.25f, FontStyle.Regular, GraphicsUnit.Point, 26, 20, [], [], [])
+                { CompactWidth = CVCommonNode.StandardNodeWidth };
         else
         {
             var defaults = (STNode)Activator.CreateInstance(node.Schema.NodeType, nonPublic: true)!;
@@ -119,14 +119,12 @@ internal static class FlowTemplateCoverRenderer
                 if (!state.Properties.ContainsKey("Title") && ports?.Title is { } portTitle)
                     appearance = appearance with { Title = portTitle };
                 if (appearance.EndCap is { } cap)
-                {
-                    // Measure localized and custom labels like the live editor, without restoring node properties.
                     bounds.Height = cap.MeasureHeight(rows, appearance.ItemHeight);
-                    bounds.Width = cap.MeasureWidth(graphics, appearance.Title, titleFont);
-                }
             }
             finally { if (defaults is IDisposable disposable) disposable.Dispose(); }
         }
+        // Old templates can contain widths measured from a different title, language or font.
+        bounds.Width = appearance.CompactWidth ?? bounds.Width;
         return new(node, bounds, appearance, ports, rows);
     }
 
@@ -148,7 +146,10 @@ internal static class FlowTemplateCoverRenderer
         using var border = new Pen(theme.Border, 1 / scale);
         using var portBrush = new SolidBrush(theme.Surface);
         using var portPen = new Pen(theme.Border);
-        using var format = new StringFormat { FormatFlags = StringFormatFlags.NoWrap, LineAlignment = StringAlignment.Center };
+        using var format = new StringFormat
+        {
+            FormatFlags = StringFormatFlags.NoWrap, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter
+        };
         Font? font = null;
         (string Name, float Size, FontStyle Style, GraphicsUnit Unit) lastFont = default;
         try
@@ -180,7 +181,8 @@ internal static class FlowTemplateCoverRenderer
                     graphics.SetClip(outline, CombineMode.Intersect);
                     graphics.FillPath(body, outline);
                     graphics.FillRectangle(title, bounds.Left, bounds.Top, bounds.Width, appearance.TitleHeight);
-                    graphics.DrawString(appearance.Title, font, Brushes.White, new RectangleF(bounds.Left, bounds.Top + 2, bounds.Width, appearance.TitleHeight), format);
+                    graphics.DrawString(appearance.Title, font, Brushes.White, new RectangleF(bounds.Left + 5, bounds.Top + 2,
+                        Math.Max(0, bounds.Width - 10), appearance.TitleHeight), format);
                     graphics.Restore(clip);
                     graphics.DrawPath(border, outline);
                 }
@@ -202,13 +204,9 @@ internal static class FlowTemplateCoverRenderer
                 {
                     var rect = control.Bounds;
                     rect.Offset(bounds.Left, bounds.Top + appearance.TitleHeight);
-                    var state = graphics.Save();
-                    graphics.SetClip(rect, CombineMode.Intersect);
-                    format.Alignment = control.Centered ? StringAlignment.Center : StringAlignment.Near;
-                    graphics.DrawString(control.Label, font, text, rect, format);
-                    format.Alignment = StringAlignment.Far;
-                    graphics.DrawString(control.Value, font, text, rect, format);
-                    graphics.Restore(state);
+                    rect.Intersect(bounds);
+                    DrawingTools.DrawTextRow(graphics, rect, font, text, format, control.Label, control.Value,
+                        control.Centered ? StringAlignment.Center : string.IsNullOrEmpty(control.Label) ? StringAlignment.Far : StringAlignment.Near);
                 }
                 foreach (var port in node.Source.Inputs.Where(port => !port.Schema.IsEmpty))
                 {

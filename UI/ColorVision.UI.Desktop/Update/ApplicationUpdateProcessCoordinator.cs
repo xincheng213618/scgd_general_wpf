@@ -221,6 +221,28 @@ namespace ColorVision.Update
             }
         }
 
+        // null: no running copy. Zero: a peer exists, but there is no unambiguous interactive target.
+        public static IntPtr? GetPackageRecipientWindow()
+        {
+            using Process current = Process.GetCurrentProcess();
+            return GetPackageRecipientWindow(Environment.ProcessPath
+                ?? throw new InvalidOperationException("无法确定当前应用程序路径。"), current.Id, current.SessionId);
+        }
+
+        internal static IntPtr? GetPackageRecipientWindow(string executablePath, int currentId, int sessionId)
+        {
+            List<Process> peers = FindApplicationProcesses(Path.GetFullPath(executablePath), currentId, null, null);
+            try
+            {
+                if (peers.Count == 0) return null;
+                return peers.Count == 1 && peers[0].SessionId == sessionId ? peers[0].MainWindowHandle : IntPtr.Zero;
+            }
+            finally
+            {
+                DisposeProcesses(peers);
+            }
+        }
+
         internal static void EnsureNoOtherApplicationProcesses() =>
             EnsureNoOtherApplicationProcesses(Environment.ProcessPath
                 ?? throw new InvalidOperationException("无法确定当前应用程序路径，请稍后重试。"), Environment.ProcessId);

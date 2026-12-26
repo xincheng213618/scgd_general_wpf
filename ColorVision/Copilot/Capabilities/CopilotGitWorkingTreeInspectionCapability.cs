@@ -43,22 +43,6 @@ namespace ColorVision.Copilot
         private const int MaxPathLength = 2_048;
         private static readonly TimeSpan ExecutionTimeout = TimeSpan.FromSeconds(15);
         private static readonly ConcurrentDictionary<string, Lazy<Task<CopilotShellProcessResult>>> ActiveStatusRuns = new(StringComparer.OrdinalIgnoreCase);
-        private readonly ICopilotShellProcessRunner _runner;
-        private readonly Func<string?> _gitExecutableProvider;
-
-        public CopilotGitWorkingTreeInspectionService()
-            : this(new CopilotShellProcessRunner(), CopilotGitProcessSupport.FindTrustedGitExecutable)
-        {
-        }
-
-        public CopilotGitWorkingTreeInspectionService(
-            ICopilotShellProcessRunner runner,
-            Func<string?> gitExecutableProvider)
-        {
-            _runner = runner ?? throw new ArgumentNullException(nameof(runner));
-            _gitExecutableProvider = gitExecutableProvider ?? throw new ArgumentNullException(nameof(gitExecutableProvider));
-        }
-
         public async Task<CopilotToolResult> ExecuteAsync(
             CopilotAgentRequest request,
             CopilotAgentToolInput input,
@@ -79,7 +63,7 @@ namespace ColorVision.Copilot
             if (string.IsNullOrWhiteSpace(repositoryRoot))
                 return Failure(CopilotToolFailureKind.NotFound, "No Git working tree was found in the selected workspace.", "A .git directory or linked-worktree marker was not found within the allowed root.");
 
-            var gitExecutable = CopilotGitProcessSupport.NormalizeFile(_gitExecutableProvider());
+            var gitExecutable = CopilotGitProcessSupport.NormalizeFile(CopilotGitProcessSupport.FindTrustedGitExecutable());
             if (string.IsNullOrWhiteSpace(gitExecutable))
                 return Failure(CopilotToolFailureKind.NotFound, "Git could not be located.", "A trusted Git for Windows executable was not found.");
 
@@ -165,7 +149,7 @@ namespace ColorVision.Copilot
                 }
 
                 var newRun = new Lazy<Task<CopilotShellProcessResult>>(
-                    () => _runner.RunAsync(command, CancellationToken.None),
+                    () => CopilotShellProcessRunner.RunAsync(command, CancellationToken.None),
                     LazyThreadSafetyMode.ExecutionAndPublication);
                 if (!ActiveStatusRuns.TryAdd(key, newRun))
                     continue;

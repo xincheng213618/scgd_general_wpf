@@ -3050,15 +3050,6 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 检查配置是否异常 的本地化字符串。
-        /// </summary>
-        public static string CheckConfigAnomaly {
-            get {
-                return ResourceManager.GetString("CheckConfigAnomaly", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 选择 的本地化字符串。
         /// </summary>
         public static string Choice {
@@ -3577,33 +3568,6 @@ namespace ColorVision.Engine.Properties {
         public static string Coordinates {
             get {
                 return ResourceManager.GetString("Coordinates", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 问 Copilot 的本地化字符串。
-        /// </summary>
-        public static string Copilot_Ask {
-            get {
-                return ResourceManager.GetString("Copilot_Ask", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 当前模板上下文尚未准备好，无法发送给 Copilot。 的本地化字符串。
-        /// </summary>
-        public static string Copilot_ContextNotReady {
-            get {
-                return ResourceManager.GetString("Copilot_ContextNotReady", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 发送到 Copilot... 的本地化字符串。
-        /// </summary>
-        public static string Copilot_SendWithEllipsis {
-            get {
-                return ResourceManager.GetString("Copilot_SendWithEllipsis", resourceCulture);
             }
         }
         
@@ -4547,7 +4511,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 重新执行服务算法 的本地化字符串。
+        ///   查找类似 服务算法 的本地化字符串。
         /// </summary>
         public static string DisplayAlgorithmRecalculate {
             get {
@@ -5609,15 +5573,6 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 查询温度数据时发生错误 的本地化字符串。
-        /// </summary>
-        public static string ErrorQueryingTemperatureData {
-            get {
-                return ResourceManager.GetString("ErrorQueryingTemperatureData", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 评价函数类型 的本地化字符串。
         /// </summary>
         public static string EvaluationFunctionType {
@@ -5695,24 +5650,6 @@ namespace ColorVision.Engine.Properties {
         public static string ExecutionProcess {
             get {
                 return ResourceManager.GetString("ExecutionProcess", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 解释当前参数含义 的本地化字符串。
-        /// </summary>
-        public static string ExplainParameters {
-            get {
-                return ResourceManager.GetString("ExplainParameters", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 解释当前模板 的本地化字符串。
-        /// </summary>
-        public static string ExplainTemplate {
-            get {
-                return ResourceManager.GetString("ExplainTemplate", resourceCulture);
             }
         }
         
@@ -6199,15 +6136,6 @@ namespace ColorVision.Engine.Properties {
         public static string Flow {
             get {
                 return ResourceManager.GetString("Flow", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 问 AI 分析当前流程 的本地化字符串。
-        /// </summary>
-        public static string Flow_AskAiAnalyzeCurrentFlow {
-            get {
-                return ResourceManager.GetString("Flow_AskAiAnalyzeCurrentFlow", resourceCulture);
             }
         }
         
@@ -12922,15 +12850,6 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 保存图表 的本地化字符串。
-        /// </summary>
-        public static string SaveChart {
-            get {
-                return ResourceManager.GetString("SaveChart", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 保存数据列 的本地化字符串。
         /// </summary>
         public static string SaveDataColumn {
@@ -15570,33 +15489,6 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 温度 的本地化字符串。
-        /// </summary>
-        public static string Temperature {
-            get {
-                return ResourceManager.GetString("Temperature", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 温度曲线图 的本地化字符串。
-        /// </summary>
-        public static string TemperatureChartTitle {
-            get {
-                return ResourceManager.GetString("TemperatureChartTitle", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 温度曲线图 - {0} 的本地化字符串。
-        /// </summary>
-        public static string TemperatureChartTitleWithDate {
-            get {
-                return ResourceManager.GetString("TemperatureChartTitleWithDate", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 温控 的本地化字符串。
         /// </summary>
         public static string TemperatureCtrl {
@@ -15606,29 +15498,11 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 未获得温度数据 的本地化字符串。
-        /// </summary>
-        public static string TemperatureDataNotFound {
-            get {
-                return ResourceManager.GetString("TemperatureDataNotFound", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 目标温度 的本地化字符串。
         /// </summary>
         public static string TemperatureTarget {
             get {
                 return ResourceManager.GetString("TemperatureTarget", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 温度 (°C) 的本地化字符串。
-        /// </summary>
-        public static string TemperatureUnit {
-            get {
-                return ResourceManager.GetString("TemperatureUnit", resourceCulture);
             }
         }
         
@@ -16252,15 +16126,6 @@ namespace ColorVision.Engine.Properties {
         public static string ThresholdPercentEnable {
             get {
                 return ResourceManager.GetString("ThresholdPercentEnable", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 时间 的本地化字符串。
-        /// </summary>
-        public static string Time {
-            get {
-                return ResourceManager.GetString("Time", resourceCulture);
             }
         }
         
@@ -16958,29 +16823,11 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 启动时按连接选择 的本地化字符串。
-        /// </summary>
-        public static string WorkstationSourceAutomatic {
-            get {
-                return ResourceManager.GetString("WorkstationSourceAutomatic", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 本地 SQLite 的本地化字符串。
         /// </summary>
         public static string WorkstationSourceLocal {
             get {
                 return ResourceManager.GetString("WorkstationSourceLocal", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 下次启动的工位配置来源 的本地化字符串。
-        /// </summary>
-        public static string WorkstationSourceNext {
-            get {
-                return ResourceManager.GetString("WorkstationSourceNext", resourceCulture);
             }
         }
         
@@ -17633,7 +17480,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 使用已初始化的自适应暗数据 的本地化字符串。
+        ///   查找类似 勾选后只能使用自适应暗表。未建表或积分时间超出范围时，测量停止并提示原因。未勾选时优先查表，无法使用时回退到实采暗谱。 的本地化字符串。
         /// </summary>
         public static string 使用已初始化的自适应暗数据 {
             get {
@@ -22322,11 +22169,11 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 更新流程节点 的本地化字符串。
+        ///   查找类似 暂无备份文件 的本地化字符串。
         /// </summary>
-        public static string 更新流程节点 {
+        public static string 暂无备份文件 {
             get {
-                return ResourceManager.GetString("更新流程节点", resourceCulture);
+                return ResourceManager.GetString("暂无备份文件", resourceCulture);
             }
         }
         
@@ -26467,15 +26314,6 @@ namespace ColorVision.Engine.Properties {
         public static string 设置到折线布点 {
             get {
                 return ResourceManager.GetString("设置到折线布点", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 诊断选中事故 的本地化字符串。
-        /// </summary>
-        public static string 诊断选中事故 {
-            get {
-                return ResourceManager.GetString("诊断选中事故", resourceCulture);
             }
         }
         

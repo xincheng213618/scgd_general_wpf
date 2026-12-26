@@ -22,8 +22,6 @@ namespace ColorVision.Copilot.Mcp
         private const string LiveContextResourceUri = "colorvision://live-context/current";
         private const string WorkspaceResourceUri = "colorvision://workspace/current";
         private const string LogsResourceUri = "colorvision://logs/recent";
-        private const string TemplateResourceUri = "colorvision://template/current";
-        private const string FlowResourceUri = "colorvision://flow/current";
         private const string AuditSummaryResourceUri = "colorvision://mcp/audit-summary";
         private const string AuditLogResourceUri = "colorvision://mcp/audit-log";
         private const string CapabilityCatalogResourceUri = "colorvision://copilot/capabilities";
@@ -39,8 +37,6 @@ namespace ColorVision.Copilot.Mcp
             "log",
             "config",
             "solution",
-            "template",
-            "device",
         };
 
         private readonly CopilotMcpToolEnvironment _environment;
@@ -49,23 +45,6 @@ namespace ColorVision.Copilot.Mcp
         private readonly IReadOnlyDictionary<string, CopilotMcpToolDefinition> _toolDefinitionsByName;
 
         private readonly record struct CopilotPanelTarget(string Alias, string TargetId);
-
-        private sealed class TemplatePatchComputation
-        {
-            public string TemplateIdentifier { get; init; } = string.Empty;
-
-            public string SourceId { get; init; } = string.Empty;
-
-            public string CurrentJson { get; init; } = string.Empty;
-
-            public string ProposedChangesJson { get; init; } = string.Empty;
-
-            public string PatchedJson { get; init; } = string.Empty;
-
-            public IReadOnlyList<string> Changes { get; init; } = Array.Empty<string>();
-
-            public bool IsApplyEligible => !string.IsNullOrWhiteSpace(SourceId);
-        }
 
         public CopilotMcpToolDispatcher(
             CopilotMcpToolEnvironment? environment = null,

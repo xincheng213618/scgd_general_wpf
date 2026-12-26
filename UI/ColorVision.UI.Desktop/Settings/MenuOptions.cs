@@ -1,9 +1,7 @@
 ﻿using ColorVision.UI.Properties;
 using ColorVision.UI.HotKey;
 using ColorVision.UI.Menus;
-using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
 
 namespace ColorVision.UI.Desktop.Settings
 {
@@ -12,20 +10,7 @@ namespace ColorVision.UI.Desktop.Settings
         public override string OwnerGuid => MenuItemConstants.Tool;
         public override string Header => Resources.MenuOptions;
         public override int Order => 100000;
-        public override object? Icon
-        {
-            get
-            {
-                TextBlock text = new()
-                {
-                    Text = "\uE713",
-                    FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                    FontSize = 12,
-                };
-                text.SetResourceReference(TextBlock.ForegroundProperty, "GlobalTextBrush");
-                return text;
-            }
-        }
+
         public HotKeys HotKeys => new(Resources.MenuOptions, new Hotkey(Key.OemComma, ModifierKeys.Control), Execute) { Description = BuiltInHotkeyDescriptions.OpenSettings };
         public override void Execute()
         {

@@ -1,5 +1,5 @@
 import {
-  DesktopOutlined, HistoryOutlined, InboxOutlined, KeyOutlined, LaptopOutlined, SafetyCertificateOutlined, UserOutlined,
+  DesktopOutlined, HistoryOutlined, InboxOutlined, KeyOutlined, LaptopOutlined, SafetyCertificateOutlined, SafetyOutlined, UserOutlined,
 } from '@ant-design/icons'
 import type { ReactNode } from 'react'
 import { Link, Navigate, Outlet, useLocation } from 'react-router-dom'
@@ -10,6 +10,7 @@ import { userRoleLabel } from '../utils/userAccounts'
 import './AccountLayout.css'
 
 const icons = {
+  security: <SafetyOutlined />,
   profile: <UserOutlined />, sessions: <LaptopOutlined />, password: <KeyOutlined />, activity: <HistoryOutlined />,
   permissions: <SafetyCertificateOutlined />, devices: <DesktopOutlined />, feedback: <InboxOutlined />,
 }

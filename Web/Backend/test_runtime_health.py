@@ -80,7 +80,7 @@ class PublicCatalogPreparationTests(unittest.TestCase):
         self.assertEqual(get_home_downloads_from_index(self.cache, self.storage)["latest_release"]["relative_path"], installer)
         self.assertEqual(read_update_catalog(self.cache, self.storage)[0][0]["relative_path"], f"Update/{update}")
         with closing(self.cache.get_read_db()) as db:
-            self.assertEqual(read_schema_version(db), 31)
+            self.assertEqual(read_schema_version(db), CURRENT_SCHEMA_VERSION)
             self.assertEqual(db.execute("SELECT plugin_id FROM download_log").fetchone()[0], "retained-plugin")
 
         with (

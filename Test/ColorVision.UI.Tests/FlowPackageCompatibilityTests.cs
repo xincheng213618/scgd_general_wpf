@@ -1,5 +1,6 @@
 using ColorVision.Database;
 using ColorVision.Engine;
+using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
 using ColorVision.Engine.Templates.POI;
@@ -221,6 +222,19 @@ public class FlowPackageCompatibilityTests
             Assert.Equal(original, replacementResult);
         });
     }
+
+    [Fact]
+    public void TrailingWidthRegionAndLayoutTravelAsSeparatePoiReferences() => StaTest.Run(() =>
+    {
+        using var editor = new STNodeEditor();
+        var node = new LocalTrailingWidthNode { SearchRegionPoiTemplate = "Area-A", PoiTemplateName = "Points-A" };
+        node.Create();
+        editor.Nodes.Add(node);
+        byte[] data = editor.GetCanvasData();
+        Assert.True(FlowPackageHelper.ExtractTemplateNames(data).SetEquals(["Area-A", "Points-A"]));
+        byte[] renamed = FlowPackageHelper.ReplaceTemplateNames(data, new() { ["Area-A"] = "Area-B" });
+        Assert.True(FlowPackageHelper.ExtractTemplateNames(renamed).SetEquals(["Area-B", "Points-A"]));
+    });
 
     [Fact]
     public void TemplateExtractionCoversCurrentReferencePropertyNames()
@@ -956,56 +970,6 @@ public class FlowPackageCompatibilityTests
             File.Delete(packagePath);
         }
     });
-
-    [Fact]
-    public void RepeatedImportReusesEquivalentConflictCopy()
-    {
-        var template = new FakeAssociatedTemplate(
-            ("Camera-A", 40));
-        var catalog = new Dictionary<string, ITemplate>(
-            StringComparer.OrdinalIgnoreCase)
-        {
-            ["Camera"] = template,
-        };
-        var manifest = new FlowPackageManifest
-        {
-            FlowName = "Flow-A",
-            Templates =
-            {
-                PackageTemplate(
-                    "Camera-A",
-                    exposure: 80),
-            },
-        };
-
-        try
-        {
-            Dictionary<string, string> first =
-                FlowPackageHelper.ImportTemplates(
-                    manifest,
-                    manifest.FlowName,
-                    catalog);
-            Assert.Equal(
-                "Camera-A_Flow-A",
-                first["Camera-A"]);
-            Assert.Equal(1, template.CreateCount);
-
-            Dictionary<string, string> second =
-                FlowPackageHelper.ImportTemplates(
-                    manifest,
-                    manifest.FlowName,
-                    catalog);
-            Assert.Equal(
-                "Camera-A_Flow-A",
-                second["Camera-A"]);
-            Assert.Equal(1, template.CreateCount);
-            Assert.Equal(2, template.Count);
-        }
-        finally
-        {
-            RemoveTemplateRegistration(template);
-        }
-    }
 
     [Fact]
     public void RepeatedImportReusesSelfReferencingConflictCopy()

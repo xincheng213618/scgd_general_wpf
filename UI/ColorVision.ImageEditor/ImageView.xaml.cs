@@ -44,7 +44,7 @@ namespace ColorVision.ImageEditor
     public partial class ImageView : UserControl, IDisposable, IActiveDocumentStatusProvider, INotifyPropertyChanged
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(ImageView));
-        private readonly DefaultImageViewDisplayConfig _defaultDisplayConfig = DefaultImageViewDisplayConfig.Current;
+        private DefaultImageViewDisplayConfig _defaultDisplayConfig = DefaultImageViewDisplayConfig.Current;
         private readonly ImageDocument _document;
         private readonly ImageEditorSession _session;
         private ImagePresentation _presentation = null!;
@@ -65,8 +65,8 @@ namespace ColorVision.ImageEditor
         public ImagePresentation Presentation => _presentation;
         public bool EnableEditorImageServices { get; set; } = true;
         public ImageLayerDescriptor? SelectedLayer { get; private set; }
-        private string? _userSelectedLayerId;
-        public string? UserSelectedLayerId => _userSelectedLayerId;
+        /// <summary>Last explicit display preference. Temporary channels only change SelectedLayer.</summary>
+        public string? UserSelectedLayerId { get; private set; }
         public bool AutoFollowImageGroup
         {
             get => _imageGroup.AutoFollow;
@@ -194,8 +194,38 @@ namespace ColorVision.ImageEditor
         }
 
         public ImageView(AlgorithmRuntime algorithmRuntime)
+            : this(algorithmRuntime, isFileViewer: false) { }
+
+        /// <summary>Identifies standalone file viewers so components can defer optional data.</summary>
+        public bool IsFileViewer { get; }
+
+        /// <summary>Creates an editor with its general tools ready and starts opening the file. Observe ImageOpenCompletion for the result.</summary>
+        public static ImageView CreateForFile(string filePath) => CreateForFile(filePath, null);
+
+        /// <summary>Supply an already prepared first frame to this view's opener before starting the normal open.</summary>
+        public static ImageView CreateForFile(string filePath, Action<IImageOpen>? prepareOpener)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+            var view = new ImageView(ImageAlgorithmPlatform.Runtime, isFileViewer: true);
+            try
+            {
+                if (prepareOpener != null && view.FindImageOpener(filePath) is { } opener)
+                    prepareOpener(opener);
+                if (!view.TryOpenImage(filePath))
+                    throw new NotSupportedException(string.Format(Properties.Resources.ImageView_UnsupportedImageFormat, Path.GetExtension(filePath)));
+                return view;
+            }
+            catch
+            {
+                view.Dispose();
+                throw;
+            }
+        }
+
+        private ImageView(AlgorithmRuntime algorithmRuntime, bool isFileViewer)
         {
             _algorithmRuntime = algorithmRuntime ?? throw new ArgumentNullException(nameof(algorithmRuntime));
+            IsFileViewer = isFileViewer;
             _document = new ImageDocument(Dispatcher);
             _document.CapabilityRetired += retirementVersion =>
             {
@@ -260,6 +290,8 @@ namespace ColorVision.ImageEditor
                 _algorithmRuntime,
                 _presentation);
             _session.Attach(processingContext);
+            processingContext.DisplayEffects.Shader.BindPreferences(this);
+            processingContext.DisplayEffects.PseudoColor.BindPreferences(this);
             _channels = new ImageChannelPresenter(processingContext);
             return new EditorContext(
                 this,
@@ -272,6 +304,7 @@ namespace ColorVision.ImageEditor
 
         private void UserControl_Initialized(object sender, EventArgs e)
         {
+            ConfigService.ConfigurationsChanged += ConfigurationsChanged;
             _defaultDisplayConfig.PropertyChanged += DefaultDisplayConfig_PropertyChanged;
 
 
@@ -877,7 +910,7 @@ namespace ColorVision.ImageEditor
 
         public void Clear()
         {
-            _userSelectedLayerId = null;
+            UserSelectedLayerId = null;
             long releasedBytes = Math.Max(ImageMemoryReclaimer.GetPixelBytes(_document.Source),
                 ImageMemoryReclaimer.GetPixelBytes(Presentation.DisplaySource));
             _drawing.CancelPendingZoom();
@@ -1108,7 +1141,7 @@ namespace ColorVision.ImageEditor
             => SetImageSourceCore(imageSource, enableEditorImageServices, configureDefaultLayerController, ImageDocumentMutationKind.ImageSourceReplaced);
 
         private void SetImageSourceCore(ImageSource imageSource, bool enableEditorImageServices, bool configureDefaultLayerController,
-            ImageDocumentMutationKind mutationKind, bool? hasPixelEdits = null)
+            ImageDocumentMutationKind mutationKind, bool? hasPixelEdits = null, string? filePath = null)
         {
             if (mutationKind != ImageDocumentMutationKind.DisplayLayerChanged) _drawing.CancelPendingZoom();
             _channels.CancelPending();
@@ -1123,7 +1156,7 @@ namespace ColorVision.ImageEditor
             if (configureDefaultLayerController)
             {
                 EditorContext.ProcessingContext.ProfileMeasurementSources = null;
-                SetLayerController(BitmapImageLayerController.CreateForCurrentImage(this));
+                SetLayerController(BitmapImageLayerController.CreateForCurrentImage(this, filePath));
             }
             else
             {
@@ -1196,7 +1229,7 @@ namespace ColorVision.ImageEditor
             }
 
             SelectedLayer = layer;
-            _userSelectedLayerId = layer.Id;
+            if (layer.RememberOnImageChange) UserSelectedLayerId = layer.Id;
             if (_layerController is BitmapImageLayerController)
             {
                 if (_channels.SelectChannel(layer.SourceChannelIndex ?? -1, preferStream: true,
@@ -1208,8 +1241,11 @@ namespace ColorVision.ImageEditor
 
         private void UpdateLayerSelectorVisibility()
         {
-            bool hasMultipleLayers = _layerController != null && _layerController.Layers.Count > 1;
-            ComboBoxLayers.Visibility = _isLayerSelectorEnabled && hasMultipleLayers ? Visibility.Visible : Visibility.Collapsed;
+            var layers = _layerController?.Layers;
+            string? source = layers is { Count: > 0 } ? layers[0].SourceDescription : null;
+            ComboBoxLayers.ToolTip = source;
+            ComboBoxLayers.Visibility = _isLayerSelectorEnabled && (layers?.Count > 1 || source != null)
+                ? Visibility.Visible : Visibility.Collapsed;
         }
 
         public void AddVisual(Visual visual) => _drawing.AddVisual(visual);
@@ -1279,6 +1315,7 @@ namespace ColorVision.ImageEditor
                 _realtime.Dispose();
             }
             Clear();
+            ConfigService.ConfigurationsChanged -= ConfigurationsChanged;
             _defaultDisplayConfig.PropertyChanged -= DefaultDisplayConfig_PropertyChanged;
             Config.Cleared -= Config_Cleared;
             IEditorToolFactory.Dispose();
@@ -1288,6 +1325,7 @@ namespace ColorVision.ImageEditor
             EditorContext?.DrawEditorContext.DrawingVisualLists?.Clear();
             _channels.Dispose();
             _session.Dispose();
+            Preferences.Release();
             Zoombox1.LayoutUpdated -= Zoombox1_LayoutUpdated;
             Loaded -= ImageView_Loaded;
             Unloaded -= ImageView_Unloaded;

@@ -1,0 +1,119 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:local="clr-namespace:ColorVision.Engine.FlowProcessing.Diagnostics">
+    <Style x:Key="PaneTitle" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Margin" Value="0,0,0,9"/>
+    </Style>
+    <Style x:Key="PaneTab" TargetType="RadioButton">
+        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Border x:Name="Underline" Background="Transparent" BorderThickness="0,0,0,2"
+                            Padding="4,5" Margin="0,0,16,0">
+                        <TextBlock Text="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                                   TextTrimming="CharacterEllipsis"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
+                            <Setter Property="FontWeight" Value="SemiBold"/>
+                            <Setter TargetName="Underline" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style TargetType="{x:Type local:FlowAnalysisPanes}">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type local:FlowAnalysisPanes}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="PrimaryColumn" MinWidth="{TemplateBinding PrimaryMinWidth}"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition x:Name="SecondaryColumn" MinWidth="{TemplateBinding SecondaryMinWidth}" Width="{TemplateBinding SecondaryWidth}"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Grid x:Name="Tabs" Grid.ColumnSpan="3" Margin="0,0,0,6" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <RadioButton x:Name="PrimaryTab" Content="{TemplateBinding PrimaryTitle}" Style="{StaticResource PaneTab}" IsChecked="True"/>
+                            <RadioButton x:Name="SecondaryTab" Grid.Column="1" HorizontalAlignment="Left"
+                                         Content="{TemplateBinding SecondaryTitle}" Style="{StaticResource PaneTab}"/>
+                        </Grid>
+                        <DockPanel x:Name="PrimaryPane" Grid.Row="1">
+                            <TextBlock x:Name="PrimaryHeading" DockPanel.Dock="Top" Style="{StaticResource PaneTitle}"
+                                       Text="{TemplateBinding PrimaryTitle}"/>
+                            <ContentPresenter Content="{TemplateBinding Primary}"/>
+                        </DockPanel>
+                        <GridSplitter x:Name="Divider" Grid.Row="1" Grid.Column="1" Width="{x:Static local:FlowAnalysisPanes.DividerWidth}"
+                                      HorizontalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                                      Background="Transparent">
+                            <GridSplitter.Template>
+                                <ControlTemplate TargetType="GridSplitter">
+                                    <Grid Background="Transparent">
+                                        <Border x:Name="Line" Width="1" Background="{DynamicResource ButtonBorderBrush}"/>
+                                    </Grid>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Line" Property="Background" Value="{DynamicResource PrimaryBrush}"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </GridSplitter.Template>
+                        </GridSplitter>
+                        <DockPanel x:Name="SecondaryPane" Grid.Row="1" Grid.Column="2">
+                            <TextBlock x:Name="SecondaryHeading" DockPanel.Dock="Top" Style="{StaticResource PaneTitle}"
+                                       Text="{TemplateBinding SecondaryTitle}"/>
+                            <ContentPresenter Content="{TemplateBinding Secondary}"/>
+                        </DockPanel>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsCompact" Value="True">
+                            <Setter TargetName="Tabs" Property="Visibility" Value="Visible"/>
+                            <Setter TargetName="PrimaryHeading" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="SecondaryHeading" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="Divider" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="PrimaryColumn" Property="MinWidth" Value="0"/>
+                            <Setter TargetName="SecondaryColumn" Property="MinWidth" Value="0"/>
+                            <Setter TargetName="PrimaryPane" Property="Grid.ColumnSpan" Value="3"/>
+                            <Setter TargetName="SecondaryPane" Property="Grid.Column" Value="0"/>
+                            <Setter TargetName="SecondaryPane" Property="Grid.ColumnSpan" Value="3"/>
+                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsCompact" Value="True"/>
+                                <Condition SourceName="PrimaryTab" Property="IsChecked" Value="True"/>
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="SecondaryPane" Property="Visibility" Value="Collapsed"/>
+                        </MultiTrigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsCompact" Value="True"/>
+                                <Condition SourceName="SecondaryTab" Property="IsChecked" Value="True"/>
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="PrimaryPane" Property="Visibility" Value="Collapsed"/>
+                        </MultiTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>

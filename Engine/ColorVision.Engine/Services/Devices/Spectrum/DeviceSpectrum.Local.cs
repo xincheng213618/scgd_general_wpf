@@ -14,20 +14,38 @@ using System.Windows;
 
 namespace ColorVision.Engine.Services.Devices.Spectrum;
 
-public partial class DeviceSpectrum
+public partial class DeviceSpectrum : ILocalAutoConnect
 {
     internal SpectrumBackendState SpectrumBackend { get; private set; } = null!;
     internal LocalSpectrumSession LocalSession { get; }
     private LocalSpectrumWindow? localWindow;
     private volatile bool localDisposed;
     internal bool IsDisposed => localDisposed;
+
+    MsgRecord? ILocalAutoConnect.TryConnectAtStartup()
+    {
+        if (IsDisposed || !DisplayConfig.UseLocalSpectrum || !DisplayConfig.LocalAutoConnect || !SpectrumBackend.CanAutoConnect)
+            return null;
+        return RunLocalSpectrumCommand("Open");
+    }
+
     public event Action<LocalSpectrumCapture, bool>? LocalResultAvailable;
     public event Action<string>? LocalCaptureFailed;
     [Browsable(false)]
     public bool IsLocalSpectrumBackend => SpectrumBackend.OpensLocally;
+    [Browsable(false)]
+    public string? LocalContinuousError
+    {
+        get;
+        private set { if (field != value) { field = value; OnPropertyChanged(); } }
+    }
 
     [CommandDisplay("本地光谱仪管理", Order = -2, CategoryOrder = 0), Category("DeviceConnection")]
+    [Description("CommandLocalSpectrumHint")]
     public RelayCommand OpenLocalSpectrumManagerCommand { get; private set; } = null!;
+
+    [Browsable(false)]
+    public RelayCommand CalculateIntegrationTimeCommand { get; private set; } = null!;
 
     private void InitializeLocalSpectrum()
     {
@@ -35,6 +53,8 @@ public partial class DeviceSpectrum
         SpectrumBackend.Changed += RefreshLocalSpectrumStatus;
         DisplayConfig.PropertyChanged += LocalDisplayConfigChanged;
         OpenLocalSpectrumManagerCommand = new RelayCommand(_ => OpenLocalSpectrumWindow());
+        CalculateIntegrationTimeCommand = new RelayCommand(async _ => await CalculateIntegrationTimeAsync(),
+            _ => !localDisposed && SpectrumBackend.IsLocalIdle);
         LocalSpectrumFlowExecution.Register();
     }
 
@@ -46,6 +66,39 @@ public partial class DeviceSpectrum
     {
         DService?.RefreshBackendStatus();
         OnPropertyChanged(nameof(IsLocalSpectrumBackend));
+        CalculateIntegrationTimeCommand.RaiseCanExecuteChanged();
+    }
+
+    private async Task CalculateIntegrationTimeAsync()
+    {
+        if (localDisposed || !SpectrumBackend.IsLocalIdle) return;
+        try
+        {
+            var optics = SnapshotLocalOptics("AutoIntegration");
+            double initialTime = DisplayConfig.IntTime;
+            SpectrumBackend.BeginLocalCommand();
+            try
+            {
+                CalculateIntegrationTimeCommand.RaiseCanExecuteChanged();
+                var token = SpectrumBackend.LocalCancellationToken;
+                float time = await Task.Run(() => LocalSession.CalculateIntegrationTime(optics.Configuration, token, optics), token);
+                // Keep the unquantized setting for the next measurement's sync-frequency conversion.
+                if (!token.IsCancellationRequested && optics.IsDeviceCurrent && optics.IsCurrent && DisplayConfig.IntTime == initialTime)
+                    DisplayConfig.IntTime = time;
+            }
+            finally
+            {
+                SpectrumBackend.EndLocalCommand();
+                CalculateIntegrationTimeCommand.RaiseCanExecuteChanged();
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error)
+        {
+            log.Error(error);
+            if (!localDisposed) MessageBox.Show(Application.Current.GetActiveWindow(), error.Message, Properties.Resources.AutoIntegra,
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     public void OpenLocalSpectrumWindow(ColorVision.Engine.FlowProcessing.Nodes.LocalSpectrumNode? node = null)
@@ -88,9 +141,9 @@ public partial class DeviceSpectrum
     internal LocalSpectrumOpticalScope SnapshotLocalOptics(string operation)
     {
         ConfigSpectrum config = SnapshotLocalConfiguration();
-        bool measures = operation is "GetData" or "EQE.GetData" or "GetDataAuto" or "EQE.GetDataAuto" or "InitDark" or "InitAutoDark" or "CheckShutterDirection";
+        bool measures = operation is "GetData" or "EQE.GetData" or "GetDataAuto" or "EQE.GetDataAuto" or "InitDark" or "InitAutoDark" or "CheckShutterDirection" or "AutoIntegration";
         return LocalSpectrumOpticalScope.Capture(this, config,
-            includeNd: config.NDConfig.HasConfiguredWheel && (measures || operation == "Open"),
+            includeNd: operation == "Open" ? config.NDConfig.HasDirectWheel : measures && config.NDConfig.HasConfiguredWheel,
             includeShutter: measures || operation is "ShutterConnect" or "ShutterDoOpen" or "ShutterDoClose");
     }
 
@@ -125,7 +178,6 @@ public partial class DeviceSpectrum
         if (LocalSession.IsOpen) return;
         if (licenseSource == null) throw new InvalidOperationException("请先打开本地光谱仪。");
         ConfigSpectrum config = optics.Configuration;
-        if (config.NDConfig.HasConfiguredWheel) optics.RequireNdCurrent();
         lock (SpectrumBackend.Sync)
         {
             EnsureOtherSpectrumBackends(true);
@@ -134,8 +186,6 @@ public partial class DeviceSpectrum
         try
         {
             LocalSession.Open(config, opticalScope: optics, licenseSource: licenseSource);
-            if (optics.Nd is { UsesLocal: false } wheel)
-                log.Info($"本地光谱仪已通过服务连接读取绑定的 ND 滤色轮。Spectrum={Code}, Wheel={wheel.Device.Code}, Port={wheel.Connection.PortName}");
             SpectrumBackend.SetLocalStatus(DeviceStatusType.Opened);
         }
         catch { SpectrumBackend.SetLocalStatus(LocalSession.IsQuarantined ? DeviceStatusType.Unknown : DeviceStatusType.Closed); throw; }
@@ -150,17 +200,16 @@ public partial class DeviceSpectrum
         return result;
     }
 
-    internal void PublishLocalSpectrum(LocalSpectrumCapture result, LocalSpectrumOpticalScope optics, MySqlConnectedEndpoint? resultDatabase)
+    internal void PublishLocalSpectrum(LocalSpectrumCapture result, LocalSpectrumOpticalScope optics)
     {
-        Application.Current?.Dispatcher.BeginInvoke(() => DisplayLocalSpectrum(result, false, optics.ConfigurationTarget, resultDatabase, optics));
+        Application.Current?.Dispatcher.BeginInvoke(() => DisplayLocalSpectrum(result, false, optics.ConfigurationTarget, optics));
     }
 
     internal void DisplayLocalSpectrum(LocalSpectrumCapture result, bool continuous, DeviceConfigurationTarget configurationTarget,
-        MySqlConnectedEndpoint? resultDatabase, LocalSpectrumOpticalScope? optics = null)
+        LocalSpectrumOpticalScope? optics = null)
     {
         bool CanPresent() => !localDisposed
-            && (string.IsNullOrWhiteSpace(result.DeviceCode) || string.Equals(Code, result.DeviceCode, StringComparison.Ordinal))
-            && (result.MeasurementId <= 0 || OwnsLocalSpectrumResultDatabase(resultDatabase));
+            && (string.IsNullOrWhiteSpace(result.DeviceCode) || string.Equals(Code, result.DeviceCode, StringComparison.Ordinal));
         if (!CanPresent()) return;
         if (result.NDPort is int port && (optics?.IsNdCurrent ?? true) && IsConfigurationTargetCurrent(configurationTarget))
         {
@@ -182,20 +231,6 @@ public partial class DeviceSpectrum
         if (CanPresent()) LocalResultAvailable?.Invoke(result, continuous);
     }
 
-    private bool OwnsLocalSpectrumResultDatabase(MySqlConnectedEndpoint? endpoint) => endpoint?.IsCurrent == true
-        && (SysResourceDao.IsLocalId(SysResourceModel.Id) || ReferenceEquals(ResultDatabaseEndpoint, endpoint));
-
-    internal MySqlConnectedEndpoint? CaptureLocalSpectrumResultDatabase()
-    {
-        MySqlConnectedEndpoint? endpoint = ResultDatabaseEndpoint;
-        if (OwnsLocalSpectrumResultDatabase(endpoint)) return endpoint;
-
-        var active = MySqlControl.GetInstance().ConnectedEndpoint;
-        if (active?.IsCurrent != true) return null;
-        if (OwnsLocalSpectrumResultDatabase(active)) return active;
-        throw new InvalidOperationException("本地光谱仪未绑定当前结果数据库，请重新选择设备后采集。");
-    }
-
     internal static ViewResultSpectrum CreateLocalSpectrumView(LocalSpectrumCapture result)
     {
         var view = new ViewResultSpectrum(result.Data)
@@ -214,6 +249,7 @@ public partial class DeviceSpectrum
 
     internal MsgRecord RunLocalSpectrumCommand(string eventName)
     {
+        LocalContinuousError = null;
         if (eventName is "GetDataAutoStop" or "Close") return FinishLocalCommand(eventName);
         // Snapshot UI settings before leaving the dispatcher; continuous runs keep their starting parameters.
         LocalSpectrumParameters parameters = BuildLocalSpectrumParameters(eventName.StartsWith("EQE", StringComparison.Ordinal) ? true : null);
@@ -229,15 +265,7 @@ public partial class DeviceSpectrum
         if (eventName is "GetData" or "EQE.GetData" or "GetDataAuto" or "EQE.GetDataAuto")
         {
             string deviceCode = Code;
-            MySqlConnectedEndpoint? resultDatabase;
-            try
-            {
-                resultDatabase = CaptureLocalSpectrumResultDatabase();
-            }
-            catch (Exception ex)
-            {
-                return StartLocalRecord(eventName, () => Task.FromException<object?>(ex));
-            }
+            var resultDatabase = WorkstationConfiguration.ConnectedEndpoint;
 
             if (eventName is "GetDataAuto" or "EQE.GetDataAuto")
                 return StartLocalContinuous(parameters, optics, resultDatabase, deviceCode);
@@ -247,10 +275,9 @@ public partial class DeviceSpectrum
                 var result = CaptureLocalSpectrum(parameters, optics);
                 result.DeviceCode = deviceCode;
                 var model = LocalSpectrumResultService.Save(result, parameters, resultDatabase);
-                PublishLocalSpectrum(result, optics, resultDatabase);
+                PublishLocalSpectrum(result, optics);
                 return new LocalSpectrumCommandResult(result, model);
-            }, () => string.Equals(Code, deviceCode, StringComparison.Ordinal)
-                && (resultDatabase == null || OwnsLocalSpectrumResultDatabase(resultDatabase)));
+            }, () => string.Equals(Code, deviceCode, StringComparison.Ordinal));
         }
         if (eventName is not ("Open" or "InitDark" or "ResetDark" or "InitAutoDark" or "ShutterConnect" or "ShutterDisconnect" or "ShutterDoOpen" or "ShutterDoClose"))
             return StartLocalRecord(eventName, () => Task.FromException<object?>(new NotSupportedException($"本地光谱仪暂不支持 {eventName} 操作。")));
@@ -364,15 +391,7 @@ public partial class DeviceSpectrum
         {
             object? data = null;
             Exception? failure = null;
-            try
-            {
-                data = await work();
-                if (eventName == "ResetDark")
-                {
-                    DisplayConfig.IsAutoDark = false;
-                    DisplayConfig.IsShutter = false;
-                }
-            }
+            try { data = await work(); }
             catch (OperationCanceledException ex) { failure = new OperationCanceledException("光谱仪操作已停止。", ex); }
             catch (Exception ex) { failure = ex; log.Error(ex); }
             record.ReciveTime = DateTime.Now;
@@ -390,8 +409,7 @@ public partial class DeviceSpectrum
     private MsgRecord StartLocalContinuous(LocalSpectrumParameters parameters, LocalSpectrumOpticalScope optics,
         MySqlConnectedEndpoint? resultDatabase, string deviceCode)
     {
-        bool OwnsResult() => string.Equals(Code, deviceCode, StringComparison.Ordinal)
-            && (resultDatabase == null || OwnsLocalSpectrumResultDatabase(resultDatabase));
+        bool OwnsResult() => string.Equals(Code, deviceCode, StringComparison.Ordinal);
         Exception? reservationError = null;
         try { parameters.Validate(); SpectrumBackend.BeginLocalCommand(); }
         catch (Exception ex) { reservationError = ex; }
@@ -408,7 +426,7 @@ public partial class DeviceSpectrum
             {
                 await Task.Run(() => { cancellation.ThrowIfCancellationRequested(); EnsureLocalSpectrumConnected(optics); optics.EnsureCurrent(); });
                 cancellation.ThrowIfCancellationRequested();
-                if (!OwnsResult()) throw new InvalidOperationException("本地光谱连续采集的结果数据库已更改。");
+                if (!OwnsResult()) throw new InvalidOperationException("本地光谱仪设备已更改。");
                 SpectrumBackend.SetLocalStatus(DeviceStatusType.SP_Continuous_Mode);
                 _ = Task.Run(async () =>
                 {
@@ -421,7 +439,7 @@ public partial class DeviceSpectrum
                             LocalSpectrumResultService.Save(result, parameters, resultDatabase);
                             // A completed capture is a result even if stop was requested while the SDK was running.
                             if (Application.Current?.Dispatcher is { } dispatcher)
-                                await dispatcher.InvokeAsync(() => DisplayLocalSpectrum(result, true, optics.ConfigurationTarget, resultDatabase, optics));
+                                await dispatcher.InvokeAsync(() => DisplayLocalSpectrum(result, true, optics.ConfigurationTarget, optics));
                             await Task.Delay(100, cancellation);
                         }
                     }
@@ -431,7 +449,9 @@ public partial class DeviceSpectrum
                         log.Error(ex);
                         Application.Current?.Dispatcher.BeginInvoke(() =>
                         {
-                            if (!localDisposed && OwnsResult()) LocalCaptureFailed?.Invoke(ex.Message);
+                            if (localDisposed || !OwnsResult()) return;
+                            LocalContinuousError = ex.Message;
+                            LocalCaptureFailed?.Invoke(ex.Message);
                         });
                     }
                     finally { Release(); }

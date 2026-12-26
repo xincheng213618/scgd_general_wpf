@@ -9,17 +9,7 @@ namespace ColorVision.Copilot
     public sealed class CopilotTcpPortInspectionService
     {
         private const int MaximumBindings = 64;
-        private readonly CopilotShellCommandService _shellService;
-
-        public CopilotTcpPortInspectionService()
-            : this(new CopilotShellCommandService())
-        {
-        }
-
-        internal CopilotTcpPortInspectionService(CopilotShellCommandService shellService)
-        {
-            _shellService = shellService ?? throw new ArgumentNullException(nameof(shellService));
-        }
+        private readonly CopilotShellCommandService _shellService = new();
 
         public async Task<CopilotToolResult> ExecuteAsync(
             CopilotAgentRequest request,

@@ -1,4 +1,5 @@
 ﻿#pragma warning disable CS0168
+using ColorVision.Database;
 using ColorVision.Engine.Messages;
 using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services.Devices.Camera.Configs;
@@ -25,21 +26,18 @@ namespace ColorVision.Engine.Services.Devices.Camera
         private const int CameraImageResultType = 100;
         private readonly object _uiQueueLock = new();
         private readonly Queue<Func<Task>> _uiQueue = new();
-        private readonly Action<string, string?> _showAutoExposureMessage;
         private bool _uiDrainScheduled;
         private volatile bool _retired;
 
         public DeviceCamera Device { get; set; }
 
-        public MQTTCamera(DeviceCamera deviceCamera) : this(deviceCamera, MQTTControl.GetInstance(), ShowAutoExposureMessage)
+        public MQTTCamera(DeviceCamera deviceCamera) : this(deviceCamera, MQTTControl.GetInstance())
         {
         }
 
-        internal MQTTCamera(DeviceCamera deviceCamera, MQTTControl mqttControl, Action<string, string?> showAutoExposureMessage)
-            : base(deviceCamera.Config, mqttControl)
+        internal MQTTCamera(DeviceCamera deviceCamera, MQTTControl mqttControl) : base(deviceCamera.Config, mqttControl)
         {
             Device = deviceCamera;
-            _showAutoExposureMessage = showAutoExposureMessage;
 
             MsgReturnReceived += MQTTCamera_MsgReturnChanged;
             DeviceStatus = DeviceStatusType.UnInit;
@@ -74,7 +72,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 bool completed = false;
                 void Complete(object? sender, MsgRecordState state)
                 {
-                    if (completed || state is not (MsgRecordState.Success or MsgRecordState.Fail or MsgRecordState.Timeout)) return;
+                    if (completed || !MsgRecord.IsTerminal(state)) return;
                     completed = true;
                     record.MsgRecordStateChanged -= Complete;
                     owner.CameraBackend.EndServiceCommand();
@@ -99,8 +97,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             bool OwnsCapture(bool beforeDispatch)
             {
                 var current = CaptureMqttRoute(pinConnection: true);
-                return CanPresentFeedback(owner, serviceOnly: true) && target.IsCurrent(owner)
-                    && (endpoint == null || owner.OwnsResultDatabase(endpoint))
+                return CanPresentFeedback(owner, serviceOnly: true) && target.IsCurrentResource(owner)
                     && route.HasSameDestination(current) && IsMqttRouteUsable(route)
                     && (!beforeDispatch || string.Equals(route.ServiceToken, current.ServiceToken, StringComparison.Ordinal));
             }
@@ -112,46 +109,29 @@ namespace ColorVision.Engine.Services.Devices.Camera
             msg.CompleteWithoutDispatcher = true;
             return PublishOnMqttRoute(msg, route, timeout, canDispatch: () => OwnsCapture(beforeDispatch: true),
                 dispatchLock: Local.CameraBackendState.OwnershipSync,
-                acceptsReply: reply => AcceptsCaptureReply(reply, route.DeviceCode, serialNumber), beforeDispatch: PrepareRecord);
+                acceptsReply: reply => reply.MatchesRequest(route.DeviceCode, CaptureEvent, serialNumber) && reply.HasValidOptionalMasterId(),
+                beforeDispatch: PrepareRecord);
 
             void PrepareRecord(MsgRecord record)
             {
                 record.BeforeWorkerCompletion(_ => owner.CameraBackend.EndServiceCommand());
-                record.TerminalStateCommitted += PublishCaptureResult;
+                record.TerminalStateCommitted += OnTerminal;
 
-                void PublishCaptureResult(MsgRecordState state)
+                void OnTerminal(MsgRecordState state)
                 {
-                    record.TerminalStateCommitted -= PublishCaptureResult;
-                    try
-                    {
-                        if (state != MsgRecordState.Success || endpoint == null || !OwnsCapture(beforeDispatch: false)
-                            || record.MsgReturn is not { HasCode: true, Code: 0 } reply || reply.Data is not JObject data
-                            || !MsgReturn.TryReadInteger(data["MasterId"], out int masterId) || masterId <= 0) return;
-
-                        int resultType = MsgReturn.TryReadInteger(data["MasterResultType"], out int reportedType)
-                            ? reportedType : CameraImageResultType;
-                        ResultMessageBus.Default.PublishPersisted(ResultRoutes.Camera, ResultKinds.Image, route.DeviceCode,
-                            CaptureEvent, string.IsNullOrWhiteSpace(serialNumber) ? reply.SerialNumber : serialNumber,
-                            string.Empty, reply.ZIndex, masterId, resultType, databaseEndpoint: endpoint,
-                            sourceDevice: owner, sourceService: this);
-                    }
-                    catch (Exception error) { log.Warn("Unable to report the camera capture result.", error); }
+                    record.TerminalStateCommitted -= OnTerminal;
+                    if (state is MsgRecordState.Success or MsgRecordState.Fail && endpoint?.IsCurrent == true && OwnsCapture(beforeDispatch: false))
+                        PublishCaptureResult(record.MsgReturn, endpoint, serialNumber);
                 }
             }
         }
 
-        private static bool AcceptsCaptureReply(MsgReturn reply, string deviceCode, string? serialNumber)
+        private void PublishCaptureResult(MsgReturn reply, MySqlConnectedEndpoint endpoint, string? serialNumber = null)
         {
-            if (!reply.HasCode || (!string.IsNullOrEmpty(reply.DeviceCode) && !string.Equals(reply.DeviceCode, deviceCode, StringComparison.Ordinal))
-                || (!string.IsNullOrEmpty(reply.EventName) && !string.Equals(reply.EventName, CaptureEvent, StringComparison.Ordinal))
-                || (!string.IsNullOrWhiteSpace(serialNumber) && !string.IsNullOrEmpty(reply.SerialNumber)
-                    && !string.Equals(reply.SerialNumber, serialNumber, StringComparison.Ordinal))) return false;
-
-            // Older services can acknowledge a successful capture without a persisted image reference.
-            if (reply.Code == 0 && reply.Data is JObject data && data["MasterId"] is { Type: not (JTokenType.Null or JTokenType.Undefined) } id)
-                return MsgReturn.TryReadInteger(id, out _);
-
-            return true;
+            if (!reply.TryGetPersistedResult(out int id, out int? type)) return;
+            ResultMessageBus.Default.PublishPersisted(ResultRoutes.Camera, ResultKinds.Image, DeviceCode, CaptureEvent,
+                string.IsNullOrWhiteSpace(serialNumber) ? reply.SerialNumber : serialNumber, string.Empty, reply.ZIndex,
+                id, type ?? CameraImageResultType, databaseEndpoint: endpoint, sourceDevice: Device, sourceService: this);
         }
 
         public override void Dispose()
@@ -172,7 +152,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             {
                 string message = state == MsgRecordState.Timeout ? Properties.Resources.AutoExposureTimeoutCheckLog
                     : string.Format(Properties.Resources.AutoExposureFailedCheckLog, Environment.NewLine, reason);
-                if (canShow()) _showAutoExposureMessage(message, "ColorVision");
+                if (canShow()) ShowAutoExposureMessage(message, "ColorVision");
                 return Task.CompletedTask;
             });
         }
@@ -269,7 +249,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                         + $"SaturationG:{display.SaturationG}  ExpTime:{display.ExpTimeG}{Environment.NewLine}"
                         + $"SaturationB:{display.SaturationB}  ExpTime:{display.ExpTimeB}{Environment.NewLine}"
                     : $"Saturation:{display.Saturation}  ExpTime:{display.ExpTime}";
-                _showAutoExposureMessage(message, null);
+                ShowAutoExposureMessage(message, null);
             });
         }
 
@@ -337,10 +317,11 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void MQTTCamera_MsgReturnChanged(MsgReturn msg)
         {
-            if (msg.EventName != "GetAutoExpTime" || msg.Code != 0) return;
             if (Config.Code != null && msg.DeviceCode != Config.Code) return;
-            if (Device.RoutesLocally) return;
-            QueueAutoExposureResult((object?)msg.Data);
+            if (msg.EventName == "GetAutoExpTime" && msg.Code == 0 && !Device.RoutesLocally) QueueAutoExposureResult((object?)msg.Data);
+            else if (msg.EventName == CaptureEvent && CanPresentFeedback(Device, serviceOnly: true)
+                && Device.ResultDatabaseEndpoint is { IsCurrent: true } endpoint)
+                PublishCaptureResult(msg, endpoint);
         }
         public MsgRecord Open(string CameraID, TakeImageMode TakeImageMode, int ImageBpp)
         {

@@ -23,6 +23,10 @@ export function normalizeUpdateDeviceId(value: string | null | undefined): strin
   return value && /^[0-9a-f]{64}$/.test(value) ? value : undefined
 }
 
+export function deviceAppVersion(device: Pick<DeviceUpdateOverviewItem, 'installedAppVersionAfterReport' | 'lastReportedAppVersion'>) {
+  return device.installedAppVersionAfterReport ?? device.lastReportedAppVersion
+}
+
 export function updateDeviceIdentity({ deviceId, machineName, feedbackSummary }: Pick<DeviceUpdateOverviewItem, 'deviceId' | 'machineName' | 'feedbackSummary'>) {
   const machine = machineName?.trim()
   const name = feedbackSummary?.machineDisplayName?.trim() || machine

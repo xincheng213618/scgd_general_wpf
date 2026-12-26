@@ -9,6 +9,7 @@ using ColorVision.UI;
 using FlowEngineLib;
 using FlowEngineLib.Start;
 using Newtonsoft.Json;
+using ProjectARVRPro.Process.MTF;
 using ST.Library.UI.NodeEditor;
 using System.ComponentModel;
 using System.Collections.Specialized;
@@ -29,7 +30,9 @@ namespace ProjectARVRPro.Process
     public partial class ProcessManagerWindow : Window
     {
         private const string ProcessMetaDragFormat = "ProjectARVRPro.Process.ProcessMeta";
-        private ProcessMeta _currentSelectedMeta;
+        private ProcessMeta? _currentSelectedMeta;
+        private ProcessMeta? _lastStep;
+        private ProcessMeta? _lastParser;
         private ProcessManager? _recipeImportManager;
         private ObservableCollection<TemplateModel<FlowParam>>? _observedTemplates;
         private readonly HashSet<TemplateModel<FlowParam>> _templateSubscriptions = new();
@@ -47,12 +50,41 @@ namespace ProjectARVRPro.Process
         {
             InitializeComponent();
             this.ApplyCaption();
+            ((INotifyCollectionChanged)lvMetas.Items).CollectionChanged += Steps_CollectionChanged;
+            Width = Math.Min(Width, SystemParameters.WorkArea.Width);
+            Height = Math.Min(Height, SystemParameters.WorkArea.Height);
             Closing += Window_Closing;
         }
 
         private void PreProcessManager_Click(object sender, RoutedEventArgs e)
         {
             PreProcessManager.GetInstance().Edit();
+        }
+
+        private void ExportResultCode_Click(object sender, RoutedEventArgs e)
+        {
+            if (DataContext is not ProcessManager manager || manager.SelectedConfigurationMeta is not { } meta) return;
+            try
+            {
+                var group = ReferenceEquals(meta, manager.SelectedResultParserMeta) ? null : manager.ProcessMetas;
+                var process = meta.GetProcessForExecution(group) ?? throw new InvalidOperationException(LocalizedText.Get("请选择一个处理类型。"));
+                string code = process is CustomMTFProcess mtf
+                    ? ProcessResultCodeExporter.GenerateCustomMtf([mtf.Config, .. manager.OtherMtfScreens(meta)])
+                    : ProcessResultCodeExporter.Generate(process);
+                new ProcessResultExportWindow(meta, code) { Owner = this }.ShowDialog();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or JsonException)
+            {
+                MessageBox.Show(this, ex.Message, LocalizedText.Get("导出解析"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void OpticalCalibration_Click(object sender, RoutedEventArgs e)
+        {
+            if (DataContext is not ProcessManager manager || manager.ActiveGroup is not { } group) return;
+            var editor = new Calibration.OpticalCalibrationWindow(manager.OpticalCalibrations, group.OpticalCalibrationId, group.OpticalCalibrationEnabled) { Owner = this };
+            if (editor.ShowDialog() == true && !manager.TrySetOpticalCalibrations(group, editor.Profiles, editor.SelectedId, editor.CalibrationEnabled, out string error))
+                MessageBox.Show(this, error, LocalizedText.Get("光机标定"), MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
         internal void SelectProcessMeta(ProcessMeta meta)
@@ -68,9 +100,31 @@ namespace ProjectARVRPro.Process
 
         private void Window_Closing(object sender, CancelEventArgs e)
         {
+            if (DataContext is ProcessManager manager && !FinishStepEdit(manager))
+            {
+                e.Cancel = true;
+                return;
+            }
             OtherSettings.CommitPendingEdits();
-            // Cleanup event handlers on window close
             CleanupEventHandlers();
+        }
+
+        private bool FinishStepEdit(ProcessManager manager)
+        {
+            if (manager.StepDraft is not { } draft) return true;
+            if (draft.HasChanges)
+            {
+                MessageBoxResult answer = MessageBox.Show(this, LocalizedText.Get("是否保存当前步骤的修改？"), "ColorVision",
+                    MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+                if (answer == MessageBoxResult.Cancel) return false;
+                if (answer == MessageBoxResult.Yes)
+                {
+                    manager.SaveStepCommand.Execute(null);
+                    return !manager.IsEditingStep;
+                }
+            }
+            manager.CancelStepCommand.Execute(null);
+            return true;
         }
 
         private void CleanupEventHandlers()
@@ -93,6 +147,8 @@ namespace ProjectARVRPro.Process
             if (_recipeImportManager != null)
             {
                 _recipeImportManager.RecipeConfigImported -= ProcessManager_RecipeConfigImported;
+                _recipeImportManager.ActiveGroupChanged -= ActiveGroup_Changed;
+                _recipeImportManager.PropertyChanged -= ProcessManager_PropertyChanged;
                 _recipeImportManager = null;
             }
 
@@ -114,9 +170,12 @@ namespace ProjectARVRPro.Process
             {
                 _recipeImportManager = manager;
                 _recipeImportManager.RecipeConfigImported += ProcessManager_RecipeConfigImported;
+                _recipeImportManager.ActiveGroupChanged += ActiveGroup_Changed;
+                _recipeImportManager.PropertyChanged += ProcessManager_PropertyChanged;
                 _observedTemplates = manager.templateModels;
                 _observedTemplates.CollectionChanged += FlowTemplates_CollectionChanged;
                 RefreshTemplateSubscriptions();
+                ShowActiveGroup();
             }
             RefreshConfigPanels();
         }
@@ -158,16 +217,106 @@ namespace ProjectARVRPro.Process
                 meta.RefreshFlowTemplateValidation();
         }
 
-        private void MetaNameEditTextBox_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        private void GroupPicker_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
         {
-            if (e.NewValue is not true)
-                return;
+            // 切组会保存为下次运行的配置，收起时避免滚轮误切。
+            if (!GroupPicker.IsDropDownOpen)
+                e.Handled = true;
+        }
+
+        private void OpenMenu_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Button { ContextMenu: { } menu } button) return;
+            menu.PlacementTarget = button;
+            menu.Placement = PlacementMode.Bottom;
+            menu.IsOpen = true;
+        }
+
+        private void ActiveGroup_Changed(object? sender, EventArgs e) => Dispatcher.BeginInvoke(new Action(ShowActiveGroup));
+
+        private void Steps_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+        {
+            if (!IsLoaded || e.Action != NotifyCollectionChangedAction.Move || e.NewItems?[0] is not ProcessMeta moved) return;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (ReferenceEquals(lvMetas.SelectedItem, moved))
+                    lvMetas.ScrollIntoView(moved);
+            }));
+        }
+
+        private void ShowActiveGroup()
+        {
+            if (!IsLoaded || DataContext is not ProcessManager manager || MainTabControl.SelectedIndex != 0) return;
+
+            // 删除中间组后，下一组沿用原索引，需要按对象重新选中。
+            if (manager.ActiveGroup is { } group)
+            {
+                GroupList.SelectedItem = group;
+                GroupPicker.SelectedItem = group;
+            }
+            if (manager.SelectedProcessMeta == null || !manager.ProcessMetas.Contains(manager.SelectedProcessMeta))
+                manager.SelectedProcessMeta = manager.ProcessMetas.FirstOrDefault();
+
+            if (manager.SelectedProcessMeta is { } selected)
+                lvMetas.ScrollIntoView(selected);
+        }
+
+        private void ProcessManager_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName != nameof(ProcessManager.StepDraft)) return;
 
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                MetaNameEditTextBox.Focus();
-                MetaNameEditTextBox.SelectAll();
+                if (!IsLoaded || DataContext is not ProcessManager manager || manager.SelectedProcessMeta is not { } step) return;
+                lvMetas.ScrollIntoView(step);
+                lvMetas.UpdateLayout();
+                if (lvMetas.ItemContainerGenerator.ContainerFromItem(step) is not ListViewItem item) return;
+                item.BringIntoView();
+                if (manager.IsEditingStep && FindVisualChild<TextBox>(item) is { } name)
+                {
+                    name.Focus();
+                    name.SelectAll();
+                }
+                else
+                {
+                    item.Focus();
+                }
             }));
+        }
+
+        private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (DataContext is not ProcessManager manager || MainTabControl.SelectedIndex != 0) return;
+            if (manager.IsEditingStep)
+            {
+                // 展开的下拉项位于独立的 Popup 可视树，Enter / Esc 先交给下拉框。
+                var source = e.OriginalSource as DependencyObject;
+                if (FindVisualParent<ComboBoxItem>(source) != null || FindVisualParent<ComboBox>(source)?.IsDropDownOpen == true)
+                    return;
+                if (e.Key == Key.Escape)
+                    manager.CancelStepCommand.Execute(null);
+                else if (e.Key == Key.Enter && e.OriginalSource is not ButtonBase)
+                    manager.SaveStepCommand.Execute(null);
+                else
+                    return;
+                e.Handled = true;
+            }
+            else if (e.Key == Key.F2 && manager.SelectedProcessMeta is { } step)
+            {
+                manager.EditStepCommand.Execute(step);
+                e.Handled = true;
+            }
+        }
+
+        private void ProcessList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+        {
+            if (DataContext is not ProcessManager { IsEditingStep: false } manager ||
+                e.OriginalSource is not DependencyObject source || IsDragBlockedElement(source) ||
+                FindVisualParent<ListViewItem>(source)?.Content is not ProcessMeta step) return;
+
+            _draggedProcessMeta = null;
+            manager.EditStepCommand.Execute(step);
+            e.Handled = true;
         }
 
         private void CopyableTextBox_PreviewMouseDoubleClick(object sender, MouseButtonEventArgs e)
@@ -182,11 +331,13 @@ namespace ProjectARVRPro.Process
 
         private void ListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (!ReferenceEquals(e.OriginalSource, lvMetas)) return;
             if (DataContext is ProcessManager manager && lvMetas.SelectedItem is ProcessMeta selectedMeta)
             {
                 manager.SelectedProcessMeta = selectedMeta;
                 manager.SelectedResultParserMeta = null;
                 lvResultParsers.SelectedItem = null;
+                lvMetas.ScrollIntoView(selectedMeta);
             }
             RefreshConfigPanels();
         }
@@ -194,11 +345,18 @@ namespace ProjectARVRPro.Process
         private void ProcessList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
             _draggedProcessMeta = null;
-            if (IsDragBlockedElement(e.OriginalSource as DependencyObject))
+            if (DataContext is ProcessManager { IsEditingStep: true }) return;
+            var source = e.OriginalSource as DependencyObject;
+            if (FindVisualParent<ListViewItem>(source)?.Content is not ProcessMeta step) return;
+
+            if (IsDragBlockedElement(source))
+            {
+                lvMetas.SelectedItem = step;
                 return;
+            }
 
             _processDragStartPoint = e.GetPosition(lvMetas);
-            _draggedProcessMeta = FindVisualParent<ListViewItem>(e.OriginalSource as DependencyObject)?.Content as ProcessMeta;
+            _draggedProcessMeta = step;
         }
 
         private void ProcessList_PreviewMouseMove(object sender, MouseEventArgs e)
@@ -253,11 +411,7 @@ namespace ProjectARVRPro.Process
             else if (!dropAfterTarget && sourceIndex < targetIndex)
                 destinationIndex--;
 
-            if (manager.ConfirmAndMoveMetaToIndex(draggedMeta, destinationIndex))
-            {
-                lvMetas.SelectedItem = draggedMeta;
-                lvMetas.ScrollIntoView(draggedMeta);
-            }
+            manager.ConfirmAndMoveMetaToIndex(draggedMeta, destinationIndex);
 
             e.Handled = true;
         }
@@ -281,7 +435,7 @@ namespace ProjectARVRPro.Process
             {
                 if (element is T parent)
                     return parent;
-                element = VisualTreeHelper.GetParent(element);
+                element = element is FrameworkContentElement content ? content.Parent : VisualTreeHelper.GetParent(element);
             }
             return null;
         }
@@ -305,39 +459,34 @@ namespace ProjectARVRPro.Process
         {
             while (element != null && element is not ListViewItem)
             {
-                if (element is ButtonBase or TextBox)
+                if (element is ButtonBase or TextBoxBase or Selector)
                     return true;
-                element = VisualTreeHelper.GetParent(element);
+                element = element is FrameworkContentElement content ? content.Parent : VisualTreeHelper.GetParent(element);
             }
             return false;
         }
 
-        private void GroupComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (DataContext is ProcessManager manager)
-            {
-                manager.SelectedProcessMeta = null;
-                lvMetas.SelectedItem = null;
-            }
-            RefreshConfigPanels();
-        }
-
         private void ResultParserListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (!ReferenceEquals(e.OriginalSource, lvResultParsers)) return;
             if (DataContext is ProcessManager manager && lvResultParsers.SelectedItem is ProcessMeta selectedMeta)
             {
+                _lastParser = selectedMeta;
                 manager.SelectedResultParserMeta = selectedMeta;
                 manager.SelectedProcessMeta = null;
-                lvMetas.SelectedItem = null;
+                lvResultParsers.ScrollIntoView(selectedMeta);
             }
             RefreshConfigPanels();
         }
 
         private void ResultParserListView_MouseDoubleClick(object sender, MouseButtonEventArgs e)
         {
-            if (DataContext is ProcessManager manager && manager.UpdateResultParserCommand.CanExecute(null))
+            if (e.OriginalSource is DependencyObject source && FindVisualParent<ListViewItem>(source)?.Content is ProcessMeta meta &&
+                DataContext is ProcessManager manager && ReferenceEquals(meta, manager.SelectedResultParserMeta) &&
+                manager.UpdateResultParserCommand.CanExecute(null))
             {
                 manager.UpdateResultParserCommand.Execute(null);
+                e.Handled = true;
             }
         }
 
@@ -350,9 +499,31 @@ namespace ProjectARVRPro.Process
             if (DataContext is ProcessManager manager)
             {
                 if (MainTabControl.SelectedIndex == 0)
+                {
                     manager.SelectedResultParserMeta = null;
-                else
+                    if (manager.SelectedProcessMeta == null && _lastStep != null && manager.ProcessMetas.Contains(_lastStep))
+                        manager.SelectedProcessMeta = _lastStep;
+                    ShowActiveGroup();
+                }
+                else if (FinishStepEdit(manager))
+                {
+                    _lastStep = manager.SelectedProcessMeta ?? _lastStep;
                     manager.SelectedProcessMeta = null;
+                    if (ResultParserTab.IsSelected)
+                    {
+                        manager.SelectedResultParserMeta ??= _lastParser != null && manager.ResultParserMetas.Contains(_lastParser)
+                            ? _lastParser : manager.ResultParserMetas.FirstOrDefault();
+                    }
+                    else
+                    {
+                        manager.SelectedResultParserMeta = null;
+                    }
+                }
+                else
+                {
+                    MainTabControl.SelectedIndex = 0;
+                    return;
+                }
             }
 
             RefreshConfigPanels();
@@ -419,6 +590,20 @@ namespace ProjectARVRPro.Process
                 AddPlaceholderText(ResultRecipePanel, "请选择一个解析映射");
             }
 
+            if (selectedMeta.Process is CustomMTFProcess mtf)
+            {
+                void SaveMtf()
+                {
+                    selectedMeta.ConfigJson = JsonConvert.SerializeObject(mtf.Config);
+                    RefreshConfigPanels();
+                }
+                foreach (var panel in new[] { processPanel, recipePanel })
+                    panel.Children.Add(new CustomMTFPanel(mtf, manager!.OtherMtfScreens(selectedMeta), SaveMtf));
+                if (!isResultParser)
+                    AddPictureSwitchConfigToPanel(selectedMeta.PictureSwitchConfig, PictureSwitchPanel);
+                return;
+            }
+
             var recipeConfig = selectedMeta.Process?.GetRecipeConfig();
             if (recipeConfig != null)
             {
@@ -439,6 +624,11 @@ namespace ProjectARVRPro.Process
                 AddNoConfigText(processPanel, "无Process配置");
             }
 
+            var tabs = isResultParser ? ParserTabs : StepTabs;
+            if (tabs.SelectedIndex == 0 && recipeConfig == null && processConfig != null)
+                tabs.SelectedIndex = 1;
+            else if (tabs.SelectedIndex == 1 && processConfig == null && recipeConfig != null)
+                tabs.SelectedIndex = 0;
             if (!isResultParser)
                 AddPictureSwitchConfigToPanel(selectedMeta.PictureSwitchConfig, PictureSwitchPanel);
         }
@@ -602,7 +792,8 @@ namespace ProjectARVRPro.Process
             {
                 RefreshConfigPanels();
             }
-            else if (e.PropertyName == nameof(ProcessMeta.FlowTemplate) && sender is ProcessMeta meta)
+            else if (e.PropertyName == nameof(ProcessMeta.FlowTemplate) && sender is ProcessMeta meta &&
+                     ReferenceEquals(meta, (DataContext as ProcessManager)?.SelectedProcessMeta))
             {
                 RefreshCameraOverridePanel(meta);
             }
@@ -611,14 +802,15 @@ namespace ProjectARVRPro.Process
         private void AddConfigToPanel(object config, StackPanel panel, ProcessMeta meta, ConfigType configType)
         {
             // Generate property editor controls
-            var configPanel = PropertyEditorHelper.GenPropertyEditorControl(config);
+            var layout = new PropertyEditorAdvancedOptions(_ => false) { UseIntegratedCategoryLayout = true };
+            var configPanel = PropertyEditorHelper.GenPropertyEditorControl(config, advancedOptions: layout);
 
             // Subscribe to config changes to persist (recursively for nested objects)
             Action saveAction = configType switch
             {
                 ConfigType.Recipe => () =>
                 {
-                    if (!ProcessManager.GetInstance().TrySaveProcessGroups())
+                    if (DataContext is ProcessManager manager && !manager.TrySaveProcessGroups())
                     {
                         MessageBox.Show(
                             this,

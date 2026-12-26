@@ -76,7 +76,7 @@ python .\Scripts\package_cvxp.py --project-file .\Plugins\SystemMonitor\SystemMo
 
 `Scripts/package_cvxp.py` 的正常链路是：可选构建 → 找输出/共享文件清单 → 找主 DLL 并读 `FileVersion` → 同步项目目录 manifest → 生成 ZIP 格式 `.cvxp` → 上传包及 `LATEST_RELEASE`。显式项目路径默认先找 `bin/x64/<Configuration>/<Framework>`，再找不含 x64 的输出目录；仅传路径而不加 `--build` 可能使用旧 DLL。
 
-正式包以 manifest `id` 为根目录，复制编译输出，再用项目目录中的 README、CHANGELOG、manifest、PackageIcon 补齐/覆盖元数据。按 `shared_files.json` 的相对路径剥离宿主共有文件并生成 `stripped_files.json`；不是按所有 `ColorVision.*` 或某个 DLL 前缀粗略删除。PDB 不入包，`runtimes/` 下仅保留 `win/` 和 `win-x64/` 分支。
+正式包以 manifest `id` 为根目录，复制编译输出，再用项目目录中的 README、CHANGELOG、manifest、PackageIcon 补齐/覆盖元数据。PDB 不入包，`runtimes/` 下仅保留 `win/` 和 `win-x64/` 分支。宿主按需下载的相机 SDK 在打包时直接跳过。仅按 `shared_files.json` 的相对路径剥离的宿主共有文件会写入 `stripped_files.json`，供提取插件时补回。
 
 仓库 `Plugins/` / `Projects/` 使用默认共享清单时，打包前核对它与当前 Release x64 宿主输出的一致性；宿主输出缺失或清单漂移会阻断。私有依赖不能误列为宿主共享文件，宿主 API 有变更也不能靠插件 manifest 改版本掩盖 ABI 不匹配。共享清单生成与正式发布入口见[构建与发布脚本](../scripts/README.md)。
 

@@ -661,7 +661,7 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
         Check(native.Aperture(handle, (float)aperture, settings.Timeout), "设置本地镜头光圈");
     }
 
-    internal LocalAutoFocusResult AutoFocus(IntPtr cameraHandle, LocalAutoFocusSettings focus, float exposure, float gain, CancellationToken token, out JObject? mappingSnapshot,
+    internal LocalAutoFocusResult AutoFocus(IntPtr cameraHandle, LocalFocusSettings focus, float exposure, float gain, CancellationToken token, out JObject? mappingSnapshot,
         Action<LocalAutoFocusFrame>? preview = null, Action<int, double?, double?>? progress = null, bool includeVid = true,
         bool previewBestPosition = false)
     {
@@ -671,9 +671,13 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
             throw new ArgumentException("对焦曝光须为正有限值，增益须为非负有限值。");
         token.ThrowIfCancellationRequested();
         var watch = Stopwatch.StartNew();
-        var vidMapping = includeVid ? ReadVidMapping(settings) : null;
-        // Only full autofocus with VID defers the final result until the camera ROI has been restored.
-        mappingSnapshot = focus.FineOnly ? null : vidMapping;
+        var range = focus as VidRangeFocusPlan;
+        if (range != null && (!includeVid || !settings.UseVid || range.VidFile != settings.VidFile ||
+            range.Minimum < settings.Minimum || range.Maximum > settings.Maximum))
+            throw new InvalidOperationException(EngineLocalization.Get("VidRange_Changed"));
+        var vidMapping = range?.Mapping ?? (includeVid ? ReadVidMapping(settings) : null);
+        // Only the original full autofocus uses the historical VID allocation after ROI restoration.
+        mappingSnapshot = focus is LocalAutoFocusSettings { FineOnly: false } ? vidMapping : null;
         focus.Remaining(watch.ElapsedMilliseconds, token, "准备自动对焦");
         native.PrepareFocus(cameraHandle, exposure, gain);
         // Record the start position and let searches that depend on it plan their first move.
@@ -705,9 +709,9 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
             movementMs += Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         }
 
-        LocalAutoFocusResult RunSearch() => LocalAutoFocusSearch.Run(focus, (position, _) =>
+        double Sample(int position, int _)
         {
-            if (!focus.FineOnly || position != initialPosition)
+            if (focus is not LocalAutoFocusSettings { FineOnly: true } || position != initialPosition)
                 MoveForFocus(position, $"自动对焦移动电机至 {position}");
             double? vid = progress == null ? null : ConvertVid(vidMapping, position);
             progress?.Invoke(position, vid, null);
@@ -718,7 +722,12 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
             log.Info(FormattableString.Invariant($"[LocalAutoFocus] Sample Port={settings.Port} Index={++sampleIndex} TargetPosition={position} Score={value:R}"));
             progress?.Invoke(position, vid, value);
             return value;
-        }, (position, _) => MoveForFocus(position, $"移动至最佳对焦位置 {position}"), token, () => watch.ElapsedMilliseconds, initialPosition);
+        }
+
+        void MoveToBest(int position, int _) => MoveForFocus(position, $"移动至最佳对焦位置 {position}");
+        LocalAutoFocusResult RunSearch() => range != null
+            ? VidRangeFocusSearch.Run(range, Sample, MoveToBest, token, () => watch.ElapsedMilliseconds)
+            : LocalAutoFocusSearch.Run((LocalAutoFocusSettings)focus, Sample, MoveToBest, token, () => watch.ElapsedMilliseconds, initialPosition);
 
         LocalAutoFocusResult Search()
         {
@@ -775,7 +784,7 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
         if (result.Verification is { } fit)
             log.Info(FormattableString.Invariant($"[LocalAutoFocus] Port={settings.Port} FitPosition={fit.Position} PredictedScore={fit.PredictedScore:R} MeasuredScore={fit.MeasuredScore:R} ScanBestPosition={fit.ScanBestPosition} ScanBestScore={fit.ScanBestScore:R} SelectedPosition={result.Position} ScanBestStage=Fine"));
 
-        if (vidMapping != null && focus.UseMotorReadbackForVid)
+        if (vidMapping != null && focus is not LocalAutoFocusSettings { UseMotorReadbackForVid: false })
             result = result with { ActualPosition = ReadFocusPosition("读取对焦完成后的电机实际位置") };
         if (mappingSnapshot == null)
         {
@@ -798,7 +807,7 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
         return result with { TotalTime = totalMs };
     }
 
-    internal static void CheckFocusOperation(int code, LocalAutoFocusSettings focus, long elapsedMilliseconds, string operation, CancellationToken token)
+    internal static void CheckFocusOperation(int code, LocalFocusSettings focus, long elapsedMilliseconds, string operation, CancellationToken token)
     {
         focus.Remaining(elapsedMilliseconds, token, operation);
         Check(code, operation);
@@ -806,7 +815,7 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
 
     internal double? ConvertVid(int position) => ConvertVid(ReadVidMapping(RequireOpen()), position);
 
-    private static JObject? ReadVidMapping(LocalMotorSettings settings)
+    internal static JObject? ReadVidMapping(LocalMotorSettings settings)
     {
         if (!settings.UseVid) return null;
         try { return JObject.Parse(File.ReadAllText(settings.VidFile)); }

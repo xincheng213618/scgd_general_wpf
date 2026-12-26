@@ -18,13 +18,11 @@
   <data name="GlobalDisplay" xml:space="preserve"><value>顯示與效能</value></data>
   <data name="NewItems" xml:space="preserve"><value>預設顯示與標註</value></data>
   <data name="FileOpening" xml:space="preserve"><value>開啟檔案</value></data>
-  <data name="Realtime" xml:space="preserve"><value>即時影像</value></data>
   <data name="Diagnostics" xml:space="preserve"><value>擴充與診斷</value></data>
   <data name="CurrentOnly" xml:space="preserve"><value>變更立即生效，僅影響此檢視。</value></data>
   <data name="DefaultHint" xml:space="preserve"><value>用於之後建立的項目，已開啟的檢視維持目前設定。</value></data>
   <data name="GlobalHint" xml:space="preserve"><value>影響所有適用檢視，變更後儲存至應用程式設定。</value></data>
   <data name="FileHint" xml:space="preserve"><value>下次開啟檔案時讀取，目前影像不會重新載入。</value></data>
-  <data name="RealtimeHint" xml:space="preserve"><value>影響支援此設定的即時相機檢視。</value></data>
   <data name="ProfileHint" xml:space="preserve"><value>調整僅影響此檢視；儲存至設定檔後供此來源日後使用。</value></data>
   <data name="ExternalHint" xml:space="preserve"><value>持久化由外部宿主管理。</value></data>
   <data name="InfoHint" xml:space="preserve"><value>拍攝和校正資訊來自影像記錄，時間依本機時區顯示。來源檔案用於追溯，實際係數請查看色度校正參數。</value></data>
@@ -65,7 +63,7 @@
   <data name="FileSize" xml:space="preserve"><value>檔案大小</value></data>
   <data name="FilePath" xml:space="preserve"><value>完整路徑</value></data>
   <data name="Technical" xml:space="preserve"><value>技術詳細資料</value></data>
-  <data name="PseudoHint" xml:space="preserve"><value>配色與自動範圍偏好保留在此視圖。切換圖像後重新計算範圍，偽彩效果需重新啟用。</value></data>
+  <data name="PseudoHint" xml:space="preserve"><value>同一視窗設定檔共用配色，未指定設定檔時僅在目前檢視生效。自動範圍開關僅在本檢視有效。切換圖像後範圍重設，需重新啟用偽彩色。</value></data>
   <data name="PseudoAutoRange" xml:space="preserve"><value>自動範圍</value></data>
   <data name="PseudoAutoRangeDescription" xml:space="preserve"><value>開啟為自動範圍，按目前圖層的像素最小值和最大值初始化。關閉為手動範圍。</value></data>
   <data name="FilterBasics" xml:space="preserve"><value>基礎顯示</value></data>
@@ -118,10 +116,10 @@
   <data name="FontStretch" xml:space="preserve"><value>字型寬度</value></data>
   <data name="FlowDirection" xml:space="preserve"><value>文字方向</value></data>
   <data name="ReferenceLine" xml:space="preserve"><value>參考線</value></data>
-  <data name="ReferenceLineSaveGlobal" xml:space="preserve"><value>儲存到：全域</value></data>
+  <data name="ViewOnly" xml:space="preserve"><value>僅在目前檢視生效，關閉後不保留。</value></data>
+  <data name="WindowProfile" xml:space="preserve"><value>儲存到目前視窗設定檔，使用相同設定檔的檢視同步更新。</value></data>
+  <data name="ShaderHint" xml:space="preserve"><value>相同視窗設定檔共用濾鏡參數，未指定設定檔時僅影響目前檢視。啟用開關獨立。</value></data>
   <data name="ReferenceLineSaveProfile" xml:space="preserve"><value>儲存到：{0}</value></data>
-  <data name="ReferenceLineRestoreGlobal" xml:space="preserve"><value>還原全域參考線</value></data>
-  <data name="ReferenceLineRestoreGlobalConfirm" xml:space="preserve"><value>清除此設定檔的參考線參數，恢復使用全域設定？</value></data>
   <data name="ReferenceLineInvalidGeometry" xml:space="preserve"><value>參考線座標、角度、線寬和映射尺寸必須為有限數值。線寬必須大於或等於零。</value></data>
   <data name="FilterMode_Rgb" xml:space="preserve"><value>RGB</value></data>
   <data name="FilterMode_Red" xml:space="preserve"><value>紅色</value></data>

@@ -28,7 +28,6 @@ namespace ColorVision.UI.LogImp
         public WindowLogLocalConfig Config => ConfigHandler.GetInstance().GetRequiredService<WindowLogLocalConfig>();
 
         private DispatcherTimer? _refreshTimer;
-        private readonly Func<string, FileStream> _openFile;
         private ReadCursor _cursor;
         private Encoding _encoding = Encoding.Default;
         private CancellationTokenSource? _activeRead;
@@ -65,14 +64,8 @@ namespace ColorVision.UI.LogImp
         /// <param name="logFilePath">Path to the log file to monitor</param>
         /// <param name="encoding">Optional encoding override</param>
         public LogLocalOutput(string logFilePath, Encoding? encoding = null)
-            : this(logFilePath, encoding, path => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-        {
-        }
-
-        internal LogLocalOutput(string logFilePath, Encoding? encoding, Func<string, FileStream> openFile)
         {
             LogFilePath = logFilePath;
-            _openFile = openFile;
             if (encoding != null)
             {
                 _encoding = encoding;
@@ -288,7 +281,7 @@ namespace ColorVision.UI.LogImp
                 if (!File.Exists(LogFilePath))
                     return reload ? new(default, [new($"File not found: {LogFilePath}", LogEntryLevel.Warning)], Replace: true) : new(default);
 
-                using FileStream file = _openFile(LogFilePath);
+                using FileStream file = new FileStream(LogFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 var identity = GetFileIdentity(file.SafeFileHandle);
                 long length = file.Length;
                 using var snapshot = new LogReadStream(file, length, token);

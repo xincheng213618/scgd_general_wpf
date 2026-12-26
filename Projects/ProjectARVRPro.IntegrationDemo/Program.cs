@@ -666,6 +666,23 @@ namespace ProjectARVRPro.IntegrationDemo
                     continue;
                 }
 
+                if ((property.Key == "DistortionTestResult" || property.Key == "OpticCenterTestResult") &&
+                    property.Value is Dictionary<string, object> fixedResult)
+                {
+                    bool center = property.Key == "OpticCenterTestResult";
+                    string key = center ? GetString(fixedResult, "Key").Trim() : "Distortion";
+                    if (key.Length == 0) key = "Optical_Center";
+                    var keyed = GetDictionary(GetDictionary(data, property.Key + "s"), key);
+                    foreach (var field in fixedResult)
+                    {
+                        if (field.Key == "Key" || IsCopiedMeasurement(keyed, field.Key, field.Value))
+                            continue;
+                        foreach (var item in FlattenElement(center ? key : property.Key, property.Key + "." + field.Key, field.Value))
+                            yield return item;
+                    }
+                    continue;
+                }
+
                 if (property.Key == "DynamicScreenDefectResults")
                 {
                     foreach (ResultItem item in FlattenScreenDefectResults(property.Value))
@@ -675,7 +692,7 @@ namespace ProjectARVRPro.IntegrationDemo
 
                 if (property.Key == "DynamicTestResults")
                 {
-                    foreach (ResultItem item in FlattenDynamicResults(property.Value))
+                    foreach (ResultItem item in FlattenDynamicResults(data))
                         yield return item;
                     continue;
                 }
@@ -705,9 +722,18 @@ namespace ProjectARVRPro.IntegrationDemo
             return Equals(left, right);
         }
 
+        private static bool IsCopiedMeasurement(Dictionary<string, object> keyed, string field, object value)
+        {
+            if (field == "Optic_Distortion") field = "OpticDistortion";
+            return keyed != null && keyed.TryGetValue(field, out var reading) && SameReading(value, reading);
+        }
+
         private static bool IsKeyedResultProperty(string propertyName)
         {
             return propertyName == "BlackTestResults" ||
+                   propertyName == "LineGhostTestResults" ||
+                   propertyName == "DistortionTestResults" ||
+                   propertyName == "OpticCenterTestResults" ||
                    propertyName == "FieldOfViewTestResults" ||
                    propertyName == "RingGhostTestResults" ||
                    propertyName == "DragGhostTestResults" ||
@@ -831,24 +857,29 @@ namespace ProjectARVRPro.IntegrationDemo
             return (value ?? string.Empty).Replace("\\", "\\\\").Replace("\"", "\\\"");
         }
 
-        private static IEnumerable<ResultItem> FlattenDynamicResults(object dynamicResults)
+        private static IEnumerable<ResultItem> FlattenDynamicResults(Dictionary<string, object> data)
         {
-            var dict = dynamicResults as Dictionary<string, object>;
+            var dict = GetDictionary(data, "DynamicTestResults");
             if (dict == null)
                 yield break;
 
+            var distortions = GetDictionary(data, "DistortionTestResults");
+            var centers = GetDictionary(data, "OpticCenterTestResults");
             foreach (KeyValuePair<string, object> screen in dict)
             {
                 var list = screen.Value as object[];
                 if (list == null)
                     continue;
 
+                var distortion = GetDictionary(distortions, screen.Key);
+                var center = GetDictionary(centers, screen.Key);
                 int index = 0;
                 foreach (object itemObject in list)
                 {
                     var itemDict = itemObject as Dictionary<string, object>;
                     ResultItem item;
-                    if (TryReadObjectiveTestItem(screen.Key, "Item" + (index + 1), itemDict, out item))
+                    if (TryReadObjectiveTestItem(screen.Key, "Item" + (index + 1), itemDict, out item) &&
+                        !IsCopiedMeasurement(distortion, item.Item, itemDict) && !IsCopiedMeasurement(center, item.Item, itemDict))
                     {
                         item.Path = "DynamicTestResults[\"" + EscapePathKey(screen.Key) + "\"][" + index.ToString(CultureInfo.InvariantCulture) + "]";
                         yield return item;
@@ -1111,6 +1142,10 @@ namespace ProjectARVRPro.IntegrationDemo
                 return "光学中心 X 方向偏移或倾斜角，单位 degree。";
             if (Contains(key, itemKey, "OptCenterYTilt"))
                 return "光学中心 Y 方向偏移或倾斜角，单位 degree。";
+            if (itemKey.Equals("OptCenterX", StringComparison.OrdinalIgnoreCase))
+                return "十字中心全图横坐标，单位 px。";
+            if (itemKey.Equals("OptCenterY", StringComparison.OrdinalIgnoreCase))
+                return "十字中心全图纵坐标，单位 px。";
             if (itemKey.EndsWith("(Lv)", StringComparison.OrdinalIgnoreCase) || key.EndsWith(".Y", StringComparison.Ordinal))
                 return "测点亮度 Lv/Y，单位 cd/m^2。";
             if (itemKey.EndsWith("(Cx)", StringComparison.OrdinalIgnoreCase) || key.EndsWith(".x", StringComparison.Ordinal))
@@ -1135,6 +1170,9 @@ namespace ProjectARVRPro.IntegrationDemo
         {
             return "常用光学参数说明\r\n" +
                    "\r\n" +
+                   "方块拖尾从 Data.DynamicTestResults[\"TrailingWidth\"] 按 Name 取值。MaxTrailingWidth 为整体最大宽度，P1_L、P1_R、P1_T、P1_B 分别为第 1 点左、右、上、下宽度（px）。\r\n" +
+                   "五点重影（线图）从 Data.LineGhostTestResults 读取。LineGhostV 测 X，LineGhostH 测 Y。P1～P5 依次为左上、右上、中心、左下、右下的间距（px）。\r\n" +
+                   "以上为默认输出 Key，请按流程配置取值。MeasurementUnavailable 为 true 时按缺测处理，实测 0 px 保留。\r\n\r\n" +
                    "FOV / Field Of View: 视场角，Horizontal/Vertical/Diagonal 分别表示水平、垂直、对角方向，单位 degree。\r\n" +
                    "LuminanceUniformity: 亮度均匀性，通常为最小亮度/最大亮度*100%，越高越均匀。\r\n" +
                    "ColorUniformity: 色度均匀性，通常为最大 Delta u'v'，越小越均匀。\r\n" +

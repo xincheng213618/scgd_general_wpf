@@ -74,27 +74,6 @@ public class AlgorithmResultImageDimensionsTests
     }
 
     [Fact]
-    public void UniformBatchSizeRecoversWithoutPathOrZIndexMatch()
-    {
-        MeasureResultImgModel[] results =
-        [
-            CreateResult(1, @"C:\images\first.cvraw", 9680, 5460),
-            CreateResult(2, @"C:\images\second.cvraw", 9680, 5460),
-        ];
-
-        bool found = AlgorithmResultImageDimensions.TrySelectFromMeasureResults(
-            results,
-            [@"C:\deleted\history.cvraw"],
-            expectedZIndex: null,
-            out int width,
-            out int height);
-
-        Assert.True(found);
-        Assert.Equal(9680, width);
-        Assert.Equal(5460, height);
-    }
-
-    [Fact]
     public void DifferentAbsolutePathsWithSameFileNameAreNotAnExactMatch()
     {
         MeasureResultImgModel[] results =

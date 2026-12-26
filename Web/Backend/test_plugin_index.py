@@ -39,6 +39,7 @@ class PluginIndexTests(unittest.TestCase):
         marketplace_app.STORAGE = self.storage
         marketplace_app.DB_PATH = self.root / "marketplace.db"
         marketplace_app.CONFIG = copy.deepcopy(marketplace_app.CONFIG)
+        marketplace_app.CONFIG["access_analytics_enabled"] = False
         marketplace_app.CONFIG["storage_path"] = str(self.storage)
         marketplace_app.CONFIG["upload_auth"] = {
             "username": "tester",

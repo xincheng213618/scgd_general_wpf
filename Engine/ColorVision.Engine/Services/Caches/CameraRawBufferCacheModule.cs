@@ -9,17 +9,15 @@ using System.Windows;
 
 namespace ColorVision.Engine.Services.Caches
 {
-    internal sealed class CameraRawBufferCacheModule(Func<IReadOnlyList<(string DeviceCode, LocalCameraRawBufferPool Pool)>>? getPools = null) : ICacheModule
+    internal sealed class CameraRawBufferCacheModule : ICacheModule
     {
-        private readonly Func<IReadOnlyList<(string DeviceCode, LocalCameraRawBufferPool Pool)>> getPools = getPools ?? ReadCameraPools;
-
         public string Id => "CameraRawBuffer";
         public string Name => EngineLocalization.Get("相机取图缓冲");
         public string Description => EngineLocalization.Get("默认开启，每台相机最多保留一块空闲 RAW 缓冲。关闭后释放空闲缓冲，在用图像归还时释放。");
 
         public CacheModuleSnapshot GetSnapshot()
         {
-            CacheEntrySnapshot[] entries = getPools().Select(item => (item.DeviceCode, Bytes: item.Pool.IdleBytes))
+            CacheEntrySnapshot[] entries = ReadCameraPools().Select(item => (item.DeviceCode, Bytes: item.Pool.IdleBytes))
                 .Where(item => item.Bytes > 0)
                 .Select(item => new CacheEntrySnapshot(item.DeviceCode, string.Empty, 0, (ulong)item.Bytes, 0, 0,
                     EngineLocalization.Get("已缓存（可释放）"))).ToArray();
@@ -30,7 +28,7 @@ namespace ColorVision.Engine.Services.Caches
 
         public Task<CacheModuleReleaseResult> ReleaseAsync()
         {
-            IReadOnlyList<(string DeviceCode, LocalCameraRawBufferPool Pool)> pools = getPools();
+            var pools = ReadCameraPools();
             return Task.Run(() =>
             {
                 ulong releasedBytes = 0;

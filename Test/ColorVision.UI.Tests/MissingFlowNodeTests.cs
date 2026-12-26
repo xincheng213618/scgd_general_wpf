@@ -1,14 +1,10 @@
 using ColorVision.Engine.FlowProcessing.Compilation;
-using ColorVision.Engine.FlowProcessing.Editor;
 using ColorVision.Engine.Templates.Flow;
 using FlowEngineLib;
-using FlowEngineLib.Base;
 using FlowEngineLib.End;
 using ST.Library.UI.NodeContainer;
 using ST.Library.UI.NodeEditor;
 using System.IO;
-using System.Text;
-using System.Windows.Controls;
 
 namespace ColorVision.UI.Tests;
 
@@ -21,19 +17,29 @@ public sealed class MissingFlowNodeTests
     private const string LegacyConnectionsKey = "__STNode.LegacyConnections";
 
     [Fact]
-    public void SavedNodeStateOwnsOpaquePropertyBytes()
+    public void UnknownLegacyTypeOnlyHidesUncertainWiresAndNeverReplaysAnEditedWire() => StaTest.Run(() =>
     {
-        const string key = "Vendor.原始字节";
-        byte[] original = [0x00, 0xff, 0x1f, 0x80];
-        byte[] saved = STNodeSavedState.Write(MissingModel, MissingType,
-            new Dictionary<string, byte[]> { [key] = original });
-        STNodeSavedState first = STNodeSavedState.Parse(saved);
-        STNodeSavedState second = STNodeSavedState.Parse(saved);
+        var raw = ReadCanvas(CreateGraph(true));
+        var data = Canvas([raw.Payloads[0], raw.Payloads[2], raw.Payloads[1]], [Wire(2, 3), Wire(5, 6)]);
+        using var container = new CVNodeContainer();
+        container.LoadCanvas(data);
+        Assert.Single(new FlowCanvasCatalogBuilder().Build(data).SemanticDocument.Edges);
+        var saved = ReadCanvas(container.GetCanvasData());
+        Assert.Equal(Wire(2, 3), Assert.Single(saved.Connections));
+        // Remove the visible edge and bring back the plugin. Only the second wire should return.
+        container.LoadCanvas(RestoreFixtureIdentity(Canvas(saved.Payloads, [])));
+        var restored = Assert.Single(STNodeCanvasWriter.GetConnections(container.Nodes.Cast<STNode>()));
+        Assert.Equal("后续", restored.Output.Owner.Title);
+        Assert.Equal("原始检查", restored.Input.Owner.Title);
+    });
 
-        Array.Clear(saved);
-        first.Properties[key][1] = 0;
+    private static long Wire(int output, int input) => ((long)output << 32) | (uint)input;
 
-        Assert.Equal(original, second.Properties[key]);
+    private static byte[] Canvas(byte[][] payloads, long[] connections)
+    {
+        using var data = new MemoryStream();
+        STNodeCanvasWriter.WriteRaw(data, payloads, connections, 10, 10, 1);
+        return data.ToArray();
     }
 
     [Theory]
@@ -82,62 +88,6 @@ public sealed class MissingFlowNodeTests
         Assert.Equal(3, STNodeCanvasWriter.GetConnections(recoveredContainer.Nodes.Cast<STNode>()).Length);
     });
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void EditorClipboardAndCatalogKeepMissingNodesButExecutionCodecRejectsThem(bool legacy) => WpfTestHost.Invoke(() =>
-    {
-        using var editor = new STNodeEditor();
-        editor.LoadCanvas(CreateGraph(legacy));
-        STMissingNode missing = Assert.Single(editor.Nodes.OfType<STMissingNode>());
-        byte[] selection = editor.GetNodesData(new[] { missing });
-        STMissingNode copy = Assert.IsType<STMissingNode>(Assert.Single(editor.ImportSelectionData(selection)));
-        Assert.NotEqual(missing.Guid, copy.Guid);
-        Assert.Equal(missing.OriginalModelKey, copy.OriginalModelKey);
-        Assert.Equal(STNodeSavedState.Parse(missing.GetSaveData()).Properties["Vendor.Binary"],
-            STNodeSavedState.Parse(copy.GetSaveData()).Properties["Vendor.Binary"]);
-        if (!legacy)
-        {
-            int received = 0;
-            copy.GetAllInputOptions()[0].DataTransfer += (_, _) => received++;
-            copy.GetAllInputOptions()[0].ReceiveData("ignored");
-            Assert.Equal(0, received);
-        }
-
-        var catalog = new FlowCanvasCatalogBuilder().Build(editor.GetCanvasData());
-        Assert.Equal(editor.Nodes.Count, catalog.SemanticDocument.Nodes.Count);
-        Assert.Contains(catalog.SearchDocuments, node => node.NodeTypeKey.Contains("InspectionNode", StringComparison.Ordinal));
-        FlowCompilationException rejected = Assert.Throws<FlowCompilationException>(() => StnV1NeutralCodec.Decode(editor.GetCanvasData(), new()));
-        Assert.Equal(FlowCompilationError.UnknownNodeType, rejected.Error);
-
-        if (legacy)
-        {
-            editor.Nodes.Remove(missing);
-            STNode source = Assert.Single(editor.Nodes.Cast<STNode>(), node => node.Title == "来源");
-            STNode sink = Assert.Single(editor.Nodes.Cast<STNode>(), node => node.Title == "后续");
-            Assert.Equal(ConnectionStatus.Connected, source.GetAllOutputOptions()[0].ConnectOption(sink.GetAllInputOptions()[0]));
-            editor.SetActiveNode(source); // Move it after the legacy copy in saved drawing order.
-            using var recovered = new CVNodeContainer();
-            byte[] recoveredData = RestoreFixtureIdentity(editor.GetCanvasData());
-            recovered.LoadCanvas(recoveredData);
-            Assert.Single(new FlowCanvasCatalogBuilder().Build(recoveredData).SemanticDocument.Edges);
-            var connection = Assert.Single(STNodeCanvasWriter.GetConnections(recovered.Nodes.Cast<STNode>()));
-            Assert.Equal("来源", connection.Output.Owner.Title);
-            Assert.Equal("后续", connection.Input.Owner.Title);
-        }
-
-        using var inspector = new FlowEditorCanvas(new FlowEditorSettings());
-        inspector.NodeEditor.LoadCanvas(CreateGraph(false));
-        STMissingNode inspected = Assert.Single(inspector.NodeEditor.Nodes.OfType<STMissingNode>());
-        inspected.SetSelected(true, false);
-        inspector.NodeEditor.SetActiveNode(inspected);
-        inspector.RefreshNodePropertyPanel();
-        StackPanel panel = inspector.NodePropertyPanel;
-        TextBox content = Assert.Single(panel.Children.OfType<TextBox>());
-        Assert.True(content.IsReadOnly);
-        Assert.Contains("原模板-Ω", content.Text);
-    });
-
     [Fact]
     public void MissingNodeBlocksBothEngineAndDirectStartUntilRemoved() => StaTest.Run(() =>
     {
@@ -172,33 +122,6 @@ public sealed class MissingFlowNodeTests
         Assert.Equal(("SYNTHETIC-REPAIRED", FlowStatus.Completed), (completed.SerialNumber, completed.Status));
     });
 
-    [Fact]
-    public void InvalidKnownNodeAndCorruptMissingPayloadStillRejectWithoutReplacingCanvas() => StaTest.Run(() =>
-    {
-        using var container = new CVNodeContainer();
-        container.LoadCanvas(CreateGraph(false));
-        STNode[] original = container.Nodes.Cast<STNode>().ToArray();
-        byte[] corrupted = CreateGraph(false);
-        corrupted[^1] ^= 0x5a;
-        Assert.ThrowsAny<InvalidDataException>(() => container.LoadCanvas(corrupted));
-        Assert.Equal(original, container.Nodes.Cast<STNode>());
-        var invalidState = STNodeSavedState.Parse(GetPayloads(CreateGraph(false))[1]);
-        invalidState.Properties[STNodeSavedState.PortLayoutKey] = Encoding.UTF8.GetBytes("{broken");
-        byte[][] payloads = GetPayloads(CreateGraph(false));
-        payloads[1] = STNodeSavedState.Write(MissingModel, MissingType, invalidState.Properties);
-        using var output = new MemoryStream();
-        STNodeCanvasWriter.WriteRaw(output, payloads, [], 10, 10, 1);
-        Assert.ThrowsAny<InvalidDataException>(() => container.LoadCanvas(output.ToArray()));
-        Assert.Equal(original, container.Nodes.Cast<STNode>());
-
-        var knownInvalid = new InvalidKnownFixtureNode();
-        knownInvalid.Create();
-        using var invalidKnownData = new MemoryStream();
-        STNodeCanvasWriter.WriteRaw(invalidKnownData, [knownInvalid.GetSaveData()], [], 10, 10, 1);
-        Assert.ThrowsAny<InvalidDataException>(() => container.LoadCanvas(invalidKnownData.ToArray()));
-        Assert.Equal(original, container.Nodes.Cast<STNode>());
-    });
-
     private static byte[] CreateGraph(bool legacy)
     {
         using var container = new CVNodeContainer();
@@ -218,15 +141,15 @@ public sealed class MissingFlowNodeTests
         return result.ToArray();
     }
 
-    private static byte[] RestoreFixtureIdentity(byte[] data)
+    private static byte[] RestoreFixtureIdentity(byte[] data, Type? type = null)
     {
+        type ??= typeof(MissingNodeFixtureNode);
         var raw = ReadCanvas(data);
         for (int i = 0; i < raw.Payloads.Length; i++)
         {
             var state = STNodeSavedState.Parse(raw.Payloads[i]);
             if (state.ModelKey == MissingModel)
-                raw.Payloads[i] = STNodeSavedState.Write(STNodeTypeRegistry.GetModelByType(typeof(MissingNodeFixtureNode)),
-                    typeof(MissingNodeFixtureNode).GUID.ToString(), state.Properties);
+                raw.Payloads[i] = STNodeSavedState.Write(STNodeTypeRegistry.GetModelByType(type), type.GUID.ToString(), state.Properties);
         }
         using var result = new MemoryStream();
         STNodeCanvasWriter.WriteRaw(result, raw.Payloads, raw.Connections, 10, 10, 1);
@@ -258,9 +181,4 @@ public sealed class MissingNodeFixtureNode : STNode
     }
 
     protected override void OnSaveNode(Dictionary<string, byte[]> data) => data["Vendor.Binary"] = [0xff, 0, 1, 0xfe];
-}
-
-public sealed class InvalidKnownFixtureNode : STNode
-{
-    public override void OnLoadNode(Dictionary<string, byte[]> data) => throw new InvalidOperationException("Synthetic known-node load failure.");
 }

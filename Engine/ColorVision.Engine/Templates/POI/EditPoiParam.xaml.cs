@@ -11,6 +11,7 @@ using ColorVision.Engine.Templates.POI.POIGenCali;
 using ColorVision.Engine.Services;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Draw;
+using ColorVision.ImageEditor.Draw.Rasterized;
 using ColorVision.Themes;
 using ColorVision.UI;
 using ColorVision.UI.Extension;
@@ -50,6 +51,7 @@ namespace ColorVision.Engine.Templates.POI
         private bool _isLoadingPoi;
         private bool _poiLoadFailed;
         private bool _isSavingPoi;
+        private bool _isBuildingGrid;
         private ViewHandleBuildPoiFile.FileGrid? _generatedFileGrid;
         internal Task PoiLoadTask { get; private set; } = Task.CompletedTask;
         private string TagName { get; set; } = "P_";
@@ -156,7 +158,7 @@ namespace ColorVision.Engine.Templates.POI
 
             ImageView.ImageShow.VisualsAdd += (s, e) =>
             {
-                if (PoiConfig.IsUserDraw)
+                if (PoiConfig.IsUserDraw && e.Visual is not PoiGridVisual)
                 {
                     PoiConfig.IsUserDraw = false;
                     if (e.Visual is DVCircleText dVCircleText)
@@ -207,7 +209,10 @@ namespace ColorVision.Engine.Templates.POI
                 foreach (PoiPoint point in points) PoiParam.PoiPoints.Add(point);
                 PoiParam.DetailsLoaded = true;
                 if (points.Count > 500) PoiConfig.IsLayoutUpdated = false;
-                PoiParamToDrawingVisual(PoiParam);
+                int width = PoiParam.Width, height = PoiParam.Height;
+                Dictionary<int, PoiGridVisual.Layout> grids = PoiConfig.IsPoiCIEFile || points.Count < PoiGridVisual.MinimumCount
+                    ? [] : await Task.Run(() => PoiGridVisual.PrepareStored(points, width, height));
+                if (!_isClosing) LoadDrawings(points, grids);
             }
             catch (Exception ex)
             {
@@ -381,7 +386,7 @@ namespace ColorVision.Engine.Templates.POI
 
         private TemplateRow TrackStoredRow(IDrawingVisual? drawing, PoiPoint point)
         {
-            if (drawing != null) _drawingSources.AddOrUpdate(drawing, point);
+            if (drawing != null && drawing is not PoiGridVisual) _drawingSources.AddOrUpdate(drawing, point);
             return new(drawing, point);
         }
 
@@ -393,16 +398,26 @@ namespace ColorVision.Engine.Templates.POI
 
         private int No;
 
-        private void PoiParamToDrawingVisual(PoiParam poiParam)
+        private void LoadDrawings(List<PoiPoint> points, Dictionary<int, PoiGridVisual.Layout> grids)
         {
             try
             {
                 _savedWithCorners = PoiConfig.IsPointInt;
                 _savedRows.Clear();
                 var corners = CornerFields();
-                List<Visual> visuals = new(poiParam.PoiPoints.Count);
-                foreach (var item in poiParam.PoiPoints)
+                List<Visual> visuals = [];
+                for (int index = 0; index < points.Count; index++)
                 {
+                    PoiPoint item = points[index];
+                    if (grids.TryGetValue(index, out var layout))
+                    {
+                        var grid = new PoiGridVisual(layout, No + 1);
+                        visuals.Add(grid);
+                        for (int i = 0; i < grid.Points.Length; i++) _savedRows.Add(new(grid, points[index + i]));
+                        No += grid.Points.Length;
+                        index += grid.Points.Length - 1;
+                        continue;
+                    }
                     No++;
                     if (PoiConfig.IsPoiCIEFile || item.PointType is not (PoiShape.Circle or PoiShape.Rect or PoiShape.LeftTopRect))
                     {
@@ -555,12 +570,50 @@ namespace ColorVision.Engine.Templates.POI
             }
         }
 
+        private int DrawingPointCount => DrawingVisualLists.Sum(v => v is PoiGridVisual grid ? grid.Points.Length : 1);
+
+        private async Task DrawGridAsync(List<Point> corners, int rows, int columns, int start, int width, int height)
+        {
+            _isBuildingGrid = true;
+            var content = (UIElement)Content;
+            content.IsEnabled = false;
+            try
+            {
+                long version = ImageView.ContentVersion;
+                bool rectangle = PoiConfig.DefaultPointType == GraphicTypes.Rect;
+                string prefix = TagName;
+                double diameter = 2d * PoiConfig.DefaultCircleRadius;
+                Size size = rectangle ? new(PoiConfig.DefaultRectWidth, PoiConfig.DefaultRectHeight) : new(diameter, diameter);
+                int count = checked(rows * columns);
+                var prepared = await Task.Run(() =>
+                {
+                    var layout = PoiLayoutGeometry.CreateQuadrilateralGrid(corners, rows, columns);
+                    var points = new RasterizedPoiPoint[count];
+                    for (int i = 0; i < count; i++)
+                        points[i] = new(layout[i].X, layout[i].Y, $"{prefix}{start + i + 1}");
+                    return PoiGridVisual.Prepare(width, height, size, rectangle, points);
+                });
+                if (!_isClosing && version == ImageView.ContentVersion) ImageShow.AddVisualCommand(new PoiGridVisual(prepared, start + 1));
+            }
+            catch (Exception ex)
+            {
+                log.Error("POI grid generation failed", ex);
+                if (!_isClosing) MessageBox.Show(this, ex.Message, "ColorVision");
+            }
+            finally
+            {
+                content.IsEnabled = true;
+                _isBuildingGrid = false;
+            }
+        }
+
         private async void Button2_Click(object sender, RoutedEventArgs e)
         {
+            if (_isBuildingGrid || _isLoadingPoi || _isSavingPoi) return;
             if (!ImageUtils.TryGetImageSize(ImageShow.Source, out int imageWidth, out int imageHeight)) return;
 
             int Num = 0;
-            int start = DrawingVisualLists.Count;
+            int start = DrawingPointCount;
             // Keep the half pixel on odd windows so an edge-aligned rectangle stays inside the image.
             double halfRectWidth = PoiConfig.DefaultRectWidth / 2d;
             double halfRectHeight = PoiConfig.DefaultRectHeight / 2d;
@@ -703,6 +756,12 @@ namespace ColorVision.Engine.Templates.POI
                             return;
                         }
 
+                        if (!PoiConfig.IsPoiCIEFile && (long)rows * cols >= PoiGridVisual.MinimumCount
+                            && PoiConfig.DefaultPointType is GraphicTypes.Circle or GraphicTypes.Rect)
+                        {
+                            await DrawGridAsync(points, rows, cols, start, imageWidth, imageHeight);
+                            return;
+                        }
                         layoutPoints = PoiLayoutGeometry.CreateQuadrilateralGrid(points, rows, cols);
                     }
 
@@ -986,11 +1045,14 @@ namespace ColorVision.Engine.Templates.POI
 
         private async void SavePoiParam()
         {
-            if (_isSavingPoi || _isLoadingPoi || _poiLoadFailed) return;
+            if (_isBuildingGrid || _isSavingPoi || _isLoadingPoi || _poiLoadFailed) return;
             try
             {
-                await SaveTemplateAsync();
-                if (!_isClosing) MessageBox.Show(this, PoiTemplateStorage.IsLocalId(PoiParam.Id) ? LocalizedText.Get("已保存到本地模板库") : LocalizedText.Get("保存成功"), "ColorVision");
+                int removed = await SaveTemplateAsync();
+                if (_isClosing) return;
+                string message = PoiTemplateStorage.IsLocalId(PoiParam.Id) ? LocalizedText.Get("已保存到本地模板库") : LocalizedText.Get("保存成功");
+                if (removed != 0) message += Environment.NewLine + LocalizedText.Format($"已移除 {removed} 个越界或尺寸无效的测量区域。");
+                MessageBox.Show(this, message, "ColorVision");
             }
             catch (Exception ex)
             {
@@ -1012,18 +1074,50 @@ namespace ColorVision.Engine.Templates.POI
                 start == center - size / 2 && (start >= 0 || start == -0.5 && size % 2 == 1 && center == Math.Truncate(center));
         }
 
-        private Queue<TemplateRow> CaptureDrawings()
+        private static bool InvalidMeasurement(IDrawingVisual item, PoiPoint? source, Rect image)
+        {
+            // Points and search corners may legitimately have zero width and height.
+            if (item.BaseAttribute is CircleTextProperties circle)
+            {
+                double r = circle.Radius;
+                return !(r > 0) || !image.Contains(new Rect(circle.Center.X - r, circle.Center.Y - r, 2 * r, 2 * r));
+            }
+            if (item.BaseAttribute is RectangleTextProperties rectangle)
+            {
+                Rect box = rectangle.Rect;
+                return !(box.Width > 0 && box.Height > 0)
+                    || (!image.Contains(box) && !IsStoredEdgeRectangle(source, box, image));
+            }
+            return false;
+        }
+
+        private Queue<TemplateRow> CaptureDrawings(List<IDrawingVisual> rejected)
         {
             var points = new Queue<TemplateRow>(DrawingVisualLists.Count);
             Rect image = new(0, 0, PoiParam.Width, PoiParam.Height);
             foreach (var item in DrawingVisualLists)
             {
+                if (item is PoiGridVisual grid)
+                {
+                    Size size = grid.SampleSize;
+                    foreach (var point in grid.GetDetails())
+                    {
+                        var box = new Rect(point.PixX - size.Width / 2, point.PixY - size.Height / 2, size.Width, size.Height);
+                        if (!image.Contains(box) && !(point.Id > 0 && IsStoredEdgeRectangle(point, box, image)))
+                            throw new InvalidOperationException(LocalizedText.Format($"点阵中的 {point.Name} 超出图像范围，请调整布点区域后重新生成。"));
+                        points.Enqueue(new(item, point));
+                    }
+                    continue;
+                }
                 _drawingSources.TryGetValue(item, out var source);
+                if (InvalidMeasurement(item, source, image))
+                {
+                    rejected.Add(item);
+                    continue;
+                }
                 if (item.BaseAttribute is CircleTextProperties circle)
                 {
                     double diameter = circle.Radius * 2;
-                    if (!image.Contains(new Rect(circle.Center.X - circle.Radius, circle.Center.Y - circle.Radius, diameter, diameter)))
-                        continue;
                     points.Enqueue(new(item, new PoiPoint
                     {
                         Id = source?.Id ?? 0, Name = circle.Text, PointType = PoiShape.Circle,
@@ -1033,7 +1127,6 @@ namespace ColorVision.Engine.Templates.POI
                 else if (item.BaseAttribute is RectangleTextProperties rectangle)
                 {
                     Rect box = rectangle.Rect;
-                    if (!image.Contains(box) && !IsStoredEdgeRectangle(source, box, image)) continue;
                     bool leftTop = source?.PointType == PoiShape.LeftTopRect;
                     points.Enqueue(new(item, new PoiPoint
                     {
@@ -1048,11 +1141,11 @@ namespace ColorVision.Engine.Templates.POI
             return points;
         }
 
-        private PoiParam CaptureTemplate(out List<TemplateRow> rows)
+        private PoiParam CaptureTemplate(out List<TemplateRow> rows, List<IDrawingVisual> rejected)
         {
             // Only drawings follow the visible list's order and explicit deletions.
             // Preserve the slots of non-drawable details, including ordered search corners.
-            var drawings = CaptureDrawings();
+            var drawings = CaptureDrawings(rejected);
             var visible = drawings.Select(row => row.Drawing).ToHashSet();
             rows = new(Math.Max(_savedRows.Count, drawings.Count));
             int[] slots = [-1, -1, -1, -1];
@@ -1070,7 +1163,9 @@ namespace ColorVision.Engine.Templates.POI
             }
             rows.AddRange(drawings);
 
-            var snapshot = PoiParam.CreateEditorSnapshot([.. rows.Select(row => row.Point)]);
+            // Drawable rows are already detached. Only hidden details are shared with the live template.
+            var snapshot = PoiParam.CreateEditorSnapshot();
+            snapshot.PoiPoints = new(rows.Select(row => row.Drawing != null ? row.Point : row.Point.Copy()));
             snapshot.DetailsLoaded = true;
             if (!PoiConfig.IsPointInt) return snapshot;
 
@@ -1098,12 +1193,13 @@ namespace ColorVision.Engine.Templates.POI
             return snapshot;
         }
 
-        internal async Task SaveTemplateAsync()
+        internal async Task<int> SaveTemplateAsync()
         {
-            if (_isLoadingPoi || _poiLoadFailed || _isSavingPoi) throw new InvalidOperationException("模板正在读取、保存或读取失败，不能保存。");
+            if (_isBuildingGrid || _isLoadingPoi || _poiLoadFailed || _isSavingPoi) throw new InvalidOperationException("模板正在读取、保存或读取失败，不能保存。");
             var target = PoiParam;
             var current = target.PoiPoints;
-            var snapshot = CaptureTemplate(out var rows);
+            List<IDrawingVisual> rejected = [];
+            var snapshot = CaptureTemplate(out var rows, rejected);
             var storage = target.Storage ?? PoiTemplateStorage.Default;
             _isSavingPoi = true;
             SavePoiButton.IsEnabled = false;
@@ -1125,6 +1221,22 @@ namespace ColorVision.Engine.Templates.POI
                     current.Clear();
                     foreach (var point in snapshot.PoiPoints) current.Add(point);
                 }
+
+                // A failed write must not alter the canvas. Do not remove a region fixed during the write.
+                if (_isClosing) return 0;
+                int removed = 0;
+                Rect image = new(0, 0, target.Width, target.Height);
+                foreach (var item in rejected)
+                {
+                    _drawingSources.TryGetValue(item, out var source);
+                    if (!InvalidMeasurement(item, source, image)) continue;
+                    if (item is Visual visual && ImageShow.ContainsVisual(visual))
+                        ImageShow.RemoveVisualCommand(visual); // The canvas removal event also updates the list.
+                    else if (!DrawingVisualLists.Remove(item))
+                        continue;
+                    removed++;
+                }
+                return removed;
             }
             finally
             {
@@ -1136,9 +1248,6 @@ namespace ColorVision.Engine.Templates.POI
         private void Button_Save_Click(object sender, RoutedEventArgs e)
         {
             SavePoiParam();
-        }
-        private void Button_Setting_Click(object sender, RoutedEventArgs e)
-        {
         }
         private void Service_Click(object sender, RoutedEventArgs e)
         {
@@ -1320,22 +1429,6 @@ namespace ColorVision.Engine.Templates.POI
             {
                 PoiConfig.Polygons.Remove(polygonPoint);
                 RenderPoiConfig();
-            }
-        }
-
-        private void ReadFile_Click(object sender, RoutedEventArgs e)
-        {
-            if (!File.Exists(PoiConfig.PoiCIEFileName)) return;
-            try
-            {
-                ViewHandleBuildPoiFile.CovertPoiParam(PoiParam, PoiConfig.PoiCIEFileName);
-                ClearRender();
-                PoiParamToDrawingVisual(PoiParam);
-            }
-            catch (Exception ex)
-            {
-                log.Warn("POI 文件读取失败", ex);
-                MessageBox.Show(this, LocalizedText.Format($"读取失败：{ex.Message}"), "ColorVision");
             }
         }
 
@@ -1568,7 +1661,7 @@ namespace ColorVision.Engine.Templates.POI
                                 return;
                             }
 
-                            int start = DrawingVisualLists.Count;
+                            int start = DrawingPointCount;
                             int idx = 0;
                             foreach (var region in keyRegions)
                             {
@@ -1808,7 +1901,7 @@ namespace ColorVision.Engine.Templates.POI
 
             ListView1.ContextMenu.Items.Add(new Separator());
 
-            if (ListView1.SelectedItems.Count > 1)
+            if (ListView1.SelectedItems.Count > 1 && !ListView1.SelectedItems.OfType<PoiGridVisual>().Any())
             {
                 var batchHeader = new MenuItem { Header = LocalizedText.Format($"批量编辑 ({ListView1.SelectedItems.Count} 项)"), IsEnabled = false };
                 batchHeader.FontWeight = FontWeights.Bold;
@@ -1981,7 +2074,7 @@ namespace ColorVision.Engine.Templates.POI
 
         private void BatchFillDown()
         {
-            if (ListView1.SelectedItems.Count < 2) return;
+            if (ListView1.SelectedItems.Count < 2 || ListView1.SelectedItems.OfType<PoiGridVisual>().Any()) return;
 
             var selectedItems = ListView1.SelectedItems.Cast<IDrawingVisual>().ToList();
             var first = selectedItems[0];
@@ -2147,6 +2240,11 @@ namespace ColorVision.Engine.Templates.POI
 
         private void ButtonTransform_Click(object sender, RoutedEventArgs e)
         {
+            if (DrawingVisualLists.OfType<PoiGridVisual>().Any())
+            {
+                MessageBox.Show(this, LocalizedText.Get("点阵浮层不支持逐点变换，请调整布点参数后重新生成。"), "ColorVision");
+                return;
+            }
             PoiTransformParams transformParams = new PoiTransformParams();
             PropertyEditorWindow propertyEditorWindow = new PropertyEditorWindow(transformParams, PropertyEditorEditMode.Immediate)
             {

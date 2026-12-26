@@ -38,5 +38,11 @@ namespace ProjectARVRPro.Process.OpticCenter
         /// Y÷·«„–±Ω«(°„) ≤‚ ‘œÓ
         /// </summary>
         public ObjectiveTestItem OptCenterYTilt { get; set; }
+
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public ObjectiveTestItem? OptCenterX { get; set; }
+
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public ObjectiveTestItem? OptCenterY { get; set; }
     }
 }

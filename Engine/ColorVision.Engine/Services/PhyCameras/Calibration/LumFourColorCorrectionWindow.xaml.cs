@@ -14,7 +14,6 @@ using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -293,16 +292,14 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
             }
         }
 
-        private async void ReplaceCurrent_Click(object sender, RoutedEventArgs e) => await ReplaceCurrentAsync(DisplayFlow.RestartColorVisionServicesAsync);
-
-        internal async Task ReplaceCurrentAsync(Func<Task> restartServices)
+        private async void ReplaceCurrent_Click(object sender, RoutedEventArgs e)
         {
             if (busy || correctedConfig == null || sourceSnapshot == null) return;
             SetBusy(true);
             StatusText.Text = LocalizedText.Get("正在替换文件并重启服务…");
             try
             {
-                var result = await LumFourColorCalibrationReplacement.ReplaceAndRestartAsync(sourceSnapshot, correctedConfig, restartServices);
+                var result = await LumFourColorCalibrationReplacement.ReplaceAndRestartAsync(sourceSnapshot, correctedConfig, DisplayFlow.RestartColorVisionServicesAsync);
                 // Reusing the same manual data against the replaced file would apply the correction twice.
                 ShowMeasurementRows();
                 ResetResult();

@@ -1,0 +1,150 @@
+<UserControl x:Class="Spectrum.FilterWheelPicker" x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Spectrum"
+             xmlns:properties="clr-namespace:Spectrum.Properties">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="ShowWhenTrue" />
+        <LinearGradientBrush x:Key="Steel" StartPoint="0.15,0" EndPoint="0.85,1">
+            <GradientStop Color="#F2F7FA" Offset="0" />
+            <GradientStop Color="#798A9B" Offset="0.32" />
+            <GradientStop Color="#36404B" Offset="0.56" />
+            <GradientStop Color="#D6E1EA" Offset="0.84" />
+            <GradientStop Color="#768492" Offset="1" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="Recess" StartPoint="0.3,0" EndPoint="0.7,1">
+            <GradientStop Color="#080E16" Offset="0.18" />
+            <GradientStop Color="#364353" Offset="0.63" />
+            <GradientStop Color="#97A6B6" Offset="1" />
+        </LinearGradientBrush>
+        <Style x:Key="Lens" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="FontFamily" Value="Segoe UI" />
+            <Setter Property="FontSize" Value="17" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Ellipse Fill="{StaticResource Recess}" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="2.5" />
+                            <Ellipse Margin="4" Fill="#0A1019" Stroke="#0E151D" StrokeThickness="2" />
+                            <Ellipse Margin="6" Stroke="{StaticResource Recess}" StrokeThickness="0.9">
+                                <Ellipse.Fill>
+                                    <RadialGradientBrush Center="0.62,0.85" RadiusX="0.76" RadiusY="0.92">
+                                        <GradientStop Color="#426882" Offset="0" />
+                                        <GradientStop Color="#14283C" Offset="0.52" />
+                                        <GradientStop Color="#060D1B" Offset="1" />
+                                    </RadialGradientBrush>
+                                </Ellipse.Fill>
+                            </Ellipse>
+                            <Ellipse Margin="7">
+                                <Ellipse.Fill>
+                                    <LinearGradientBrush StartPoint="0.25,0" EndPoint="0.75,1">
+                                        <GradientStop Color="#A0DEF4FF" Offset="0" />
+                                        <GradientStop Color="#2775BDDF" Offset="0.39" />
+                                        <GradientStop Color="#00448AB2" Offset="0.41" />
+                                        <GradientStop Color="#0032688E" Offset="0.87" />
+                                        <GradientStop Color="#6085DCF4" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Ellipse.Fill>
+                            </Ellipse>
+                            <Ellipse x:Name="Hover" Margin="5" Fill="Transparent" />
+                            <TextBlock Text="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Hover" Property="Fill" Value="#3364CAFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Hover" Property="Fill" Value="#6564CAFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+    <StackPanel>
+        <DockPanel>
+            <CheckBox x:Name="Animate" DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Center"
+                      Content="{local:DisplayText Key='轮盘动画'}"
+                      IsChecked="{Binding FilterWheelConfig.ShowWheelAnimation, Mode=TwoWay}" />
+            <Button DockPanel.Dock="Right" Margin="6,0,0,0" Content="{local:DisplayText Key='切换'}" Tag="{Binding SelectedValue, ElementName=Targets}"
+                    Command="{Binding FilterWheelController.SetPositionCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}" />
+            <ComboBox x:Name="Targets" Style="{DynamicResource ComboBox.Small}" SelectedValuePath="Key" DisplayMemberPath="Value"
+                      AutomationProperties.Name="{x:Static properties:Resources.SwitchPosition}" SelectionChanged="TargetChanged" />
+        </DockPanel>
+        <Grid x:Name="Dial" Margin="0,6,0,0" IsVisibleChanged="DialVisibilityChanged" Visibility="{Binding IsChecked, ElementName=Animate, Converter={StaticResource ShowWhenTrue}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="56*" />
+                <ColumnDefinition Width="44*" MinWidth="104" />
+            </Grid.ColumnDefinitions>
+            <Viewbox Margin="0,0,8,0" MaxHeight="190" MaxWidth="198" UseLayoutRounding="False" SnapsToDevicePixels="False">
+                <Grid Width="200" Height="200">
+                    <Ellipse Margin="2,6,2,0" Fill="#4412212F" />
+                    <Ellipse Margin="2" Fill="{StaticResource Steel}" Stroke="#1A2531" StrokeThickness="1.5" />
+                    <Ellipse Margin="5" Stroke="#0A1119" StrokeThickness="2">
+                        <Ellipse.Fill>
+                            <RadialGradientBrush GradientOrigin="0.23,0.08" Center="0.39,0.27" RadiusX="0.77" RadiusY="0.77">
+                                <GradientStop Color="#526173" Offset="0" />
+                                <GradientStop Color="#283442" Offset="0.52" />
+                                <GradientStop Color="#141C26" Offset="1" />
+                            </RadialGradientBrush>
+                        </Ellipse.Fill>
+                    </Ellipse>
+                    <Ellipse Margin="9" Stroke="#718393" StrokeThickness="0.8" />
+                    <Ellipse Margin="10" Stroke="#8294A5" StrokeThickness="3" StrokeDashArray="0.36 2.73" />
+                    <Ellipse Margin="72" Fill="{StaticResource Recess}" Stroke="#121A24" />
+                    <Ellipse Margin="74" Fill="#212B36" Stroke="#17202B" StrokeThickness="2" />
+                    <Ellipse Margin="80" Fill="{StaticResource Steel}" Stroke="#111B25" />
+                    <Ellipse Margin="84" Stroke="#80475663" />
+                    <Ellipse Margin="87" Fill="{StaticResource Recess}" />
+                    <Ellipse Margin="89" Fill="#17212C" />
+                    <Canvas x:Name="Rotor" RenderTransformOrigin="0.5,0.5">
+                        <Canvas.RenderTransform>
+                            <RotateTransform x:Name="Rotation" />
+                        </Canvas.RenderTransform>
+                        <Path Data="M100,92 L107,96 107,104 100,108 93,104 93,96 Z" Fill="#09121C" Stroke="#536273" />
+                    </Canvas>
+                    <Path x:Name="IndexMark" Data="M92,4 L108,4 100,14 Z" Fill="#52EBFF" Stroke="#102537"
+                          StrokeLineJoin="Round" Visibility="Hidden" IsHitTestVisible="False" />
+                </Grid>
+            </Viewbox>
+            <ListBox x:Name="WheelList" Grid.Column="1" VerticalAlignment="Center" MaxHeight="164"
+                     ItemsSource="{Binding ItemsSource, ElementName=Targets}" SelectedIndex="{Binding SelectedIndex, ElementName=Targets, Mode=TwoWay}"
+                     Background="Transparent" BorderThickness="0" Padding="0" HorizontalContentAlignment="Stretch"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                     AutomationProperties.Name="{x:Static properties:Resources.SwitchPosition}">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Cursor" Value="Hand" />
+                        <Setter Property="AutomationProperties.Name" Value="{Binding Value}" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="Row" Background="Transparent" MinHeight="22" Padding="8,1" CornerRadius="4">
+                                        <TextBlock x:Name="Label" Text="{Binding Value}" ToolTip="{Binding Value}" TextTrimming="CharacterEllipsis"
+                                                   Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Row" Property="Background" Value="{DynamicResource CV.Surface.WorkspaceHover}" />
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="Row" Property="Background" Value="{DynamicResource CV.Tag.Background}" />
+                                            <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource CV.Tag.Foreground}" />
+                                            <Setter TargetName="Label" Property="FontWeight" Value="SemiBold" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+            </ListBox>
+        </Grid>
+    </StackPanel>
+</UserControl>

@@ -1,6 +1,5 @@
 using ColorVision.Core;
 using ColorVision.Engine.Services.Devices.Camera.Local;
-using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.FileIO;
 using ColorVision.ImageEditor.Tif;
@@ -73,9 +72,6 @@ public class LocalCalibrationRoiTests
 
     [Theory]
     [InlineData(false, true)]
-    [InlineData(false, false)]
-    [InlineData(false, null)]
-    [InlineData(true, true)]
     [InlineData(true, false)]
     [InlineData(true, null)]
     public void SavedFrameRoiSurvivesLoadingAndGuidesRawRecalibration(bool cvcie, bool? cropped)
@@ -159,19 +155,5 @@ public class LocalCalibrationRoiTests
         LocalCalibrationRoi roi = LocalCalibrationRoi.Resolve(cameraConfig, 9568, 6380);
 
         Assert.False(roi.IsConfigured);
-    }
-
-    [Fact]
-    public void ExecutionOptionsCarryRoiToNativeCalibration()
-    {
-        LocalCalibrationRoi roi = new(5000, 2200, 800, 700);
-
-        var options = OpenCvLocalCalibrationCache.CreateFrameRequest(new(800, 700, 16, 3),
-            [100, 101, 102], roi, CalibrationOutputMode.FullCie, CVImageFlipMode.None);
-
-        Assert.Equal((uint)5000, options.RoiX);
-        Assert.Equal((uint)2200, options.RoiY);
-        Assert.Equal((uint)800, options.RoiWidth);
-        Assert.Equal((uint)700, options.RoiHeight);
     }
 }

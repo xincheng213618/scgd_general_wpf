@@ -7,7 +7,7 @@
         xmlns:local="clr-namespace:Spectrum"
         mc:Ignorable="d"
         Title="{display:DisplayText Key='许可证管理'}" Height="450" Width="550" WindowStartupLocation="CenterScreen"
-        Background="{DynamicResource GlobalBackground}" Initialized="Window_Initialized">
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}" Initialized="Window_Initialized">
     <Grid Margin="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -19,7 +19,7 @@
         <!-- Header info -->
         <StackPanel Grid.Row="0" Margin="0,0,0,8">
             <TextBlock Text="{display:DisplayText Key='许可证管理'}" FontSize="16" FontWeight="Bold" Margin="0,0,0,4"/>
-            <TextBlock x:Name="LicenseDirText" Foreground="Gray" FontSize="11" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="LicenseDirText" Foreground="{DynamicResource CV.Text.Secondary}" FontSize="11" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
 
         <!-- License list -->
@@ -41,11 +41,11 @@
         </ListView>
 
         <!-- Detail panel -->
-        <Border Grid.Row="2" x:Name="DetailPanel" BorderBrush="LightGray" BorderThickness="1" CornerRadius="3" Padding="8" Margin="0,0,0,8"
+        <Border Grid.Row="2" x:Name="DetailPanel" BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="1" CornerRadius="3" Padding="8" Margin="0,0,0,8"
                 Visibility="Collapsed">
             <StackPanel>
                 <TextBlock Text="{display:DisplayText Key='许可证详情'}" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                <TextBlock x:Name="DetailText" TextWrapping="Wrap" Foreground="Gray" FontSize="11"/>
+                <TextBlock x:Name="DetailText" TextWrapping="Wrap" Foreground="{DynamicResource CV.Text.Secondary}" FontSize="11"/>
             </StackPanel>
         </Border>
 

@@ -20,6 +20,7 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/ColorVision.Themes;component/Themes/UpdateDialogTheme.xaml" />
             </ResourceDictionary.MergedDictionaries>
+        <local:CalibrationNumberConverter x:Key="CalibrationNumber" />
         <Style TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource UpdateDialog.TextPrimary}" />
             <Setter Property="VerticalAlignment" Value="Center" />
@@ -250,7 +251,7 @@
                                 </StackPanel>
                                 <StackPanel Grid.Column="3" Margin="0,0,8,0">
                                     <TextBlock Text="ND" FontSize="11" Margin="0,0,0,3" Foreground="{DynamicResource UpdateDialog.TextSecondary}" />
-                                    <TextBox x:Name="NdTextBox" Height="28" Padding="6,3" Text="{Binding Config.ND, UpdateSourceTrigger=LostFocus}" />
+                                    <TextBox x:Name="NdTextBox" Height="28" Padding="6,3" Text="{Binding Config.ND, Converter={StaticResource CalibrationNumber}, UpdateSourceTrigger=LostFocus}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="4" Margin="0,0,8,0">
                                     <TextBlock Text="{display:EngineLang Key='光圈'}" FontSize="11" Margin="0,0,0,3" Foreground="{DynamicResource UpdateDialog.TextSecondary}" />
@@ -258,7 +259,7 @@
                                 </StackPanel>
                                 <StackPanel Grid.Column="5" Margin="0,0,8,0">
                                     <TextBlock Text="{display:EngineLang Key='焦距 (mm)'}" FontSize="11" Margin="0,0,0,3" Foreground="{DynamicResource UpdateDialog.TextSecondary}" />
-                                    <TextBox x:Name="FocalLengthTextBox" Height="28" Padding="6,3" Text="{Binding Config.FocalLength, UpdateSourceTrigger=LostFocus}" />
+                                    <TextBox x:Name="FocalLengthTextBox" Height="28" Padding="6,3" Text="{Binding Config.FocalLength, Converter={StaticResource CalibrationNumber}, UpdateSourceTrigger=LostFocus}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="6" Margin="0,0,0,0">
                                     <TextBlock Text="{display:EngineLang Key='对焦距离 (m)'}" FontSize="11" Margin="0,0,0,3" Foreground="{DynamicResource UpdateDialog.TextSecondary}" />

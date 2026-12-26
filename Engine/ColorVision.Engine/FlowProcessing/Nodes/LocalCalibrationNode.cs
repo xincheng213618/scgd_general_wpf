@@ -2,6 +2,7 @@ using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.PropertyEditor;
 using ColorVision.Common.MVVM;
 using ColorVision.Engine.Services;
+using ColorVision.Engine.Services.Devices.Algorithm.Local;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Calibration;
 using ColorVision.Engine.Services.Devices.Camera.Local;
@@ -77,6 +78,8 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
 
         public void TransferFrameTo(CVStartCFC action)
         {
+            if (KeyboardLayout.ForFrame(action, SourceFrameId) is { } keyboard)
+                action.SetRuntimeResource(KeyboardLayout.ResourceKey(Frame.FrameId.ToString("N")), keyboard);
             action.SetCurrentFrame(Frame);
             ownsFrame = false;
         }
@@ -160,7 +163,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 var camera = ServiceManager.Current?.DeviceServices.OfType<DeviceCamera>()
                     .FirstOrDefault(device => string.Equals(device.Code, imageDeviceCode, StringComparison.Ordinal));
                 var calibrationDevice = camera == null ? LocalCalibrationFlowRouting.Find(imageDeviceCode) : camera.PhyCamera?.DeviceCalibration;
-                var calibrationOwner = action.PersistResults ? CaptureCalibrationOwner(calibrationDevice, endpoint) : null;
+                var calibrationOwner = action.PersistResults ? CaptureCalibrationOwner(calibrationDevice) : null;
                 bool canReuseExistingCie = sourceFrame.HasCie
                     && (!sourceFrame.HasRaw
                         || string.IsNullOrWhiteSpace(CalibTempName)
@@ -267,7 +270,6 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             {
                 BatchId = batchId,
                 ZIndex = ZIndex,
-                NDPort = -1,
                 Params = JsonConvert.SerializeObject(new
                 {
                     SourceFrameId = execution.SourceFrameId,
@@ -342,9 +344,9 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         private string ResolveDeviceCode(string frameDeviceCode)
             => string.IsNullOrWhiteSpace(DeviceCode) ? frameDeviceCode : DeviceCode;
 
-        private static (DeviceCalibration Device, string Code)? CaptureCalibrationOwner(DeviceCalibration? calibration, MySqlConnectedEndpoint? endpoint)
+        private static (DeviceCalibration Device, string Code)? CaptureCalibrationOwner(DeviceCalibration? calibration)
         {
-            return endpoint?.IsCurrent == true && calibration is { IsDisposed: false } && ReferenceEquals(calibration.ResultDatabaseEndpoint, endpoint)
+            return calibration is { IsDisposed: false }
                 && !string.IsNullOrWhiteSpace(calibration.Code) ? (calibration, calibration.Code) : null;
         }
 

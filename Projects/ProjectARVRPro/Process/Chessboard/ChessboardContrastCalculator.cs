@@ -53,18 +53,41 @@ namespace ProjectARVRPro.Process.Chessboard
 
     public static class ChessboardContrastCalculator
     {
+        // 服务只提供亮暗比。本地也先取比值，避免等对比度时暗格相减的舍入残差被放大。
+        internal static string? CompensateContrast(double measured, double engineContrast, bool allowNegative, out double corrected)
+        {
+            corrected = 0;
+            if (!double.IsFinite(measured) || measured <= 0)
+                return "光机补偿要求实测棋盘格对比度为大于 0 的有限值。";
+            if (!double.IsFinite(engineContrast) || engineContrast <= 0 || !double.IsFinite(1 / engineContrast))
+                return "光机棋盘格对比度无效。";
+            double denominator = 1 - measured / engineContrast;
+            if (denominator == 0 || !double.IsFinite(denominator))
+                return "光机补偿后的暗格亮度为零或无效，请检查光机棋盘格对比度。";
+            if (denominator < 0 && !allowNegative)
+                return "光机补偿后的暗格亮度为负值，请检查光机棋盘格对比度。";
+            corrected = measured / denominator;
+            return double.IsFinite(corrected) ? null : "光机补偿后的棋盘格对比度无效。";
+        }
+
         public static ChessboardContrastCalculationResult Calculate(
             IReadOnlyList<PoiResultCIExyuvData>? points,
             int configuredRowCount,
             int configuredColumnCount,
             ChessboardFirstPointColor firstPointColor,
             double strayLightCoefficient,
-            bool allowNegativeCorrectedDarkLuminance)
+            bool allowNegativeCorrectedDarkLuminance) =>
+            Calculate(points, configuredRowCount, configuredColumnCount, firstPointColor, strayLightCoefficient, allowNegativeCorrectedDarkLuminance, null);
+
+        internal static ChessboardContrastCalculationResult Calculate(
+            IReadOnlyList<PoiResultCIExyuvData>? points, int configuredRowCount, int configuredColumnCount,
+            ChessboardFirstPointColor firstPointColor, double strayLightCoefficient, bool allowNegativeCorrectedDarkLuminance,
+            double? engineContrast)
         {
             if (points == null || points.Count == 0)
                 return Fail("未找到可用于本地计算的POI数据。");
 
-            if (!double.IsFinite(strayLightCoefficient) || strayLightCoefficient < 0)
+            if (engineContrast == null && (!double.IsFinite(strayLightCoefficient) || strayLightCoefficient < 0))
                 return Fail("杂散光系数必须是大于或等于0的有限数值。");
 
             GridLuminance? grid = MeasureGrid(points, configuredRowCount, configuredColumnCount, firstPointColor, out string error);
@@ -79,17 +102,29 @@ namespace ProjectARVRPro.Process.Chessboard
             double brightMaxLuminance = bright.Maximum;
             double darkMinLuminance = dark.Minimum;
             double darkMaxLuminance = dark.Maximum;
-            double offset = brightLuminance * strayLightCoefficient;
-            if (!double.IsFinite(brightLuminance) || !double.IsFinite(rawDarkLuminance) || !double.IsFinite(offset))
-                return Fail("棋盘格亮暗区均值或补偿量无效。");
-
-            double correctedDarkLuminance = rawDarkLuminance - offset;
-            if (!double.IsFinite(correctedDarkLuminance) || correctedDarkLuminance == 0)
-                return Fail("修正后的暗格平均亮度不能为0，请检查杂散光系数和POI数据。");
-            if (correctedDarkLuminance < 0 && !allowNegativeCorrectedDarkLuminance)
-                return Fail("修正后的暗格平均亮度为负值；如需保留并显示该结果，请启用负值修正结果开关。");
-
-            double correctedContrast = brightLuminance / correctedDarkLuminance;
+            double offset, correctedDarkLuminance, correctedContrast;
+            if (engineContrast is double baseline)
+            {
+                if (CompensateContrast(brightLuminance / rawDarkLuminance, baseline, allowNegativeCorrectedDarkLuminance, out correctedContrast) is { } message)
+                    return Fail(message);
+                strayLightCoefficient = 1 / baseline;
+                offset = brightLuminance / baseline;
+                correctedDarkLuminance = brightLuminance / correctedContrast;
+                if (!double.IsFinite(offset) || !double.IsFinite(correctedDarkLuminance) || correctedDarkLuminance == 0)
+                    return Fail("光机补偿后的暗格亮度为零或无效，请检查光机棋盘格对比度。");
+            }
+            else
+            {
+                offset = brightLuminance * strayLightCoefficient;
+                if (!double.IsFinite(brightLuminance) || !double.IsFinite(rawDarkLuminance) || !double.IsFinite(offset))
+                    return Fail("棋盘格亮暗区均值或补偿量无效。");
+                correctedDarkLuminance = rawDarkLuminance - offset;
+                if (!double.IsFinite(correctedDarkLuminance) || correctedDarkLuminance == 0)
+                    return Fail("修正后的暗格平均亮度不能为0，请检查杂散光系数和POI数据。");
+                if (correctedDarkLuminance < 0 && !allowNegativeCorrectedDarkLuminance)
+                    return Fail("修正后的暗格平均亮度为负值，如需保留并显示该结果，请启用负值修正结果开关。");
+                correctedContrast = brightLuminance / correctedDarkLuminance;
+            }
             if (!double.IsFinite(correctedContrast))
                 return Fail("修正后的棋盘格对比度无效。");
 

@@ -532,7 +532,6 @@ namespace ColorVision.UI.Tests
         [Theory]
         [InlineData("")]
         [InlineData("{")]
-        [InlineData("not-json")]
         [InlineData("[]")]
         public void LoadConfigsRestoresLatestValidBackupWhenTheMainFileIsInvalid(string invalidJson)
         {

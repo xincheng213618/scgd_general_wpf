@@ -56,7 +56,7 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Check knowledge metadata, mappings, retrieval and README links
+      - name: Check knowledge metadata, mappings and README links
         run: npm run docs:check
 
       - name: Determine website build scope

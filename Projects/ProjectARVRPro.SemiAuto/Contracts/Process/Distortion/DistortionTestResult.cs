@@ -12,8 +12,8 @@ namespace ProjectARVRPro.Process.Distortion
         public ObjectiveTestItem HorizontalTVDistortion { get; set; }
         /// <summary>垂直 TV 畸变，表示垂直方向几何畸变比例，单位 %。</summary>
         public ObjectiveTestItem VerticalTVDistortion { get; set; }
-        /// <summary>光学畸变，JSON 字段名为 Optic_Distortion，表示整体光学几何畸变，单位 %。</summary>
-        public ObjectiveTestItem Optic_Distortion { get; set; }
+        /// <summary>光学畸变（%）。</summary>
+        public ObjectiveTestItem OpticDistortion { get; set; }
         /// <summary>九点法上边畸变，单位 %。</summary>
         public ObjectiveTestItem DistortionTop { get; set; }
         /// <summary>九点法下边畸变，单位 %。</summary>
@@ -27,14 +27,17 @@ namespace ProjectARVRPro.Process.Distortion
         /// <summary>垂直梯形畸变，表示画面上下高度差异导致的梯形误差，单位 %。</summary>
         public ObjectiveTestItem KeystoneVert { get; set; }
 
-        /// <summary>
-        /// 光学畸变便捷属性。为了保持无第三方依赖，demo 不使用 Newtonsoft.Json 特性，实际 JSON 字段仍为 Optic_Distortion。
-        /// </summary>
+        /// <summary>四边最大倾斜角（°）。</summary>
+        public ObjectiveTestItem MaximumTiltDegrees { get; set; }
+        /// <summary>最大对边长度差比例（%）。</summary>
+        public ObjectiveTestItem MaximumEdgeLengthDifferencePercent { get; set; }
+
+        /// <summary>兼容旧报文。两个名称同时存在时优先采用 OpticDistortion。</summary>
         [ScriptIgnore]
-        public ObjectiveTestItem OpticDistortion
+        public ObjectiveTestItem Optic_Distortion
         {
-            get { return Optic_Distortion; }
-            set { Optic_Distortion = value; }
+            get { return OpticDistortion; }
+            set { if (OpticDistortion == null) OpticDistortion = value; }
         }
     }
 }

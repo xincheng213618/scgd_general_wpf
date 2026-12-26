@@ -6,11 +6,11 @@ using cvColorVision;
 using log4net;
 using Newtonsoft.Json;
 using SpectrumResources = Spectrum.Properties.Resources;
-using Spectrum.Calibration;
 using Spectrum.Configs;
 using Spectrum.Data;
 using Spectrum.License;
 using Spectrum.Models;
+using Spectrum.TimedButtons;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -29,7 +29,6 @@ namespace Spectrum
         private readonly SpectrumMeasurementLifetime measurements = new();
         internal SpectrumCalibrationState Calibration { get; }
         private volatile bool processExiting;
-        private SpectrumAdaptiveDarkTable? adaptiveDarkTable;
         private SpectrumAdaptiveDarkStore? adaptiveDarkStore;
         private int suppressFilterWheelCalibrationSwitchCount;
 
@@ -101,11 +100,15 @@ namespace Spectrum
         [JsonIgnore]
         public string CalibrationStatus => Calibration.Status;
 
+        [JsonIgnore]
+        public string? CalibrationNotice => Calibration.Notice;
+
         internal void NotifyCalibrationChanged()
         {
             OnPropertyChanged(nameof(IsCalibrationConfigurationPending));
             OnPropertyChanged(nameof(ActiveCalibrationGroupName));
             OnPropertyChanged(nameof(CalibrationStatus));
+            OnPropertyChanged(nameof(CalibrationNotice));
             OnPropertyChanged(nameof(IsCalibrationReady));
         }
 
@@ -120,13 +123,13 @@ namespace Spectrum
         public const int ShutterOperationFailed = int.MinValue + 2;
         public const int FilterWheelOperationFailed = int.MinValue + 3;
         private const int InvalidAdaptiveDarkSettings = int.MinValue + 4;
-        private const int AdaptiveDarkSaveFailed = int.MinValue + 5;
+        private const int DarkSaveFailed = int.MinValue + 5;
 
         public string GetOperationErrorMessage(int resultCode)
         {
             if (resultCode == GaolitongUsbSerialNumberRequired)
                 return DisplayText.Get("请选择或输入高利通 USB 序列号。");
-            return resultCode is CalibrationUnavailable or ShutterOperationFailed or FilterWheelOperationFailed or InvalidAdaptiveDarkSettings or AdaptiveDarkSaveFailed or LicenseUnavailable
+            return resultCode is CalibrationUnavailable or ShutterOperationFailed or FilterWheelOperationFailed or InvalidAdaptiveDarkSettings or DarkSaveFailed or LicenseUnavailable
                 ? LastOperationError
                 : Spectrometer.GetErrorMessage(resultCode);
         }
@@ -234,12 +237,14 @@ namespace Spectrum
         /// </summary>
         public void OnNDPositionChanged(string ndPositionName)
         {
-            string? groupName = CalibrationGroupConfig.FindGroupForNDPosition(ndPositionName)?.GroupName;
+            var match = CalibrationGroupConfig.FindGroupForNDPosition(ndPositionName);
+            string? groupName = match is { FilterWheelPosition: -1 } || (match != null && match.MatchesWheel(FilterWheelConfig)
+                && FilterWheelConfig.IsMappedPosition(match.FilterWheelPosition)) ? match.GroupName : null;
 
             if (groupName != null)
             {
                 log.Debug($"ND 位置切换至 '{ndPositionName}'，自动切换校准组 '{groupName}'");
-                ActiveCalibrationGroupName = groupName;
+                Calibration.Select(groupName, fromWheel: true);
             }
             else
             {
@@ -262,23 +267,53 @@ namespace Spectrum
             if (GroupForWheel(position) is string group)
             {
                 log.Debug($"滤光轮位置切换至 {position}，自动切换校准组 '{group}'");
-                ActiveCalibrationGroupName = group;
+                Calibration.Select(group, fromWheel: true);
             }
         }
 
-        private string? GroupForWheel(int position)
+        // The calibration transaction already owns the device gate. Do not feed the
+        // position event back into Select while the new group is still pending.
+        internal async Task<SpectrumCalibrationApplyResult> MoveCalibrationWheelAsync(int position)
         {
-            var groups = CalibrationGroupConfig;
-            if (groups.FindGroupForFilterWheelPosition(position) is { } group) return group.GroupName;
-            var name = ConfigService.Instance?.GetRequiredService<SpectrumConfig>().FilterWheelConfig.GetHoleName(position);
-            return name == null ? null : groups.FindGroupForNDPosition(name)?.GroupName;
+            var controller = FilterWheelController;
+            if (!controller.Config.IsValidPosition(position))
+                return new(false, $"标定组关联的滤色轮孔位 {position} 超出配置范围 0–{(int)controller.Config.Ports - 1}。");
+            if (!controller.IsConnected) return new(false, "滤色轮已断开，无法切换标定孔位。");
+            if (controller.CurrentPosition == position) return SpectrumCalibrationApplyResult.Success;
+
+            Interlocked.Increment(ref suppressFilterWheelCalibrationSwitchCount);
+            try
+            {
+                if (await controller.SetPositionAsync(position).ConfigureAwait(false)
+                    && controller.IsConnected && controller.CurrentPosition == position)
+                    return SpectrumCalibrationApplyResult.Success;
+                controller.CurrentPosition = -1;
+                return new(false, $"滤色轮未确认到达孔位 {position}。{controller.LastErrorMessage}");
+            }
+            catch (Exception ex)
+            {
+                controller.CurrentPosition = -1;
+                log.Warn($"切换标定孔位 {position} 失败", ex);
+                return new(false, $"切换标定孔位 {position} 失败：{ex.GetBaseException().Message}");
+            }
+            finally
+            {
+                Interlocked.Decrement(ref suppressFilterWheelCalibrationSwitchCount);
+            }
         }
+
+        private string? GroupForWheel(int position) => CalibrationGroupConfig.ResolveWheelGroup(wheel.Config, position)?.GroupName;
 
         internal string? WheelCalibrationError(string loadedGroup)
         {
             if (!wheel.IsConnected || Volatile.Read(ref suppressFilterWheelCalibrationSwitchCount) > 0) return null;
             int position = wheel.CurrentPosition;
-            if (position is < 0 or > 4) return "滤色轮孔位未确认，请查询或重新设置测量孔位";
+            if (!wheel.Config.IsValidPosition(position)) return "滤色轮孔位未确认，请查询或重新设置测量孔位";
+            if (CalibrationGroupConfig.ActiveGroup is { FilterWheelPosition: not -1 } active)
+            {
+                if (!active.MatchesWheel(wheel.Config)) return $"标定组 {loadedGroup} 关联了其他滤色轮，请检查分组配置。";
+                if (!wheel.Config.IsMappedPosition(active.FilterWheelPosition)) return $"标定组 {loadedGroup} 关联的孔位已移除，请重新选择孔位。";
+            }
             return GroupForWheel(position) is string group && group != loadedGroup
                 ? $"滤色轮孔位 {position} 需要标定组 {group}，当前加载的是 {loadedGroup}，请检查孔位和标定文件"
                 : null;
@@ -288,6 +323,7 @@ namespace Spectrum
         {
             if (Volatile.Read(ref suppressFilterWheelCalibrationSwitchCount) > 0) return;
             OnPropertyChanged(nameof(CalibrationStatus));
+            OnPropertyChanged(nameof(CalibrationNotice));
             OnPropertyChanged(nameof(IsCalibrationReady));
         }
 
@@ -395,11 +431,12 @@ namespace Spectrum
             deviceOperationGate.Wait(cancellationToken);
             try
             {
+                SpectrumTimedButtonHost.RefreshCommands();
                 return operation();
             }
             finally
             {
-                deviceOperationGate.Release();
+                ReleaseDeviceOperation();
             }
         }
 
@@ -412,11 +449,12 @@ namespace Spectrum
             await deviceOperationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
+                SpectrumTimedButtonHost.RefreshCommands();
                 return await operation(cancellationToken).ConfigureAwait(false);
             }
             finally
             {
-                deviceOperationGate.Release();
+                ReleaseDeviceOperation();
             }
         }
 
@@ -435,12 +473,19 @@ namespace Spectrum
             {
                 // Direct controller callers may already be in flight. Do not collect light through a moving path.
                 if (ShutterController.IsBusy || FilterWheelController.IsBusy) return (false, default);
+                SpectrumTimedButtonHost.RefreshCommands();
                 return (true, await operation(cancellationToken).ConfigureAwait(false));
             }
             finally
             {
-                deviceOperationGate.Release();
+                ReleaseDeviceOperation();
             }
+        }
+
+        private void ReleaseDeviceOperation()
+        {
+            deviceOperationGate.Release();
+            SpectrumTimedButtonHost.RefreshCommands();
         }
 
         // Manual commands share the capture gate. Automatic dark operations already own it.
@@ -455,7 +500,28 @@ namespace Spectrum
             RunExclusive(() => ConnectCore(keepForHost: true), cancellationToken);
 
         internal Task<int> ConnectFromWindowAsync(CancellationToken cancellationToken) =>
-            Task.Run(() => RunExclusive(() => ConnectCore(keepForHost: false), cancellationToken), cancellationToken);
+            Task.Run(() => RunExclusiveAsync(async token =>
+            {
+                int result = ConnectCore(keepForHost: false);
+                if (result != 1 || token.IsCancellationRequested || processExiting) return result;
+
+                // Keep the device gate through the wheel's initial NOW query. Manual commands
+                // would try to take this same gate, so call the serial controllers directly.
+                try
+                {
+                    var ports = Config.GetWindowPorts(GetConfiguredComPort());
+                    Task shutterConnection = ports.Shutter is { } shutterPort && !shutter.IsConnected && !shutter.IsBusy
+                        ? shutter.ConnectAsync(shutterPort) : Task.CompletedTask;
+                    Task wheelConnection = ports.Wheel is { } wheelPort && !wheel.IsConnected && !wheel.IsBusy
+                        ? wheel.ConnectAsync(wheelPort) : Task.CompletedTask;
+                    await Task.WhenAll(shutterConnection, wheelConnection).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    log.Warn("光谱仪已连接，辅助设备自动连接异常", ex);
+                }
+                return result;
+            }, cancellationToken), cancellationToken);
 
         public Task<int> ConnectAsync(CancellationToken cancellationToken = default) =>
             Task.Run(() => Connect(cancellationToken), cancellationToken);
@@ -519,11 +585,11 @@ namespace Spectrum
                     log.Warn($"光谱仪许可证校验未通过: {LastOperationError}");
                     return LicenseUnavailable;
                 }
-                RestoreAdaptiveDarkForSerialNumber();
+                Session.DeviceType = type;
+                RestoreDarkForSerialNumber();
 
                 LoadCalibrationConfig();
                 Session.KeepForHost = keepForHost;
-                Session.SupportsSp100 = type == SpectrometerType.CMvSpectra;
                 HardwareModel = type switch
                 {
                     SpectrometerType.CMvSpectra => "SP-100",
@@ -659,7 +725,6 @@ namespace Spectrum
             IsConnected = false;
             Handle = IntPtr.Zero;
             SerialNumber = string.Empty;
-            adaptiveDarkTable = null;
             session = new SpectrumMeasurementSession();
             Calibration.Reset();
             SpectrometerNativeSession.Release(SpectrometerNativeSessionOwner.Main);
@@ -706,31 +771,64 @@ namespace Spectrum
         private static bool IsKnownSerialNumber(string serialNumber) =>
             !string.IsNullOrWhiteSpace(serialNumber) && !string.Equals(serialNumber, "Unknown", StringComparison.OrdinalIgnoreCase);
 
-        internal SpectrumAdaptiveDarkStore AdaptiveDarkStore
-        {
-            get => adaptiveDarkStore ??= new();
-            init => adaptiveDarkStore = value;
-        }
+        private SpectrumAdaptiveDarkStore AdaptiveDarkStore => adaptiveDarkStore ??= new();
 
-        private void RestoreAdaptiveDarkForSerialNumber()
+        private void RestoreDarkForSerialNumber()
         {
-            adaptiveDarkTable = null;
             string serialNumber = SerialNumber;
             if (!IsKnownSerialNumber(serialNumber))
                 return;
 
             try
             {
-                adaptiveDarkTable = AdaptiveDarkStore.Load(serialNumber);
-                if (adaptiveDarkTable == null)
-                    log.Debug($"未找到光谱仪 {serialNumber} 的自适应暗表");
-                else
+                if (AdaptiveDarkStore.LoadMeasured(serialNumber) is { } measured && measured.DeviceType == (int)Session.DeviceType)
+                {
+                    float[] buffer = new float[CalibrationSampleCapacity];
+                    measured.Samples.Span.CopyTo(buffer);
+                    Session.Dark = Session.MeasuredDark = new(buffer, measured.Samples.Length, Source: "Zero",
+                        IntegralTime: measured.IntegralTime, Average: measured.NumberOfAverage);
+                    log.Info($"已加载光谱仪 {serialNumber} 的实采暗谱，积分时间={measured.IntegralTime} ms，点数={measured.Samples.Length}");
+                }
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or FormatException)
+            {
+                Session.MeasuredDarkLoadFailed = true;
+                log.Warn($"无法加载光谱仪 {serialNumber} 的实采暗谱", ex);
+            }
+
+            try
+            {
+                Session.AdaptiveDarkTable = AdaptiveDarkStore.Load(serialNumber);
+                if (Session.AdaptiveDarkTable != null)
                     log.Info($"已加载光谱仪 {serialNumber} 的自适应暗表");
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or FormatException)
             {
+                Session.AdaptiveDarkLoadFailed = true;
                 log.Warn($"无法加载光谱仪 {serialNumber} 的自适应暗表，请重新初始化", ex);
             }
+        }
+
+        private string? SaveMeasuredDark(SpectrumSamples dark, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (IsKnownSerialNumber(SerialNumber))
+            {
+                try
+                {
+                    var measured = new SpectrumMeasuredDark((int)Session.DeviceType, dark.IntegralTime!.Value, dark.Average!.Value,
+                        dark.Values.AsMemory(0, dark.SampleCount));
+                    AdaptiveDarkStore.SaveMeasured(SerialNumber, measured, cancellationToken);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+                {
+                    log.Warn($"无法保存光谱仪 {SerialNumber} 的实采暗谱", ex);
+                    return string.Format(CultureInfo.CurrentCulture, SpectrumResources.MeasuredDarkSaveFailed, ex.Message);
+                }
+            }
+            Session.MeasuredDark = dark;
+            Session.MeasuredDarkLoadFailed = false;
+            return null;
         }
 
         private int ApplySp100ConfigurationCore()
@@ -738,7 +836,7 @@ namespace Spectrum
             if (Handle == IntPtr.Zero)
                 return -1;
 
-            if (!Session.SupportsSp100) return 1;
+            if (Session.DeviceType != SpectrometerType.CMvSpectra) return 1;
             var settings = SetEmissionSP100Config;
             int code = Spectrometer.CM_SetEmissionSP100(Handle, settings.IsEnabled, settings.nStartPos, settings.nEndPos, settings.dMeanThreshold);
             Session.Sp100ConfigurationCode = code;
@@ -778,7 +876,7 @@ namespace Spectrum
                     (int result, string error) = await ExecuteDarkOperationWithConfiguredControlCoreAsync(
                         requireAutomaticControl,
                         token,
-                        () => CaptureRaw(Handle, integralTime, average, dark, out sampleCount)).ConfigureAwait(false);
+                        () => Spectrometer.CaptureRawSamples(Handle, integralTime, average, dark, out sampleCount)).ConfigureAwait(false);
                     if (result == 1)
                     {
                         token.ThrowIfCancellationRequested();
@@ -787,7 +885,13 @@ namespace Spectrum
                             LastOperationError = $"暗数据有效点数 {sampleCount} 无效";
                             return CalibrationUnavailable;
                         }
-                        Session.Dark = new(dark, sampleCount, Source: "Zero", IntegralTime: integralTime, Average: average);
+                        var measured = new SpectrumSamples(dark, sampleCount, Source: "Zero", IntegralTime: integralTime, Average: average);
+                        if (SaveMeasuredDark(measured, token) is string saveError)
+                        {
+                            LastOperationError = saveError;
+                            return DarkSaveFailed;
+                        }
+                        Session.Dark = measured;
                     }
                     LastOperationError = error;
                     return result;
@@ -806,9 +910,9 @@ namespace Spectrum
                     errorMessage = "滤色轮未连接，无法自动校零";
                     return false;
                 }
-                if (AutodarkParam.FilterWheelDarkPosition is < 0 or > 4)
+                if (!FilterWheelConfig.IsMappedPosition(AutodarkParam.FilterWheelDarkPosition))
                 {
-                    errorMessage = "请在自动校零参数中设置滤色轮遮光孔位（0-4）";
+                    errorMessage = "请从已配置的滤色轮孔位中选择遮光孔位。";
                     return false;
                 }
 
@@ -915,13 +1019,13 @@ namespace Spectrum
             }
 
             int darkPosition = AutodarkParam.FilterWheelDarkPosition;
-            if (darkPosition is < 0 or > 4)
-                return (FilterWheelOperationFailed, "请在自动校零参数中设置滤色轮遮光孔位（0-4）");
+            if (!controller.Config.IsMappedPosition(darkPosition))
+                return (FilterWheelOperationFailed, "请从已配置的滤色轮孔位中选择遮光孔位。");
 
             int originalPosition = controller.CurrentPosition;
             if (originalPosition < 0)
                 originalPosition = await controller.QueryPositionAsync().ConfigureAwait(false);
-            if (originalPosition is < 0 or > 4)
+            if (!controller.Config.IsValidPosition(originalPosition))
                 return (FilterWheelOperationFailed, "无法读取滤色轮当前孔位，校零已取消");
             if (requireAutomaticControl && originalPosition == darkPosition)
                 return (FilterWheelOperationFailed, "滤色轮当前已在遮光孔位，无法确定校零后要恢复的测量孔位");
@@ -999,16 +1103,7 @@ namespace Spectrum
         private const int CalibrationSampleCapacity = SpectrumMeasurementSession.Capacity;
         private volatile SpectrumMeasurementSession session = new();
         internal SpectrumMeasurementSession Session => session;
-        internal SpectrumSamples DarkSamples => Session.Dark;
         internal void NotifyCalibrationPreview() => DataAcquired?.Invoke(this, EventArgs.Empty);
-
-        // Programmatic callers share a preview for the connection. Each dialog has its own.
-        internal AmplitudeCalibration Amplitude => Session.GetAmplitude(this);
-        internal SpectrumSamples LightSamples => Amplitude.Light;
-        public Task<int> CaptureLightDataAsync(CancellationToken cancellationToken = default) => Amplitude.CaptureAsync(false, cancellationToken);
-        public Task<int> CaptureDarkDataAsync(CancellationToken cancellationToken = default) => Amplitude.CaptureAsync(true, cancellationToken);
-        public Task<(int CaptureResult, int GenerateResult)> GenerateAmplitudeAsync(string outputPath, CancellationToken cancellationToken = default)
-            => Amplitude.GenerateAsync(outputPath, cancellationToken);
 
         public float IntTime { get => _IntTime; set { _IntTime = value; OnPropertyChanged(); } }
         private float _IntTime = 100;
@@ -1140,7 +1235,7 @@ namespace Spectrum
                     if (!IsKnownSerialNumber(serialNumber))
                     {
                         LastOperationError = SpectrumResources.AdaptiveAutoDarkSerialNumberRequired;
-                        return AdaptiveDarkSaveFailed;
+                        return DarkSaveFailed;
                     }
 
                     SpectrumAdaptiveDarkTable? replacement = null;
@@ -1148,7 +1243,7 @@ namespace Spectrum
                         requireAutomaticControl: false,
                         token,
                         () => SpectrumAdaptiveDarkTable.Capture(start, step, count, average,
-                            (float time, int averages, float[] samples, out int sampleCount) => CaptureRaw(handle, time, averages, samples, out sampleCount),
+                            (float time, int averages, float[] samples, out int sampleCount) => Spectrometer.CaptureRawSamples(handle, time, averages, samples, out sampleCount),
                             out replacement, token,
                             time => log.Debug($"自适应校零采样，积分时间 {time:F3} ms"))).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
@@ -1168,10 +1263,11 @@ namespace Spectrum
                     {
                         LastOperationError = string.Format(CultureInfo.CurrentCulture, SpectrumResources.AdaptiveAutoDarkSaveFailed, ex.Message);
                         log.Warn($"无法保存光谱仪 {serialNumber} 的自适应暗表", ex);
-                        return AdaptiveDarkSaveFailed;
+                        return DarkSaveFailed;
                     }
 
-                    adaptiveDarkTable = replacement;
+                    Session.AdaptiveDarkTable = replacement;
+                    Session.AdaptiveDarkLoadFailed = false;
                     LastOperationError = string.Empty;
                     return result;
                 }, CancellationToken.None),
@@ -1188,12 +1284,6 @@ namespace Spectrum
 
         public Task<SpectrumMeasurementResult> MeasureAsync(CancellationToken cancellationToken = default) =>
             measurements.RunAsync(() => SpectrumMeasurement.RunAsync(this, cancellationToken));
-
-        internal Func<IntPtr, SpectrumSmoothingMethod, int, int> ConfigureMeasurementSmoothing { get; init; } = SpectrumSmoothing.Configure;
-        internal Func<IntPtr, AutoIntegrationSettings, (int Code, float IntegralTime)> ReadAutoIntegrationTime { get; init; } = ReadAutoIntegrationTimeCore;
-        internal delegate int CaptureRawSamples(IntPtr handle, float integrationTime, int average, float[] samples, out int sampleCount);
-        internal CaptureRawSamples CaptureRaw { get; init; } = Spectrometer.CaptureRawSamples;
-        internal Func<IntPtr, float, int, int, float[], float, float, (int Code, COLOR_PARA Data)> CaptureLight { get; init; } = CaptureLightCore;
 
         internal async Task<MeasurementCapture> CaptureMeasurementCoreAsync(
             SpectrumMeasurementRequest input, SpectrumMeasurementProfile profile, CancellationToken cancellationToken)
@@ -1220,59 +1310,53 @@ namespace Spectrum
             if (SpectrumCalibrationGrid.ValidateRange(input.SetWL1, input.SetWL2) is string rangeError)
                 return Failure(-3, rangeError);
 
-            int smoothingResult = ConfigureMeasurementSmoothing(Handle, input.SmoothingMethod, input.FilterBW);
+            bool captureDark = input.EnableAutodark && !input.EnableAdaptiveAutoDark;
+            var table = Session.AdaptiveDarkTable;
+            if (table == null)
+            {
+                if (input.EnableAdaptiveAutoDark)
+                    return Failure(0, Session.AdaptiveDarkLoadFailed ? SpectrumResources.AdaptiveAutoDarkLoadFailed : SpectrumResources.PleaseRunAdaptiveAutoDarkFirst);
+                if (!captureDark && Session.MeasuredDarkLoadFailed)
+                    return Failure(CalibrationUnavailable, SpectrumResources.MeasuredDarkLoadFailed);
+                if (!captureDark && Session.AdaptiveDarkLoadFailed && Session.MeasuredDark.SampleCount == 0)
+                    return Failure(CalibrationUnavailable, SpectrumResources.AdaptiveAutoDarkLoadFailed);
+            }
+
+            int smoothingResult = SpectrumSmoothing.Configure(Handle, input.SmoothingMethod, input.FilterBW);
             if (smoothingResult != 1)
                 return Failure(smoothingResult, $"设置光谱平滑算法失败: {Spectrometer.GetErrorMessage(smoothingResult)}");
 
-            bool refreshDark = input.EnableAutodark || input.EnableAdaptiveAutoDark;
-            var appliedDark = Session.Dark;
-            float[] dark = refreshDark ? new float[CalibrationSampleCapacity] : appliedDark.Values;
-            float darkTime = 0;
-            int darkAverage = 0;
-            int sampleCount = 0;
-            bool hasKnownSampleCount = true;
+            SpectrumSamples? capturedDark = null;
+            int wavelengthCount = input.Calibration!.WavelengthCount;
 
-            (float Time, int Average) Timing(float time) => input.IsSyncFrequencyEnabled
-                ? SpectrumSyncTiming.Calculate(time, input.Average, input.Syncfreq, input.SyncfreqFactor)
-                : (time, input.Average);
-
-            bool ControlChanged() => input.ControlMode != AutodarkParam.ControlMode
-                || (input.ControlMode == AutoDarkControlMode.FilterWheel && input.FilterWheelDarkPosition != AutodarkParam.FilterWheelDarkPosition)
-                || (input.ControlMode == AutoDarkControlMode.Shutter && ShutterController.IsConnected && input.ReverseShutter != ShutterController.Config.ReverseShutter);
-
-            async Task<MeasurementCapture?> CaptureDarkAsync(float time, int average)
+            var controller = ShutterController;
+            MeasurementCapture? CheckDarkControl()
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (ControlChanged())
+                if (input.ControlMode == AutoDarkControlMode.Shutter && !controller.IsConnected)
+                    return Failure(ShutterOperationFailed, SpectrumResources.NoShutterAutoZero);
+                if (input.ControlMode != AutodarkParam.ControlMode
+                    || (input.ControlMode == AutoDarkControlMode.FilterWheel && input.FilterWheelDarkPosition != AutodarkParam.FilterWheelDarkPosition)
+                    || (input.ControlMode == AutoDarkControlMode.Shutter && (!ReferenceEquals(controller, ShutterController)
+                        || input.ReverseShutter != controller.Config.ReverseShutter)))
                     return Failure(ShutterOperationFailed, DisplayText.Get("自动校零设置已更改，请重新测量。"));
-                Stopwatch stepStopwatch = Stopwatch.StartNew();
-                (int darkResult, string darkError) = await ExecuteDarkOperationWithConfiguredControlCoreAsync(
-                    requireAutomaticControl: true,
-                    cancellationToken,
-                    () => CaptureRaw(Handle, time, average, dark, out sampleCount)).ConfigureAwait(false);
-                profile.AutoDarkDurationMs = stepStopwatch.ElapsedMilliseconds;
-                (darkTime, darkAverage) = (time, average);
-                if (darkResult != 1)
-                    return Failure(darkResult, darkError);
-                cancellationToken.ThrowIfCancellationRequested();
-                return ControlChanged() ? Failure(ShutterOperationFailed, DisplayText.Get("自动校零设置已更改，请重新测量。")) : null;
+                return null;
             }
 
-            // Match LocalSpectrumSession: zero once at the current settings, then find the light exposure.
-            bool zeroBeforeSearch = input.EnableAutoIntegration && input.EnableAutodark && !input.EnableAdaptiveAutoDark
-                && input.ControlMode == AutoDarkControlMode.Shutter;
             float integrationTime = input.RequestedIntTime;
-            if (zeroBeforeSearch)
-            {
-                SpectrumSyncTiming.ValidateIntegralTime(integrationTime);
-                if (input.Average < 1) return Failure(null, DisplayText.Get("平均次数至少为 1。"));
-                var current = Timing(integrationTime);
-                var failure = await CaptureDarkAsync(current.Time, current.Average).ConfigureAwait(false);
-                if (failure != null) return failure;
-            }
             if (input.EnableAutoIntegration)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (captureDark && input.ControlMode == AutoDarkControlMode.Shutter)
+                {
+                    SpectrumSyncTiming.ValidateIntegralTime(integrationTime);
+                    if (input.Average < 1) return Failure(null, DisplayText.Get("平均次数至少为 1。"));
+                    if (CheckDarkControl() is { } beforeLight) return beforeLight;
+                    string light = SpectrumShutterProtocol.Command(true, input.ReverseShutter == true);
+                    if (!await controller.SendLetterAsync(light).ConfigureAwait(false))
+                        return Failure(ShutterOperationFailed, DisplayText.Format($"快门指令 {light} 未确认。{controller.LastErrorMessage}"));
+                    if (CheckDarkControl() is { } afterLight) return afterLight;
+                }
                 Stopwatch stepStopwatch = Stopwatch.StartNew();
                 (int returnCode, float value) = ReadAutoIntegrationTime(Handle, input.AutoIntegration);
                 profile.AutoIntegrationDurationMs = stepStopwatch.ElapsedMilliseconds;
@@ -1282,37 +1366,57 @@ namespace Spectrum
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            (float effectiveTime, int effectiveAverage) = Timing(integrationTime);
-            if (input.EnableAutodark && !zeroBeforeSearch)
+            (float effectiveTime, int effectiveAverage) = input.IsSyncFrequencyEnabled
+                ? SpectrumSyncTiming.Calculate(integrationTime, input.Average, input.Syncfreq, input.SyncfreqFactor)
+                : (integrationTime, input.Average);
+            if (captureDark)
             {
-                var failure = await CaptureDarkAsync(effectiveTime, effectiveAverage).ConfigureAwait(false);
-                if (failure != null) return failure;
+                if (CheckDarkControl() is { } beforeDark) return beforeDark;
+                float[] samples = new float[CalibrationSampleCapacity];
+                int count = 0;
+                Stopwatch stepStopwatch = Stopwatch.StartNew();
+                (int darkResult, string darkError) = await ExecuteDarkOperationWithConfiguredControlCoreAsync(
+                    requireAutomaticControl: true,
+                    cancellationToken,
+                    () => Spectrometer.CaptureRawSamples(Handle, effectiveTime, effectiveAverage, samples, out count)).ConfigureAwait(false);
+                profile.AutoDarkDurationMs = stepStopwatch.ElapsedMilliseconds;
+                if (darkResult != 1)
+                    return Failure(darkResult, darkError);
+                if (CheckDarkControl() is { } afterDark) return afterDark;
+                if (count <= 0 || count > samples.Length)
+                    return Failure(CalibrationUnavailable, $"暗数据有效点数 {count} 无效");
+                if (SpectrumCalibrationFileValidator.ValidateDarkSampleCount(count, wavelengthCount) is string error)
+                    return Failure(CalibrationUnavailable, error);
+                capturedDark = new(samples, count, Source: "Automatic", IntegralTime: effectiveTime, Average: effectiveAverage);
             }
-            if (input.EnableAdaptiveAutoDark)
+            var appliedDark = capturedDark ?? Session.MeasuredDark;
+            if (table != null)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var table = adaptiveDarkTable;
-                if (table == null)
-                    return Failure(0, SpectrumResources.PleaseRunAdaptiveAutoDarkFirst);
-
+                float[] interpolated = new float[CalibrationSampleCapacity];
                 Stopwatch stepStopwatch = Stopwatch.StartNew();
-                int adaptiveDarkResult = table.Read(effectiveTime, dark, out sampleCount);
+                int code = table.Read(effectiveTime, interpolated, out int count);
                 profile.AdaptiveAutoDarkDurationMs = stepStopwatch.ElapsedMilliseconds;
-                if (adaptiveDarkResult == 0)
-                    return Failure(adaptiveDarkResult, string.Format(CultureInfo.CurrentCulture, SpectrumResources.AdaptiveAutoDarkTimeOutOfRange, effectiveTime));
-                if (adaptiveDarkResult != 1)
-                    return Failure(adaptiveDarkResult, $"自适应校零数据获取失败: {Spectrometer.GetErrorMessage(adaptiveDarkResult)}");
-                hasKnownSampleCount = table.HasKnownSampleCount;
-                (darkTime, darkAverage) = (effectiveTime, effectiveAverage);
+                if (code is not (0 or 1))
+                    return Failure(code, $"自适应校零数据获取失败: {Spectrometer.GetErrorMessage(code)}");
+                if (code == 1 && count == wavelengthCount)
+                {
+                    appliedDark = new(interpolated, count, "Adaptive", effectiveTime, effectiveAverage);
+                }
+                else
+                {
+                    string reason = code == 0
+                        ? string.Format(CultureInfo.CurrentCulture, SpectrumResources.AdaptiveAutoDarkTimeOutOfRange,
+                            effectiveTime, table.MinimumIntegrationTimeMs, table.MaximumIntegrationTimeMs)
+                        : string.Format(CultureInfo.CurrentCulture, SpectrumResources.AdaptiveAutoDarkSampleCountMismatch, count, wavelengthCount);
+                    if (input.EnableAdaptiveAutoDark || appliedDark.SampleCount == 0)
+                        return Failure(code == 0 ? 0 : CalibrationUnavailable, reason);
+                    log.Warn($"光谱仪 {SerialNumber} {reason} 使用实采暗谱，暗谱积分时间={appliedDark.IntegralTime} ms，测量积分时间={effectiveTime} ms。");
+                }
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            if (refreshDark && hasKnownSampleCount && (sampleCount <= 0 || sampleCount > dark.Length))
-                return Failure(CalibrationUnavailable, $"暗数据有效点数 {sampleCount} 无效");
-            if (refreshDark)
-                appliedDark = new(dark, sampleCount, hasKnownSampleCount,
-                    input.EnableAdaptiveAutoDark ? "Adaptive" : "Automatic", darkTime, darkAverage);
-            if (SpectrumCalibrationFileValidator.ValidateDarkSampleCount(appliedDark.KnownDarkCount, input.Calibration!.WavelengthCount) is string darkMismatch)
+            if (SpectrumCalibrationFileValidator.ValidateDarkSampleCount(appliedDark.KnownDarkCount, wavelengthCount) is string darkMismatch)
                 return Failure(CalibrationUnavailable, darkMismatch);
 
             if (WheelCalibrationError(input.Calibration.GroupName) is string wheelError)
@@ -1320,7 +1424,7 @@ namespace Spectrum
 
             Stopwatch acquireStopwatch = Stopwatch.StartNew();
             (int acquireResult, COLOR_PARA colorParam) = CaptureLight(
-                Handle, effectiveTime, effectiveAverage, input.FilterBW, dark, input.SetWL1, input.SetWL2);
+                Handle, effectiveTime, effectiveAverage, input.FilterBW, appliedDark.Values, input.SetWL1, input.SetWL2);
             if (!input.IsSyncFrequencyEnabled && acquireResult == -13007)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -1328,7 +1432,7 @@ namespace Spectrum
                     return Failure(CalibrationUnavailable, retryError);
                 log.Warn($"采集数据超时，正在重试: {Spectrometer.GetErrorMessage(acquireResult)}");
                 (acquireResult, colorParam) = CaptureLight(
-                    Handle, effectiveTime, effectiveAverage, input.FilterBW, dark, input.SetWL1, input.SetWL2);
+                    Handle, effectiveTime, effectiveAverage, input.FilterBW, appliedDark.Values, input.SetWL1, input.SetWL2);
             }
 
             profile.AcquireDurationMs = acquireStopwatch.ElapsedMilliseconds;
@@ -1337,8 +1441,9 @@ namespace Spectrum
             cancellationToken.ThrowIfCancellationRequested();
             if (WheelCalibrationError(input.Calibration.GroupName) is string moved)
                 return Failure(CalibrationUnavailable, moved);
-            if (refreshDark)
-                Session.Dark = appliedDark;
+            if (capturedDark != null && SaveMeasuredDark(capturedDark, cancellationToken) is string saveError)
+                return Failure(DarkSaveFailed, saveError);
+            Session.Dark = appliedDark;
             if (input.EnableAutoIntegration && IntTime == input.RequestedIntTime)
                 IntTime = integrationTime;
 
@@ -1376,7 +1481,7 @@ namespace Spectrum
             internal (float IntegralTime, int Average) Timing { get; init; }
         }
 
-        private static (int Code, float IntegralTime) ReadAutoIntegrationTimeCore(IntPtr handle, AutoIntegrationSettings config)
+        private static (int Code, float IntegralTime) ReadAutoIntegrationTime(IntPtr handle, AutoIntegrationSettings config)
         {
             float integrationTime = 0;
             int result = config.IsOldVersion
@@ -1385,7 +1490,7 @@ namespace Spectrum
             return (result, integrationTime);
         }
 
-        private static (int Code, COLOR_PARA Data) CaptureLightCore(
+        private static (int Code, COLOR_PARA Data) CaptureLight(
             IntPtr handle, float integrationTime, int average, int filterWidth, float[] dark, float startWavelength, float endWavelength)
         {
             COLOR_PARA data = new();

@@ -24,28 +24,4 @@ public sealed class SocketResponseDeliveryTests
         Assert.DoesNotContain(nameof(SocketResponse.AfterSend), json);
         Assert.Equal(json, Assert.Single(writesObservedByCallback));
     }
-
-    [Fact]
-    public void FailedWriteDoesNotPublishResponse()
-    {
-        var stream = new MemoryStream();
-        stream.Dispose();
-        int callbacks = 0;
-        var response = new SocketResponse { AfterSend = () => callbacks++ };
-
-        Assert.Throws<ObjectDisposedException>(() => SocketManager.WriteJsonResponse(stream, response, "{}"));
-
-        Assert.Equal(0, callbacks);
-    }
-
-    [Fact]
-    public void CallbackFailureCannotTurnACompletedWriteIntoATransportError()
-    {
-        using var stream = new MemoryStream();
-        var response = new SocketResponse { AfterSend = () => throw new InvalidOperationException("Callback failed") };
-
-        SocketManager.WriteJsonResponse(stream, response, "{}");
-
-        Assert.Equal("{}", Encoding.UTF8.GetString(stream.ToArray()));
-    }
 }

@@ -2,8 +2,11 @@
 using ColorVision.Common.MVVM;
 using ColorVision.Copilot.Mcp;
 using ColorVision.Core;
+using ColorVision.Engine.Impl.SolutionImpl;
+using ColorVision.Engine.Media;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Operations;
+using ColorVision.ImageEditor.Algorithms;
 using ColorVision.Recovery;
 using ColorVision.Themes;
 using ColorVision.UI;
@@ -68,6 +71,7 @@ namespace ColorVision
         internal Update.InterruptedApplicationUpdate? InterruptedUpdate { get; private set; }
         internal Startup.StartupSession StartupSession { get; } = new();
         internal StartupRenderingMode Rendering { get; private init; }
+        private Task? ViewerLog { get; init; }
 
         public App()
         {
@@ -129,12 +133,17 @@ namespace ColorVision
             parser.AddArgument(StartupMaintenanceController.SkipPluginsArgumentName);
             parser.AddArgument("export", false, "e");
             parser.AddArgument("quiet", true, "q");
+            parser.AddArgument("silent", true);
             parser.Parse();
             string exportFile = parser.GetValue("export");
-            if (Update.ExitUpdateHandoff.TryDeferLaunchForActiveUpdate(AppDomain.CurrentDomain.BaseDirectory, requestReopen: exportFile == null))
+            string inputFile = parser.GetValue("input");
+            bool packageLaunch = exportFile == null && Update.StartupUpdatePackageHandler.Classify(inputFile) != Update.StartupUpdatePackageKind.None;
+            if (Update.ExitUpdateHandoff.TryDeferLaunchForActiveUpdate(AppDomain.CurrentDomain.BaseDirectory,
+                requestReopen: exportFile == null && !packageLaunch))
             {
                 if (exportFile != null) log.Warn("Export could not run while this ColorVision installation is updating.");
-                Environment.Exit(exportFile == null ? 0 : 1);
+                if (packageLaunch) log.Warn("Package installation could not run while this ColorVision installation is updating.");
+                Environment.Exit(exportFile == null && !packageLaunch ? 0 : 1);
                 return;
             }
             StartupMaintenanceMode? maintenanceMode = StartupMaintenanceController.ParseMode(parser.GetValue(StartupMaintenanceController.ArgumentName));
@@ -146,19 +155,20 @@ namespace ColorVision
 
             IsDebug = Debugger.IsAttached || parser.GetFlag("debug");
 
+            string launchDirectory = Environment.CurrentDirectory;
             Directory.SetCurrentDirectory(AppDomain.CurrentDomain.BaseDirectory);
 
-            string inputFile = parser.GetValue("input");
-            if (exportFile == null)
+            if (packageLaunch)
             {
-                var outcome = Update.StartupUpdatePackageHandler.HandleIfUpdatePackage(inputFile);
+                var outcome = Update.StartupUpdatePackageHandler.HandleIfUpdatePackage(inputFile, launchDirectory,
+                    silent: parser.GetFlag("silent") || parser.GetFlag("quiet"));
                 if (outcome != Update.StartupUpdateOutcome.NotHandled)
                 {
                     // No application services or recovery session have been started. WPF shutdown
                     // can still be pending after a successful handoff returns to this dispatcher.
                     Exit -= Application_Exit;
-                    if (outcome == Update.StartupUpdateOutcome.Failed)
-                        Shutdown(-1);
+                    if (outcome != Update.StartupUpdateOutcome.HandedOff)
+                        Shutdown(outcome == Update.StartupUpdateOutcome.Failed ? -1 : 0);
                     return;
                 }
             }
@@ -173,8 +183,16 @@ namespace ColorVision
             long modulesMs = startupPhaseStopwatch.ElapsedMilliseconds;
             ConfigHandler configHandler = ConfigHandler.GetInstance();
             configHandler.IsAutoSave = false;
+            // The file viewer can overlap log setup with startup checks and loading the configuration.
+            ViewerLog?.GetAwaiter().GetResult();
             LogConfig.Instance.SetLog();
             long configurationMs = startupPhaseStopwatch.ElapsedMilliseconds;
+            if (exportFile == null && StartupFileOpenPolicy.ShouldOpenBeforeMainWindow(inputFile))
+            {
+                Thread.CurrentThread.CurrentUICulture = new System.Globalization.CultureInfo(LanguageConfig.Instance.UICulture);
+                _ = OpenStartupImageAsync(inputFile, configHandler);
+                return;
+            }
             ThemeConfig.Instance.Apply(this);
             Thread.CurrentThread.CurrentUICulture = new System.Globalization.CultureInfo(LanguageConfig.Instance.UICulture);
             long coreMs = startupPhaseStopwatch.ElapsedMilliseconds;
@@ -205,27 +223,6 @@ namespace ColorVision
                 if (quiet || !exportResult.Succeeded)
                     Environment.Exit(exportResult.Succeeded ? 0 : 1);
                 return;
-            }
-
-            if (StartupFileOpenPolicy.ShouldOpenBeforeMainWindow(inputFile))
-            {
-                FileOpenRouteResult openResult = File.Exists(inputFile)
-                    ? FileProcessorFactory.GetInstance().TryOpenFileAction(inputFile)
-                    : new FileOpenRouteResult(true, false, $"文件不存在：{inputFile}");
-                if (openResult.Handled)
-                {
-                    ConfigHandler.GetInstance().IsAutoSave = true;
-                    ProgramTimer.StopAndReport();
-                    StartupRegistryChecker.CompleteForRecoveryRestart();
-                    if (!openResult.Succeeded)
-                    {
-                        MessageBox.Show(string.IsNullOrWhiteSpace(openResult.ErrorMessage)
-                            ? ColorVision.Properties.Resources.UnsupportedFileFormat
-                            : openResult.ErrorMessage);
-                        Environment.Exit(-1);
-                    }
-                    return;
-                }
             }
 
             string executablePath = Environment.ProcessPath
@@ -370,6 +367,53 @@ namespace ColorVision
                 await PrepareStartupModulesAsync(shouldLoadPlugins, skipOncePluginKeys, startWindow.ShowPreparationStageAsync, cancellationToken);
             };
             startWindow.Show();
+        }
+
+        private async Task OpenStartupImageAsync(string path, ConfigHandler configHandler)
+        {
+            try
+            {
+                // This route never runs the main window's initializers.
+                configHandler.IsAutoSave = true;
+                StartupRegistryChecker.CompleteForRecoveryRestart();
+                if (!File.Exists(path)) throw new FileNotFoundException($"文件不存在：{path}");
+                CvRawFileCacheConfig.Current.Apply();
+                // The two CPU-only catalogs can run alongside the file read and creation of the first window.
+                var types = AssemblyHandler.Instance.PreloadBuiltInTypesAsync(_moduleCatalog!, CancellationToken.None);
+                var algorithms = ImageAlgorithmPlatform.PrepareAsync();
+                bool imagePresented = false;
+                bool renderingRestored = false;
+                await CVRawStandaloneFileProcessor.OpenAtStartupAsync(path, PrepareEditorAsync, () =>
+                {
+                    imagePresented = true;
+                    ProgramTimer.StopAndReport();
+                });
+                // Also restore the preference if the first decode failed and the window can open another file.
+                RestoreRendering();
+
+                async Task PrepareEditorAsync()
+                {
+                    ThemeConfig.Instance.Apply(this);
+                    // Process zoom, pan or close input queued during theme loading before constructing the editor.
+                    await Dispatcher.Yield(DispatcherPriority.Background);
+                    await Task.WhenAll(types, algorithms);
+                    // With a visible preview, graphics startup can overlap editor construction.
+                    if (imagePresented) RestoreRendering();
+                }
+
+                void RestoreRendering()
+                {
+                    if (renderingRestored || MainWindow?.IsVisible != true || Dispatcher.HasShutdownStarted) return;
+                    Rendering.Apply();
+                    renderingRestored = true;
+                }
+            }
+            catch (Exception error)
+            {
+                log.Error("Standalone image viewer failed to start.", error);
+                MessageBox.Show(error.Message);
+                Environment.Exit(-1);
+            }
         }
 
         private async Task PrepareStartupModulesAsync(bool shouldLoadPlugins, IReadOnlyList<string> skipOncePluginKeys,

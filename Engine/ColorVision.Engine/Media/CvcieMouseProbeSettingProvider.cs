@@ -10,8 +10,8 @@ namespace ColorVision.Engine.Media
         {
             imageView.RegisterSettings(() =>
             {
-                var defaults = CvcieMouseProbeOptions.CurrentDefaults;
-                ImageViewSettingsEntry defaultEntry = new(SettingsText.NewItems, Properties.Resources.CvcieProbe, defaults, () => ImageSettingsPersistence.Save(defaults))
+                var defaults = imageView.Preferences.Global<CvcieMouseProbeOptions>();
+                ImageViewSettingsEntry defaultEntry = new(SettingsText.NewItems, Properties.Resources.CvcieProbe, defaults, ImageViewPreferences.Flush)
                 {
                     Id = "cvcie-probe-defaults", OwnerId = "Engine", CategoryId = ImageSettingsCategories.Defaults,
                     Scope = ImageSettingsScope.Defaults, Order = 114, Description = SettingsText.DefaultHint
@@ -20,17 +20,14 @@ namespace ColorVision.Engine.Media
                 {
                     return [defaultEntry];
                 }
-                var current = CvcieMouseProbeOptions.GetOrCreate(imageView);
+                var current = imageView.Preferences.Profile<CvcieMouseProbeOptions>();
                 return
                 [
                     new ImageViewSettingsEntry(Properties.Resources.CvcieProbe, Properties.Resources.CvcieProbe, current)
                     {
                         Id = "cvcie-probe", OwnerId = "Engine", CategoryId = "view.cvcie-probe",
-                        Scope = ImageSettingsScope.CurrentView, Order = 50, Description = SettingsText.CurrentOnly,
-                        Actions = [
-                            new ImageSettingsAction(SettingsText.RestoreDefaults, () => current.CopyFrom(defaults)),
-                            new ImageSettingsAction(SettingsText.SetAsDefault, () => { defaults.CopyFrom(current); ImageSettingsPersistence.Save(defaults); }) { SavedSource = defaults }
-                        ]
+                        Scope = ImageSettingsScope.CurrentView, Order = 50, Description = imageView.ConfigurationCode == null ? SettingsText.CurrentOnly : SettingsText.WindowProfile,
+                        Actions = ImageSettingsAction.ProfileDefaults<CvcieMouseProbeOptions>(imageView)
                     },
                     defaultEntry,
                 ];

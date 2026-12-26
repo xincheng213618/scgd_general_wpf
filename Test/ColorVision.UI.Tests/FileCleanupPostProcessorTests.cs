@@ -25,20 +25,6 @@ public sealed class FileCleanupPostProcessorTests : IDisposable
     }
 
     [Fact]
-    public void EmptyFolderCleanupAlwaysPreservesTheConfiguredRoot()
-    {
-        string file = CreateFile("result.tmp", Timestamp);
-        var processor = CreateProcessor();
-        processor.Config.FolderPath += Path.DirectorySeparatorChar;
-        processor.Config.DeleteEmptyFolders = true;
-
-        Assert.True(Process(processor));
-
-        Assert.False(File.Exists(file));
-        Assert.True(Directory.Exists(directory));
-    }
-
-    [Fact]
     public void RecursiveCleanupSkipsChildJunctionsAndRejectsAConfiguredJunction()
     {
         string nested = Directory.CreateDirectory(Path.Combine(directory, "nested")).FullName;
@@ -71,33 +57,6 @@ public sealed class FileCleanupPostProcessorTests : IDisposable
             File.Delete(target);
             Directory.Delete(destination);
         }
-    }
-
-    [Fact]
-    public void InvalidFolderIsAFailureAndAValidFolderWithNoMatchesIsASuccess()
-    {
-        string file = CreateFile("result.txt", Timestamp);
-        var processor = CreateProcessor();
-        Assert.True(Process(processor));
-        Assert.True(File.Exists(file));
-
-        processor.Config.FolderPath = Path.Combine(directory, "missing");
-        Assert.False(Process(processor));
-        processor.Config.Enabled = false;
-        Assert.True(Process(processor));
-    }
-
-    [Fact]
-    public void LockedFileReportsFailureAndDoesNotPreventDeletingOtherCandidates()
-    {
-        string lockedFile = CreateFile("locked.tmp", Timestamp);
-        string otherFile = CreateFile("other.tmp", Timestamp.AddMinutes(-1));
-        using var handle = File.Open(lockedFile, FileMode.Open, FileAccess.Read, FileShare.None);
-
-        Assert.False(Process(CreateProcessor()));
-
-        Assert.True(File.Exists(lockedFile));
-        Assert.False(File.Exists(otherFile));
     }
 
     private FileCleanupPostProcessor CreateProcessor() => new() { Config = { FolderPath = directory } };

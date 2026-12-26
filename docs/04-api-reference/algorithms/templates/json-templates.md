@@ -5,7 +5,7 @@ status: "current"
 summary: "JSON模板的分组参数与文本编辑、语法检查、输入草稿、保存保护和默认参数；Schema提供字段提示而不补默认值或执行完整校验。"
 aliases: ["JSON模板","JSON模板保存和V2结果如何对应","属性编辑","文本编辑","校验Json","设置为默认参数","无法重置，请检查数据库相关配置","JSON Schema默认值","Schema default","JSON模板重置","ITemplateJson","TemplateJsonParam","EditTemplateJson","JsonPropertyEditorControl","JsonEditorSchemaDocument","CanHandle1","SchemaIndexResourceName","TryLoadTemplateSchema"]
 code_paths: ["Engine/ColorVision.Engine/Templates/Jsons","Engine/ColorVision.Engine/Templates/TemplateEditorWindow.xaml.cs","UI/ColorVision.UI/PropertyEditor/Json","UI/ColorVision.UI/Utilities/JsonHelper.cs","UI/ColorVision.Common/Utilities/DebounceTimer.cs"]
-related: ["algorithms.index","algorithms.template-management","engine.host","engine.template-design","engine.results","copilot.tool-contracts"]
+related: ["algorithms.index","algorithms.template-management","engine.host","engine.template-design","engine.results"]
 ---
 
 # JSON 模板
@@ -35,7 +35,6 @@ JSON 模板将一条参数保存为数据库 `ModMasterModel.JsonVal`，由 `ITe
 | **查找** / `Ctrl+F` | JSON 视图使用 AvalonEdit 搜索面板；参数视图快捷键聚焦全局参数搜索 |
 | **复制当前 JSON** | 校验当前输入后复制到剪贴板 |
 | **恢复默认参数** | 确认后按当前记录的 `Pid` 查询字典 `SysDictionaryModModel.JsonVal`，替换内存参数并同步两个视图；需要另行保存。字典缺失或没有字符串默认值时提示“无法重置，请检查数据库相关配置” |
-| **询问Copilot** | 保持现有模板上下文、说明、诊断和发送入口；有错误属性输入时拒绝应用补丁。预览、应用和保存仍是不同操作，见[模板 JSON 预览与应用](../../../02-developer-guide/core-concepts/copilot-agent-tool-contracts.md#模板-json-预览与应用) |
 
 文本输入不使用跨实例防抖键，有效输入在本次事件内提交。参数对象发出 `JsonValueChanged` 时同时刷新文本和可见属性视图；解析新对象失败会清空旧字段，不能继续把旧对象当成新内容编辑。
 
@@ -62,9 +61,10 @@ JSON 模板将一条参数保存为数据库 `ModMasterModel.JsonVal`，由 `ITe
 | `properties`、`items` | 按对象路径和数组路径匹配说明；不会创建 JSON 中不存在的字段 |
 | `title`、`description`、`unit`、`examples` | 参数标签、提示和检索信息 |
 | `enum`、`x-enumDescriptions` | 枚举选择及说明；已有值不在枚举中时可显示为未选中，不会自动改成第一项 |
+| `type: "number"` | 数值输入框允许小数，即使模板中原值写成整数。例如缺陷检测 V2 的亮点倍率可从 `2` 改为 `2.2`。未声明为 `number` 的整数值仍按整数编辑 |
 | `minimum`、`maximum` | 数值输入变化时检查范围；不扫描文本模式的所有值，也不逐项验证简单数组 |
 | `x-provider.jsonPath`、`x-colorvision` 来源信息 | 路径匹配与来源/维护状态说明；不是 DLL 版本或参数兼容性验证 |
-| `default`、`type`、`required`、`additionalProperties`、`exclusiveMinimum` / `exclusiveMaximum`、`$ref` | 不作为完整约束执行；不补默认值、不解析外部引用，输入控件类型仍来自现有 JSON 值 |
+| `default`、其他 `type` 声明、`required`、`additionalProperties`、`exclusiveMinimum` / `exclusiveMaximum`、`$ref` | 不作为完整约束执行；不补默认值、不解析外部引用，输入控件类型仍来自现有 JSON 值 |
 | `x-ui.group` / `order` / `advanced` | 当前控件不消费这些分组、排序或高级选项声明 |
 
 没有 Schema 时仍可按现有对象编辑；Schema 中未声明的普通字段留在对象中，不会因缺少声明被自动删除。不过以下输入不具备任意 JSON 往返保证：

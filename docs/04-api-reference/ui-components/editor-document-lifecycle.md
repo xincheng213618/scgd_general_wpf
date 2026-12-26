@@ -71,7 +71,11 @@ Reload 要求受管理内容支持重载且 `File.Exists(ResourcePath)`。有未
 
 固定不改变 `CanClose`，不替换 `EditorDocumentService` 会话，也不跳过 Closing、脏文档确认或 Closed 清理。标签上的实心图钉只表示当前 `LayoutDocument` 实例在进程内已固定；状态由弱关联对象持有，不写入内容模型、资源文件或布局 XML。关闭并重新创建动态文档，或重启后按布局恢复，均不会自动恢复该状态。
 
-`WorkspaceTabCommands` 在指定窗格创建会话标签。未指定窗格时优先采用活动文档所在文档窗格，再回退至主停靠窗格。每页使用独立 `LayoutDocument`，起始页或网页标题更新至标签。关闭标签或宿主窗口时释放页面资源，标签切换和重新停靠沿用当前实例。
+## 欢迎界面与新建标签页
+
+主工作区的空文档窗格通过模板显示 `WorkspaceStartPage`，不创建 `LayoutDocument`，不占用标签或接管键盘焦点。打开文件或文件夹沿用资源打开流程。提交有效网址后创建独立标签，由该标签持有 WebView2。
+
+`WorkspaceTabCommands` 在指定窗格创建会话标签。未指定窗格时优先采用活动文档所在文档窗格，再回退至主停靠窗格。每个标签使用独立 `LayoutDocument`，起始页或网页标题更新至标签。关闭标签或宿主窗口时释放页面资源，标签切换和重新停靠沿用当前实例。
 
 ## 关闭、资源重命名与释放
 
@@ -113,7 +117,7 @@ Reload 要求受管理内容支持重载且 `File.Exists(ResourcePath)`。有未
 
 主程序在 `ColorVision/MainWindow.xaml` 的 `DockingManager` 上开启 `AllowMixedOrientation`，允许文档窗格在左右分栏后继续分别上下拆分，组成 2×2 四视图或其它嵌套布局。拖动文档标签到目标窗格中央的上、下、左、右停靠箭头可拆分，到中央合并为标签页。该选项属于窗口宿主配置，不依赖布局文件，也不自动排列已有文档；各视图仍由原有文档宿主管理。
 
-`DockLayoutManager` 的注册表按 ContentId 保存内容与元数据，独立于 `EditorDocumentService` 的动态文档会话。主窗口先注册自身面板和各 `IDockPanelProvider`，再加载布局；只有已经注册的内容才有恢复入口。
+`DockLayoutManager` 的注册表按 ContentId 保存内容与元数据，独立于 `EditorDocumentService` 的动态文档会话。主窗口先注册自身面板并调用各 `IDockPanelProvider`，再加载布局。只有已经注册的内容才有恢复入口。通知面板在布局恢复后、视图菜单生成前注册，启动时只根据本次未读数决定是否展开。
 
 布局保存在 `Environments.DirStateLayout/MainWindowDockLayout.xml`，通常位于 `DirAppData/State/Layout`。文件记录停靠布局，工作区文件清单和标签固定状态由各自的模块管理。`SaveLayout()` 将 XML 写入同目录临时文件，关闭后原子替换正式文件。序列化或写入失败时保留上次已保存的布局，失败记入日志。
 

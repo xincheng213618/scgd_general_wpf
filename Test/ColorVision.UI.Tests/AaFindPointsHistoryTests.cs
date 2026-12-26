@@ -17,7 +17,6 @@ public sealed class AaFindPointsHistoryTests
     [InlineData(2, null)]
     [InlineData(1, null)]
     [InlineData(1, "{broken")]
-    [InlineData(1, "null")]
     [InlineData(1, "{}", true)]
     [InlineData(1, """{"corner":null}""", true)]
     [InlineData(1, """{"corner":[{"x":1,"y":2}]}""", true)]

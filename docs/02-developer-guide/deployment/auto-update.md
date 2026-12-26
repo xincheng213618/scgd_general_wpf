@@ -2,22 +2,22 @@
 knowledge_id: "delivery.update"
 knowledge_type: "topic"
 status: "current"
-summary: "检查更新、重新安装与程序备份入口，以及主程序和插件的检查复用、下载安装、失败回退与启动恢复。"
-aliases: ["检查更新","变更日志","程序备份","更新前创建程序快照","正常启动后自动存档","自动更新","更新失败","重新安装","最新完整安装包","插件回滚","重复检查更新","更新检查缓存","十分钟缓存","空结果不缓存","启动检查结果","PluginUpdater","CombinedUpdateCoordinator","UpdateCheckReuseState","LatestVersionCheckRequestCache","CanReusePluginCoverage","GetPluginUpdateMetadataAsync","ServerUnavailable","NoInternetConnection","forceRefresh","ApplicationSnapshotService","ApplicationSnapshotConfig","ApplicationSnapshotsWindow","自动存档位置","autosave.zip","还原所选",".cvx","离线升级","增量包版本链","IncrementalUpdatePackageFileProcessor","更新服务器地址","内网更新源","UpdateServerUrls","UpdateSourceSelector","CanReachUpdateService","离线更新文件夹","断网更新","OfflineUpdateFolder","export_offline_updates.py","下载回执"]
-code_paths: ["ColorVision/Update","ColorVision/Recovery","UI/ColorVision.UI.Desktop/Update/","UI/ColorVision.UI/Marketplace/MarketplaceConfig.cs","Scripts/export_offline_updates.py","UI/ColorVision.UI/ServiceHost/ApplicationUpdatePrivilegeBroker.cs","UI/ColorVision.UI.Desktop/Plugins/PluginUpdater.cs","UI/ColorVision.UI.Desktop/Plugins/PluginRecoveryBackupService.cs","UI/ColorVision.UI.Desktop/Marketplace/MarketplaceClient.cs","UI/ColorVision.UI.Desktop/Marketplace/MarketplaceManager.cs","UI/ColorVision.UI.Desktop/Marketplace/MarketplacePackageDownloadService.cs"]
+summary: "检查更新、已下载版本回退、程序快照与重新安装，以及更新包确认、静默安装、插件事务和故障恢复。"
+aliases: ["检查更新","变更日志","历史版本","已下载版本","版本回退","程序快照","程序备份",".cvxp","--silent","StartupUpdatePackageHandler","ApplicationVersionHistory","更新前创建程序快照","正常启动后自动存档","自动更新","更新失败","重新安装","最新完整安装包","插件回滚","重复检查更新","更新检查缓存","十分钟缓存","空结果不缓存","启动检查结果","PluginUpdater","CombinedUpdateCoordinator","UpdateCheckReuseState","LatestVersionCheckRequestCache","CanReusePluginCoverage","GetPluginUpdateMetadataAsync","ServerUnavailable","NoInternetConnection","forceRefresh","ApplicationSnapshotService","ApplicationSnapshotConfig","ApplicationSnapshotsWindow","自动存档位置","autosave.zip","还原所选",".cvx","离线升级","增量包版本链","IncrementalUpdatePackageFileProcessor","更新服务器地址","内网更新源","UpdateServerUrls","UpdateSourceSelector","CanReachUpdateService","离线更新文件夹","断网更新","OfflineUpdateFolder","export_offline_updates.py","下载回执"]
+code_paths: ["ColorVision/Update","ColorVision/Recovery","ColorVision/SingleInstanceCommandLineTransport.cs","ColorVision/MainWindow.Setting.cs","UI/ColorVision.UI.Desktop/Download/Infrastructure/DownloadTaskStore.cs","UI/ColorVision.UI.Desktop/Update/","UI/ColorVision.UI/Marketplace/MarketplaceConfig.cs","Scripts/export_offline_updates.py","UI/ColorVision.UI/ServiceHost/ApplicationUpdatePrivilegeBroker.cs","UI/ColorVision.UI.Desktop/Plugins/PluginUpdater.cs","UI/ColorVision.UI.Desktop/Plugins/PluginRecoveryBackupService.cs","UI/ColorVision.UI.Desktop/Marketplace/MarketplaceClient.cs","UI/ColorVision.UI.Desktop/Marketplace/MarketplaceManager.cs","UI/ColorVision.UI.Desktop/Marketplace/MarketplacePackageDownloadService.cs"]
 related: ["delivery.deployment","delivery.scripts","platform.service-host","delivery.update-scan-protection","platform.startup-integrity","delivery.backend-observability"]
 ---
 
 # 检查更新、重新安装与程序备份
 
-ColorVision 在“检查更新”窗口中统一查看主程序与插件更新，并提供变更日志、重新安装和程序备份入口。本页说明操作、完成条件和失败定位；安装器及更新包的发布流程见[部署概览](./overview.md)与[构建与发布脚本](../scripts/README.md)。
+ColorVision 在“检查更新”窗口中统一查看主程序与插件更新，并提供变更日志、历史版本和重新安装入口。本页说明操作、完成条件和失败定位；安装器及更新包的发布流程见[部署概览](./overview.md)与[构建与发布脚本](../scripts/README.md)。
 
 ## 检查并安装更新
 
 1. 从帮助菜单打开 **检查更新**，等待检查结束。
 2. 有更新时核对主程序和插件项目，选择需要安装的项目，再点击 **立即更新**。下载、校验和安装交接完成后按提示重启。
 3. 显示 **已是最新版本** 时可关闭窗口；需要获取完整安装程序时使用左下角的 **重新安装**。
-4. 右上角 **变更日志** 在浏览器打开在线日志及下载页面；**程序备份** 打开快照管理窗口。
+4. 右上角 **变更日志** 打开在线日志及下载页面。**历史版本** 可切换 **已下载版本** 和 **程序快照**。
 
 检查失败时先看错误状态与网络配置。窗口没有列出更新项不一定代表服务器已确认没有新版。
 
@@ -31,13 +31,13 @@ ColorVision 在“检查更新”窗口中统一查看主程序与插件更新�
 
 配置了跳板、镜像或离线文件夹后，即使 Windows 报告“无 Internet”也会尝试更新。应用管理员可在「应用与工具 → 更新跳板」测试、添加和移除跳板地址。早期客户端通过 hosts 指向内网的配置仍兼容，迁移步骤见[更新跳板工具](./overview.md#内网更新跳板)。
 
-设备编号按更新源的协议、主机和端口分别生成。同一台电脑通过内网跳板地址和直连域名访问同一后台时，可以按机器名查到这两个编号的记录。跳板下载的待发回执会在下次通过原跳板查版或下载时补传。
+设备编号按更新源的协议、主机和端口分别生成。同一台电脑通过内网跳板地址和直连域名访问同一后台时，可以按机器名查到这两个编号的记录。待发回执只向仍在配置中的原更新源补传。
 
 在线查版本时，支持设备记录的 ColorVision 向配置的更新服务提供机器名、该服务专用的设备编号和当前主程序版本。主程序所需更新包全部就绪或单个插件包完成下载校验后，客户端保存下载时间和版本，并在后台向原更新源发送回执。复用已有缓存、读取离线文件夹和单纯检查版本都不会产生新的下载成功记录。
 
-“启动时检查更新”开启时，启动检查顺便补传待发回执。关闭后跳过启动检查及这次补传，手动联网检查和下载仍可发送。手动安装主程序或插件需要退出时，给正在发送的回执最多 1.25 秒，整次安装共用这一时限。超时后继续安装，原服务确认后才从队列移除。补传保留原下载时间。可在管理后台打开「设备」[按设备查阅](../backend/observability.md#设备更新记录)。
+“启动时检查更新”开启时，启动检查顺便补传待发回执。关闭后启动时跳过查版，仍会尝试向各在线更新源补传待发的下载和安装回执。手动联网检查和下载也可触发补传。手动安装主程序或插件需要退出时，给正在发送的回执最多 1.25 秒，整次安装共用这一时限。超时后继续安装，原服务确认后才从队列移除。补传保留原下载时间。可在管理后台打开「设备」[按设备查阅](../backend/observability.md#设备更新记录)。
 
-通过配置的在线更新源执行内置增量或插件更新时，文件替换成功后以一次操作编号保存完成时间和已安装组件的原、目标版本。组合更新把主程序和插件记在同一次操作中。回执在下次通过原更新源联网检查时补传，后台记录初次接收回执的连接来源 IP。完整安装器、手动安装和未完成替换的流程可通过设备后续上报的主程序运行版本辅助核对。
+通过配置的在线更新源执行内置增量或插件更新时，文件替换成功后以一次操作编号保存完成时间和已安装组件的原、目标版本。组合更新把主程序和插件记在同一次操作中。后台记录初次接收回执的时间和连接来源 IP。即使没有新的查版请求，主程序安装回执也能更新设备列表中的版本。点击版本号可逐条查看查版和安装记录。完整安装器、手动安装和未完成替换的流程可通过设备后续上报的主程序运行版本辅助核对。
 
 ### 离线更新文件夹
 
@@ -61,7 +61,12 @@ py Scripts\export_offline_updates.py --out D:\CVUpdates --from-version 1.4.17.10
 
 ## 程序备份与还原
 
-从更新窗口点击 **程序备份**，查看列表中的类型、时间、版本、大小和文件。打开窗口只加载可用快照；**打开目录** 可能创建尚不存在的目录，但不会自动创建默认快照。
+从 **检查更新 → 历史版本** 或 **故障恢复 → 应用恢复 → 历史版本** 进入。只浏览列表不会关闭文档。
+
+- **已下载版本** 只读下载管理器的已完成记录，按版本号倒序列出同一检查点（版本号前三段相同）的本地旧包。增量包 `.cvx` 从第四段 `2` 开始，`.1` 是从上一检查点升级的过渡包。同版本也有完整 `.exe` 时优先用完整包。已删除、下载中、大小异常和包内版本不符的记录均跳过。
+- 选择目标后点击 **回退到对应版本**，核对当前版本、目标版本和安装目录。交接前复核下载记录、文件和已有 SHA-256。缺包或校验失败时不会补下载，也不会换用其他版本。可自行下载后刷新，或手动打开安装包。增量回退只覆盖包内文件，不能保证清除后续版本新增的文件。
+- 通过增量包回退主程序或还原程序快照时，保留较新的权限服务和随程序附带的服务文件。旧版程序启动后仍可使用这套服务。重新升级时，较新的服务包仍会自动应用。此规则不控制独立运行的完整安装器。
+- **程序快照** 保留创建、删除、自动存档位置、重建默认和还原操作。存储设置中的 **程序备份** 直接打开这页。**打开目录** 可能创建尚不存在的目录，打开窗口不会自动创建默认快照。
 
 ### 选择快照类型
 
@@ -95,7 +100,9 @@ py Scripts\export_offline_updates.py --out D:\CVUpdates --from-version 1.4.17.10
 
 运行中的主程序在启动增量更新、完整安装器、安装或删除插件、回退插件和还原快照前，先检查流程和后台任务，询问未保存文档，并尊重其他业务窗口的关闭取消。取消、保存失败或启动安装进程失败会停止本次交接，主窗口可继续使用。已在运行期恢复对话框确认过的操作沿用本次确认。启动初期直接打开关联包时尚无工作区，正常退出时应用已缓存的更新也不重复询问。
 
-同一安装路径还有其他实例时，先保存并手动关闭这些实例再重试。退出自动更新遇到该情况会跳过。本检查按可执行文件完整路径区分安装副本，交接前再复查一次。外部安装进程已启动后，主程序退出阶段不会再发起第二轮后台安装。
+手动打开 `.cvx` 或 `.cvxp` 时，先核对安装目录、当前宿主版本和包信息。旧版增量包明确询问是否恢复到目标版本，取消不会安装。双击时若同一可执行文件在当前会话中只有一个运行实例，交由它在新进程退出后确认。多实例、跨会话或窗口无法接收时，先保存工作并关闭其他实例再重试。最终交接仍会复查其他实例，退出阶段不会再发起第二轮安装。
+
+系统更新不重复弹出手动安装确认。脚本可从安装目录运行 `& .\ColorVision.exe --silent --input 'D:\Packages\Sample.cvxp'`，也支持 `.cvx` 和 `--quiet` / `-q`。请先关闭同目录运行实例，确保目录可写或权限代理可用。静默模式不转交、不弹安装确认或提权窗口，失败返回非零。进程成功交接不代表文件已替换，仍需核对重启后的版本和日志。
 
 增量更新、快照还原和插件安装、删除、回退的外部脚本会等待原进程退出，最长等待 15 秒。等待超时、无法确认退出或交接令牌不匹配时，脚本在写入安装目录前中止，保留原进程并在 `update.log` 中记录原因。主程序和脚本按安装目录加锁，核对令牌后才能清除本轮标记和重新打开请求。能读取更新进程启动时间时，用进程 ID 和启动时间共同确认归属，长时间复制仍受保护。仅有进程 ID 的旧标记沿用 15 分钟有效期。
 
@@ -136,7 +143,7 @@ flowchart LR
 
 ## 更新包与插件事务
 
-同一主次版本内使用增量包链，跨主次版本运行完整安装程序。主程序增量更新采用覆盖复制。应用文件打开路由也接受 `.cvx`：`IncrementalUpdatePackageFileProcessor` 检查文件就绪后，把单个包直接交给增量更新入口；它不会补齐在线版本链，也不确认此包适用于当前基线。这是直接安装入口的校验缺口，不能把任意一个差异包当作完整离线升级包。常规离线升级使用离线更新文件夹或完整安装包。
+同一主次版本内使用增量包链，跨主次版本运行完整安装程序。主程序增量更新采用覆盖复制。手动打开单个增量包会读取包内主程序版本，降版受同一检查点限制。暂存后的主程序集版本必须与目标版本一致。手动升级不会自动补齐版本链。常规离线升级使用离线更新文件夹或完整安装包。
 
 带清单的 `.cvxp` 必须包含完整插件目录。客户端先取得当前安装位置的插件恢复备份，再通过同卷目录事务替换实际安装目录。首次安装使用 `Plugins/<id>/`，已有安装从清单 ID 定位真实目录。多个目录声明同一 ID 或目标被其他插件占用时停止。切换失败时尝试逆序回退。脚本将本次已装入的目录移回暂存位置，再恢复旧目录。若检测到事务目录已存在、目标被同名文件占用或旧目录移出后原位又有内容，停止切换并保留冲突项。回退未完成时保留事务目录，核对 `rollback` 和 `incoming` 后再处理。备份可以复用，不保证每次更新重新复制；无清单的旧式插件使用兼容覆盖路径。备份校验时机、保留策略和回退限制统一见[插件备份与恢复](../plugin-development/getting-started.md#插件备份与恢复)。
 
@@ -154,9 +161,13 @@ flowchart LR
 
 ## 更新失败与日志
 
+增量和组合更新先以临时文件名复制包内根目录的 `ColorVision.exe` 和 `ColorVision.dll`。批量复制成功后，才在安装目录内依次替换这两个文件，决定运行版本的 `ColorVision.dll` 最后替换。批量复制失败时保留原主程序入口，已经覆盖的其他文件不会自动回滚。
+
+若更新中断后检查更新提示找不到 `UpdateDownloadHistory` 等类型，可能是主程序和依赖来自不同构建，即使 DLL 的程序集版本号相同也会发生。请退出程序，从发布页下载完整安装包覆盖原安装目录，重启后核对版本并再次检查更新。
+
 主程序、插件安装与删除、恢复和快照还原统一写入无 BOM 的 UTF-8 批处理，在读取目录名之前切换到代码页 65001，切换失败则停止。外部批处理会向当前安装目录对应的 `%LocalAppData%\ColorVision\UpdateState\<安装标识>\update.log` 追加开始、成功或失败记录，便于定位静默更新没有生效的问题。主程序覆盖复制遇到杀毒扫描或文件句柄短暂占用时，每秒重试一次、最多重试 10 次；最终失败会把 `robocopy` 的文件明细和退出码写入同一日志。“发送反馈”的诊断项默认包含最近 7 天内各安装目录的更新日志，因此外部更新进程已经退出后仍能随反馈包回传。
 
-主程序增量更新在原进程退出后、批量复制前处理仍被占用的 DLL。内容相同的文件按 SHA-256 确认后跳过覆盖；内容变化且允许更名时，先保留旧文件再放入新文件，使已有读取者继续使用旧内容。若更名也被共享锁阻止，仅在确认系统 `dllhost.exe` 同时加载了当前安装目录的 ShellExtension 和目标 DLL 后，关闭该缩略图宿主并重试，不按进程名关闭所有 COM Surrogate 或资源管理器。旧 DLL 若暂时无法删除，会在原目录保留带唯一后缀的副本并记入日志。
+主程序增量更新在原进程退出后、批量复制前处理仍被占用的依赖 DLL。内容相同的文件按 SHA-256 确认后跳过覆盖。内容变化且允许更名时，先保留旧文件再放入新文件，使已有读取者继续使用旧内容。若更名也被共享锁阻止，仅在确认系统 `dllhost.exe` 同时加载了当前安装目录的 ShellExtension 和目标 DLL 后，关闭该缩略图宿主并重试。旧 DLL 若暂时无法删除，会在原目录保留带唯一后缀的副本并记入日志。主程序入口文件在最后替换时若重试失败，仅在新旧文件逐字节相同时跳过。
 
 文件共享冲突（错误 32）与目录权限不足是不同问题；取得管理员或 ServiceHost 权限不能代替释放占用。此处理保留既有更新交接规则：主动更新后自动重启，退出时更新按原有重新打开请求处理。按目标安装目录复核 DLL 占用和重启交接。
 
@@ -175,7 +186,7 @@ flowchart LR
 
 如果上次启动没有完成，主程序会先显示独立启动恢复窗口。该窗口自动检查主程序新版，也可重新安装当前完整版本；插件侧支持本次跳过、持久禁用和按已验证备份回退。更新或回退只有在外部进程真实接管后才清理启动失败记录，下载失败、恢复准备失败或仅打开快照窗口都不会丢失现场。
 
-运行中也可从应用搜索直接打开恢复窗口，无需先重启；它不是第二次启动流程。该入口执行更新、修复、插件回退，或从其子窗口还原快照时，在开始业务前检查任务状态并完成文档保存/取消确认，取消或保存失败不开始恢复。仅查看窗口和列表不关闭文档。运行期禁用的生效时机、临时跳过插件的显式重启与 Owner 保留规则见[维护入口](../../03-architecture/overview/runtime.md#打开故障恢复与初始化向导)。
+运行中也可从应用搜索直接打开恢复窗口，无需先重启；它不是第二次启动流程。该入口执行更新、修复、插件回退，或从其子窗口回退已下载版本、还原快照时，在开始业务前检查任务状态并完成文档保存/取消确认，取消或保存失败不开始恢复。仅查看窗口和列表不关闭文档。运行期禁用的生效时机、临时跳过插件的显式重启与 Owner 保留规则见[维护入口](../../03-architecture/overview/runtime.md#打开故障恢复与初始化向导)。
 
 启动失败的主程序原生提示与后台缺文件告警不是这个恢复窗口；它们的依赖识别、终态抑制和有限观察范围见[启动失败上报](../../03-architecture/components/startup-integrity.md)。提示存在或缺失都不直接证明更新包正确、Defender已恢复或安装器修复成功。
 

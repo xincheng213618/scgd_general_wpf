@@ -42,7 +42,7 @@ next: false
   比较 ARVRPro、KB 和 IntegrationDemo 的检测触发、测试完成判据、流程配置与结果出口。
 
 - [ProjectKB](../../04-api-reference/projects/project-kb.md) — `projects.kb`
-  ProjectKB 的宿主/独立启动依赖、Modbus/MES、Recipe 判定、背光修正、CSV 与按天生产统计和运行内查询记忆。
+  ProjectKB 的启动依赖、KB 算法本地执行与校正接线、Modbus/MES、Recipe 判定、背光修正、CSV 和生产统计。
 
 - [LUX TCP 通讯协议](../../04-api-reference/projects/project-lux-protocol.md) — `projects.lux-protocol`
   ARVRPro 的 LUX TCP 文本入口：T0000 握手、VID、光学中心、光通量与 SocketCode 流程，以及回包和连接限制。

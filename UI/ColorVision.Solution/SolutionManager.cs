@@ -47,7 +47,6 @@ namespace ColorVision.Solution
         private static readonly object _locker = new();
         public static SolutionManager GetInstance() { lock (_locker) { _instance ??= new SolutionManager(); return _instance; } }
         private readonly object _workspaceOpenSync = new();
-        private readonly Func<SolutionExplorer, bool> _tryCloseWorkspaceDocuments;
         private CancellationTokenSource? _workspaceOpenCancellation;
         private int _workspaceOpenVersion;
         private JumpListManager? _jumpListManager;
@@ -139,16 +138,12 @@ namespace ColorVision.Solution
             ? DisplayText.Format($"正在打开：{Path.GetFileName(OpeningWorkspacePath)}")
             : DisplayText.Get("就绪");
 
-        public SolutionManager() : this(restoreLastWorkspace: true, tryCloseWorkspaceDocuments: null)
+        public SolutionManager() : this(restoreLastWorkspace: true)
         {
         }
 
-        internal SolutionManager(
-            bool restoreLastWorkspace,
-            Func<SolutionExplorer, bool>? tryCloseWorkspaceDocuments = null)
+        internal SolutionManager(bool restoreLastWorkspace)
         {
-            _tryCloseWorkspaceDocuments = tryCloseWorkspaceDocuments
-                ?? TryCloseWorkspaceDocumentsCore;
             ColorVision.UI.FileProcessorFactory.GetInstance().ResourceOpenHandlerAsync ??=
                 Editor.ResourceOpenService.Instance.RouteFileProcessorOpenAsync;
             RecentWorkspaces.Changed += RecentWorkspaces_Changed;
@@ -681,7 +676,7 @@ namespace ColorVision.Solution
             SolutionExplorer? explorer = CurrentSolutionExplorer;
             if (explorer == null)
                 return true;
-            if (!_tryCloseWorkspaceDocuments(explorer))
+            if (!TryCloseWorkspaceDocuments(explorer))
                 return false;
 
             string workspacePath = CurrentWorkspacePath;
@@ -695,10 +690,10 @@ namespace ColorVision.Solution
         private bool TryCloseCurrentWorkspaceDocuments()
         {
             return CurrentSolutionExplorer is not { } explorer
-                || _tryCloseWorkspaceDocuments(explorer);
+                || TryCloseWorkspaceDocuments(explorer);
         }
 
-        private static bool TryCloseWorkspaceDocumentsCore(SolutionExplorer explorer)
+        private static bool TryCloseWorkspaceDocuments(SolutionExplorer explorer)
         {
             return EditorDocumentService.TryCloseDocumentsForResources(
                 explorer.GetDocumentResourceRoots());

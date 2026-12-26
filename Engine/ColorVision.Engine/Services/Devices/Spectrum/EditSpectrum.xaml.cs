@@ -15,6 +15,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 
 namespace ColorVision.Engine.Services.Devices.Spectrum
@@ -70,8 +71,14 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
         private void InitializeFields()
         {
-            AddFields(ConnectionFields, EditConfig, nameof(ConfigSpectrum.SpectrometerType), nameof(ConfigSpectrum.IsAutoOpen));
-            AddFields(ConnectionFields, Draft.DisplayConfig, nameof(DisplaySpectrumConfig.UseLocalSpectrum), nameof(DisplaySpectrumConfig.IsLuminousFluxMode));
+            AddField(ConnectionFields, EditConfig, nameof(ConfigSpectrum.SpectrometerType));
+            AddFields(ConnectionFields, Draft.DisplayConfig, nameof(DisplaySpectrumConfig.UseLocalSpectrum), nameof(DisplaySpectrumConfig.LocalAutoConnect));
+            var serviceAutoConnect = AddField(ConnectionFields, EditConfig, nameof(ConfigSpectrum.IsAutoOpen));
+            serviceAutoConnect.SetBinding(VisibilityProperty, new Binding(nameof(DisplaySpectrumConfig.UseLocalSpectrum))
+            {
+                Source = Draft.DisplayConfig, Converter = PropertyEditorHelper.Bool2VisibilityReConverter
+            });
+            AddField(ConnectionFields, Draft.DisplayConfig, nameof(DisplaySpectrumConfig.IsLuminousFluxMode));
             AddFields(SerialFields, Draft, nameof(SpectrumConfigurationDraft.SerialPortName));
             AddFields(SerialFields, EditConfig, nameof(ConfigSpectrum.BaudRate));
             AddFields(CalibrationFileFields, EditConfig, nameof(ConfigSpectrum.WavelengthFile), nameof(ConfigSpectrum.MaguideFile));

@@ -4,6 +4,8 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <limits>
+#include <memory>
 #include <random>
 #include <vector>
 using namespace cvnative::rgb_cross;
@@ -71,6 +73,23 @@ int main(int argc, char **argv)
             for (auto &p : result["points"])
                 Check(std::abs(p["separation"]["maximumEdgeSeparationPx"].get<double>() - 2) < 1e-9, "known shift");
             Check(run({50, 50, 300, 300})["points"] == result["points"], "ROI global coordinates");
+            {
+                constexpr int width = 8193, height = 8192;
+                constexpr std::size_t stride = width * 8, bytes = stride * height;
+                // Only the explicit 400 x 400 search window is read from this padded BGR48 frame.
+                std::unique_ptr<std::uint8_t[]> pixels(new std::uint8_t[bytes]);
+                for (int y = 0; y < image.height; ++y)
+                    std::memcpy(pixels.get() + y * stride, image.data + y * image.stride, image.stride);
+                const Image large{pixels.get(), bytes, stride, width, height, 16, 3};
+                Check(Measure(large, {0, 0, 400, 400}, {}, NewId(), "large")["points"] == result["points"],
+                      "large source and padded stride retain every original point");
+            }
+            auto speckled = data;
+            for (int y = 0; y < 40; y += 2)
+                for (int x = 0; x < 400; x += 2)
+                    speckled[(y * 400 + x) * 6 + 1] = 200;
+            Check(Measure({speckled.data(), speckled.size(), 2400, 400, 400, 16, 3}, {}, {}, NewId(), "speckled")["points"]
+                    == result["points"], "4000 isolated components leave the measured crosses unchanged");
             for (const auto &point : result["points"])
             {
                 Check(std::abs(point["comparisons"]["R-G"]["maximumAbsoluteEdgeOffsetPx"].get<double>() - 1) < 1e-9, "red versus green");
@@ -86,6 +105,17 @@ int main(int argc, char **argv)
             auto adapted=Measure({uneven.data(),uneven.size(),2400,400,400,16,3},{},{},NewId(),"uneven");
             Check(adapted["summary"]["validPointCount"]==9,"uneven illumination automatic location");
             Options singleOptions; singleOptions.rows = 1; singleOptions.columns = 1;
+            {
+                constexpr int side = 3200;
+                std::vector<std::uint8_t> chart(side * side * 3);
+                for (int i = 800; i < 2400; ++i)
+                    for (int j = 1568; j < 1632; ++j)
+                        chart[(i * side + j) * 3] = chart[(j * side + i) * 3] = 200;
+                auto measured = Measure({chart.data(), chart.size(), side * 3, side, side, 8, 3}, {}, singleOptions, NewId(), "oversized-target");
+                Check(measured["execution"]["status"] == "SUCCEEDED" && measured["points"][0]["status"] == "INVALID" &&
+                      measured["points"][0]["reasonCodes"][0] == "R:target_roi_budget_exceeded",
+                      "per-target validity is independent of frame capacity");
+            }
             auto single = Measure(image, {50,50,100,100}, singleOptions, NewId(), "single");
             Check(single["points"].size() == 1 && single["summary"]["complete"] == true && single["grid"]["rows"] == 1, "single layout");
             Check(single["points"][0]["channels"] == result["points"][0]["channels"], "single ROI global coordinates");
@@ -149,6 +179,17 @@ int main(int argc, char **argv)
             {
                 rejected++;
             }
+            bad.stride = std::numeric_limits<std::size_t>::max() / image.height + 1;
+            bad.size = std::numeric_limits<std::size_t>::max();
+            try
+            {
+                Measure(bad, {-1, 0, 100, 100}, {}, "a", "b");
+            }
+            catch (const std::invalid_argument &error)
+            {
+                Check(std::string(error.what()) == "invalid_buffer", "stride overflow must fail buffer validation");
+                rejected++;
+            }
             Options o;
             o.minimumArmCoverage = 2;
             try
@@ -159,13 +200,13 @@ int main(int argc, char **argv)
             {
                 rejected++;
             }
-            Check(rejected == 3, "invalid inputs rejected");
+            Check(rejected == 4, "invalid inputs rejected");
             if (argc == 3)
             {
                 std::ofstream file(argv[2]);
                 file << result.dump(2);
             }
-            std::cout << "PASS: 18 native checks (16-bit shift, ROI, 8-bit, float32, missing channel, black image, ROI "
+            std::cout << "PASS: 22 native checks (large source, isolated components, stride overflow, per-target validity, 16-bit shift, ROI, 8-bit, float32, missing channel, black image, ROI "
                          "bounds, buffer, options, connected shoulder, dark gap, single layout, single ROI, extra crosses, rectangular layout, green reference, signed blue offset, uneven illumination)\n";
             return 0;
         }
@@ -177,9 +218,12 @@ int main(int argc, char **argv)
         }
         int width = std::stoi(argv[3]), height = std::stoi(argv[4]), bits = std::stoi(argv[5]);
         auto stride = std::stoull(argv[6]), offset = std::stoull(argv[7]);
-        Check(width >= 32 && height >= 32 && stride <= 512ULL * 1024 * 1024 / height, "input exceeds memory limit");
+        std::ifstream input(argv[1], std::ios::binary | std::ios::ate);
+        const std::streamoff size = input.tellg();
+        Check(width >= 32 && height >= 32 && size >= 0 && offset <= static_cast<std::uint64_t>(size) &&
+              stride <= (static_cast<std::uint64_t>(size) - offset) / height &&
+              stride <= std::numeric_limits<std::size_t>::max() / height, "invalid dimensions or short input");
         std::vector<std::uint8_t> data(stride * height);
-        std::ifstream input(argv[1], std::ios::binary);
         input.seekg(offset);
         input.read(reinterpret_cast<char *>(data.data()), data.size());
         Check(static_cast<std::size_t>(input.gcount()) == data.size(), "short input");

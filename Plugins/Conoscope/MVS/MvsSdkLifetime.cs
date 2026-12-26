@@ -32,17 +32,6 @@ internal sealed class MvsSdkLifetime
         this.finalize = finalize ?? throw new ArgumentNullException(nameof(finalize));
     }
 
-    internal int ActiveLeaseCount
-    {
-        get
-        {
-            lock (gate)
-            {
-                return activeLeaseCount;
-            }
-        }
-    }
-
     internal MvsSdkAcquireResult Acquire()
     {
         lock (gate)

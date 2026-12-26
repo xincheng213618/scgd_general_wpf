@@ -22,7 +22,6 @@ public sealed class SpectrumAdaptiveDarkStoreTests
         Assert.True(File.ReadAllBytes(path).AsSpan().EndsWith(originalTable));
         Assert.Equal(samples, files.Open().LoadMeasured(serial)!.Samples.ToArray());
 
-        // The standalone plugin only knows about the table API.
         files.Open().Save(serial, CaptureTable(5f));
         Assert.Equal(samples, files.Open().LoadMeasured(serial)!.Samples.ToArray());
         files.Open().SaveMeasured(serial, measured with { IntegralTime = 25 });
@@ -37,18 +36,39 @@ public sealed class SpectrumAdaptiveDarkStoreTests
     }
 
     [Fact]
-    public void MeasuredUpdate_KeepsLegacySourceAndDoesNotInventASampleCountForItsTable()
+    public async Task ConcurrentMeasuredAndAdaptiveSavesKeepBothUpdatesForTheSameSerial()
     {
         using var files = new StoreFiles();
-        string path = files.WriteLegacy("old", [10, 20]);
-        byte[] original = File.ReadAllBytes(path);
-        files.Open().SaveMeasured("old", new(0, 19, 10, new float[] { 50, 51 }));
-        Assert.Equal(original, File.ReadAllBytes(path));
-        Assert.False(files.Open().Load("old")!.HasKnownSampleCount);
-        Assert.Equal([50f, 51f], files.Open().LoadMeasured("old")!.Samples.ToArray());
-        files.Open().Clear("old");
-        Assert.Null(files.Open().LoadMeasured("old"));
-        Assert.Null(files.Open().Load("old"));
+        var measured = new SpectrumMeasuredDark(0, 19, 10, new float[] { 10, 20 });
+        var table = CaptureTable(5);
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task WriteAsync(Action<SpectrumAdaptiveDarkStore> save)
+        {
+            var store = files.Open();
+            await start.Task;
+            save(store);
+        }
+        var one = WriteAsync(store => store.SaveMeasured("device", measured));
+        var two = WriteAsync(store => store.Save("device", table));
+        start.SetResult();
+        await Task.WhenAll(one, two);
+
+        var reopened = files.Open();
+        Assert.Equal([10f, 20f], reopened.LoadMeasured("device")!.Samples.ToArray());
+        float[] samples = new float[2];
+        Assert.Equal(1, reopened.Load("device")!.Read(15, samples, out _));
+        Assert.Equal([20f, -20f], samples);
+    }
+
+    [Fact]
+    public void NewMeasuredCalibrationDoesNotEmbedAnInvalidFileAsATable()
+    {
+        using var files = new StoreFiles();
+        File.WriteAllBytes(files.StoredPath("device"), "invalid file"u8.ToArray());
+        var store = files.Open();
+        store.SaveMeasured("device", new(0, 19, 10, new float[] { 10, 20 }));
+        Assert.Null(store.Load("device"));
+        Assert.Equal([10f, 20f], store.LoadMeasured("device")!.Samples.ToArray());
     }
 
     [Fact]
@@ -76,7 +96,6 @@ public sealed class SpectrumAdaptiveDarkStoreTests
         files.Open().Save(serial, CaptureTable(3.5f));
 
         SpectrumAdaptiveDarkTable table = Assert.IsType<SpectrumAdaptiveDarkTable>(files.Open().Load(serial));
-        Assert.True(table.HasKnownSampleCount);
         float[] destination = [999, 999, 999];
         Assert.Equal(1, table.Read(15, destination, out int count));
         Assert.Equal(2, count);
@@ -84,59 +103,29 @@ public sealed class SpectrumAdaptiveDarkStoreTests
         Assert.Null(files.Open().Load("光谱仪-α02"));
     }
 
-    [Fact]
-    public void LegacyTable_RemainsReadableUntilClearedOrReplaced()
-    {
-        using var files = new StoreFiles();
-        string legacyPath = files.WriteLegacy("old-device", [10, 20]);
-        SpectrumAdaptiveDarkTable legacy = Assert.IsType<SpectrumAdaptiveDarkTable>(files.Open().Load("old-device"));
-        Assert.False(legacy.HasKnownSampleCount);
-        float[] samples = new float[2048];
-        Assert.Equal(1, legacy.Read(15, samples, out int count));
-        Assert.Equal(2048, count);
-        Assert.Equal(15f, samples[0]);
-        Assert.Equal(-15f, samples[1]);
-
-        files.Open().Clear("old-device");
-        Assert.True(File.Exists(legacyPath));
-        Assert.Null(files.Open().Load("old-device"));
-
-        files.Open().Save("old-device", CaptureTable(5));
-        Assert.True(Assert.IsType<SpectrumAdaptiveDarkTable>(files.Open().Load("old-device")).HasKnownSampleCount);
-        Assert.True(File.Exists(legacyPath));
-    }
-
     [Theory]
+    [InlineData("invalid signature")]
     [InlineData("truncated")]
     [InlineData("single row")]
     [InlineData("duplicate time")]
     [InlineData("nonfinite sample")]
-    public void Load_RejectsIncompleteOrInvalidLegacyTables(string fault)
+    public void Load_RejectsIncompleteOrInvalidAdaptiveTables(string fault)
     {
         using var files = new StoreFiles();
-        float[] times = fault switch
+        using (var writer = new BinaryWriter(File.Create(files.StoredPath("device"))))
         {
-            "single row" => [10],
-            "duplicate time" => [10, 10],
-            _ => [10, 20],
-        };
-        string path = files.WriteLegacy("old-device", times, fault == "nonfinite sample");
-        if (fault == "truncated")
-        {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Write);
-            stream.SetLength(stream.Length - sizeof(float));
+            writer.Write(fault == "invalid signature" ? "BROKEN\0\0"u8 : "CVDARK\0\0"u8);
+            writer.Write(1); // Version
+            writer.Write(fault == "single row" ? 1 : 2);
+            writer.Write(1); // Valid samples per row
+            writer.Write(10f);
+            writer.Write(fault == "nonfinite sample" ? float.NaN : 1f);
+            if (fault != "single row")
+            {
+                writer.Write(fault == "duplicate time" ? 10f : 20f);
+                if (fault != "truncated") writer.Write(2f);
+            }
         }
-
-        Assert.Throws<InvalidDataException>(() => files.Open().Load("old-device"));
-    }
-
-    [Fact]
-    public void Load_ReportsCorruptCanonicalFileWithLegacyFallbackPresent()
-    {
-        using var files = new StoreFiles();
-        files.WriteLegacy("device", [10, 20]);
-        files.Open().Save("device", CaptureTable(0f));
-        File.WriteAllBytes(files.StoredPath("device"), [1, 2, 3]);
 
         Assert.Throws<InvalidDataException>(() => files.Open().Load("device"));
     }
@@ -209,38 +198,13 @@ public sealed class SpectrumAdaptiveDarkStoreTests
     private sealed class StoreFiles : IDisposable
     {
         private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("cv-spectrum-adaptive-dark-");
-        private string StorageDirectory => Path.Combine(root.FullName, "managed");
-        private string LegacyDirectory => Path.Combine(root.FullName, "legacy");
-        private string OlderDirectory => Path.Combine(root.FullName, "older");
-
-        internal SpectrumAdaptiveDarkStore Open() => new(StorageDirectory, LegacyDirectory, OlderDirectory);
-        internal string StoredPath(string serial) => Path.Combine(StorageDirectory, serial + ".dat");
-
-        internal string WriteLegacy(string serial, float[] times, bool nonfinite = false)
-        {
-            Directory.CreateDirectory(OlderDirectory);
-            string path = Path.Combine(OlderDirectory, serial + ".dat");
-            using var writer = new BinaryWriter(File.Create(path));
-            writer.Write((ulong)times.Length);
-            foreach (float time in times)
-            {
-                writer.Write(time);
-                writer.Write(nonfinite ? float.NaN : time);
-                writer.Write(-time);
-                for (int point = 2; point < 2048; point++)
-                    writer.Write(0f);
-            }
-            return path;
-        }
+        internal SpectrumAdaptiveDarkStore Open() => new(root.FullName);
+        internal string StoredPath(string serial) => Path.Combine(root.FullName, serial + ".dat");
 
         public void Dispose()
         {
-            foreach (DirectoryInfo directory in root.EnumerateDirectories())
-            {
-                foreach (FileInfo file in directory.EnumerateFiles())
-                    file.Delete();
-                directory.Delete();
-            }
+            foreach (FileInfo file in root.EnumerateFiles())
+                file.Delete();
             root.Delete();
         }
     }

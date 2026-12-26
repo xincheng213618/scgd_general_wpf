@@ -259,11 +259,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             this.TryGetTimedButtonOperations()?.RefreshIdleState();
         }
 
-        private void Device_SelfAdaptionInitDarkStarted()
-        {
-            throw new NotImplementedException();
-        }
-
         public event RoutedEventHandler Selected;
         public event RoutedEventHandler Unselected;
         public event EventHandler SelectChanged;
@@ -384,18 +379,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         }
 
         #endregion
-
-        private void Button_Click_Shutter_Connect(object sender, RoutedEventArgs e)
-        {
-            ExecuteSpectrumCommand(sender, () => DService.ShutterConnect(), (record, state) =>
-            {
-                if (state == MsgRecordState.Fail)
-                {
-                    MessageBox.Show(Application.Current.GetActiveWindow(), $"Fail,{record.MsgReturn.Message}", "ColorVision");
-                }
-            });
-
-        }
 
         private void BlockLight_Click(object sender, RoutedEventArgs e)
         {

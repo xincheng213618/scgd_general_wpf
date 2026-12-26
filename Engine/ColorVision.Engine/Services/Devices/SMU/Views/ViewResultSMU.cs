@@ -1,18 +1,19 @@
 ﻿using ColorVision.Common.MVVM;
 using ColorVision.Engine.Services.Devices.SMU.Dao;
+using ColorVision.Engine.Services.Results;
 using Newtonsoft.Json;
-using ScottPlot;
 using System;
 using System.Collections.ObjectModel;
-using ScottPlot.DataSources;
-using ScottPlot.Plottables;
 
 namespace ColorVision.Engine.Services.Devices.SMU.Views
 {
     public class ViewResultSMU : ViewModelBase
     {
-        public ViewResultSMU(SmuScanModel item)
+        public ViewResultSMU(SmuScanModel item) : this(item, null) { }
+
+        internal ViewResultSMU(SmuScanModel item, string? failure)
         {
+            Failure = failure ?? MeasurementFailure.Describe(item.ResultCode);
             LocalDetails = item.LocalDetails;
             Type = "Scan";
             Id = item.Id;
@@ -26,6 +27,7 @@ namespace ColorVision.Engine.Services.Devices.SMU.Views
             LimitEnd = item.SrcEnd??0;
             ProtectionLimit = item.LimitValue;
 
+            if (Failure != null) return;
             VList = SmuScanModel.ReadValues(item.VResult);
             IList = SmuScanModel.ReadValues(item.IResult);
             if (VList != null && IList != null)
@@ -44,8 +46,11 @@ namespace ColorVision.Engine.Services.Devices.SMU.Views
         /// Unlike SmuScanModel (which has arrays of V/I data), SMUResultModel contains only one VI point.
         /// VList and IList arrays are sized to 1 element to match the single measurement point.
         /// </summary>
-        public ViewResultSMU(SMUResultModel item)
+        public ViewResultSMU(SMUResultModel item) : this(item, null) { }
+
+        internal ViewResultSMU(SMUResultModel item, string? failure)
         {
+            Failure = failure ?? MeasurementFailure.Describe(item.ResultCode);
             LocalDetails = item.LocalDetails;
             Type = "GetData";
             Id = item.Id;
@@ -57,6 +62,7 @@ namespace ColorVision.Engine.Services.Devices.SMU.Views
             LimitStart = item.SrcValue ?? 0;
             LimitEnd = item.LimitValue ?? 0;
             ProtectionLimit = item.LimitValue;
+            if (Failure != null) return;
             VResult = item.VResult ?? 0;
             IResult = item.IResult ?? 0;
             // For single-point measurement (SMUResultModel), use actual VResult/IResult as the single data point
@@ -88,6 +94,9 @@ namespace ColorVision.Engine.Services.Devices.SMU.Views
 
         public string Type { get; set; }
 
+        [JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+        public string? Failure { get; }
+
         public string? LocalDetails { get; private set; }
         private Local.LocalSmuSettings? localSettings;
         private void ApplyLocalDetails()
@@ -110,14 +119,8 @@ namespace ColorVision.Engine.Services.Devices.SMU.Views
         public double VResult { get; set; }
         public double IResult { get; set; }
 
-        public double[] VList { get; set; }
-        public double[] IList { get; set; }
-
-        public double xMin { get;set; }
-        public double xMax { get; set; }
-        public double yMin { get; set; }
-        public double yMax { get; set; }
-
+        public double[] VList { get; set; } = [];
+        public double[] IList { get; set; } = [];
 
         public int IdShow { get; set; }
 
@@ -125,44 +128,12 @@ namespace ColorVision.Engine.Services.Devices.SMU.Views
         {
             ApplyLocalDetails();
             int count = Math.Min(VList?.Length ?? 0, IList?.Length ?? 0);
-            double[] xs = new double[count], ys = new double[count];
-            double minimumX = double.PositiveInfinity, maximumX = double.NegativeInfinity;
-            double minimumY = double.PositiveInfinity, maximumY = double.NegativeInfinity;
-            for (int index = 0; index < count; index++)
-            {
-                if (index < SMUDatas.Count) SMUDatas[index].Index = index + 1;
-                double current = DisplayCurrent(IList![index]);
-                xs[index] = MeasurementType == MeasurementType.Voltage ? VList![index] : current;
-                ys[index] = MeasurementType == MeasurementType.Voltage ? current : VList![index];
-                if (!double.IsFinite(xs[index]) || !double.IsFinite(ys[index])) continue;
-                minimumX = Math.Min(minimumX, xs[index]); maximumX = Math.Max(maximumX, xs[index]);
-                minimumY = Math.Min(minimumY, ys[index]); maximumY = Math.Max(maximumY, ys[index]);
-            }
-            (xMin, xMax) = PaddedRange(minimumX, maximumX);
-            (yMin, yMax) = PaddedRange(minimumY, maximumY);
-            ScatterPlot = new Scatter(new ScatterSourceDoubleArray(xs, ys))
-            {
-                Color = Color.FromColor(System.Drawing.Color.DarkGoldenrod),
-                LineWidth = 1,
-                MarkerSize = 1,
-                LegendText = string.Empty,
-                MarkerShape = MarkerShape.None,
-            };
+            for (int index = 0; index < count && index < SMUDatas.Count; index++)
+                SMUDatas[index].Index = index + 1;
         }
 
         // Scan storage/payloads retain A; the chart and table use mA, like single-point results.
         private double DisplayCurrent(double current) => Type == "Scan" ? current * 1000 : current;
-
-
-        private static (double Minimum, double Maximum) PaddedRange(double minimum, double maximum)
-        {
-            if (!double.IsFinite(minimum) || !double.IsFinite(maximum)) return (0, 1);
-            double padding = minimum < maximum ? (maximum - minimum) * 0.1 : minimum == 0 ? 1 : Math.Abs(minimum) * 0.1;
-            return (minimum - padding, maximum + padding);
-        }
-
-        public Scatter ScatterPlot { get; set; }
-
 
         public int Id { get => _ID; set { _ID = value; OnPropertyChanged(); } }
         private int _ID;

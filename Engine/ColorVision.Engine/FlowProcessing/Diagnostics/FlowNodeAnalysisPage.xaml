@@ -2,549 +2,273 @@
       x:ClassModifier="internal"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:engine="clr-namespace:ColorVision.Engine"
-      xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-      xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-      mc:Ignorable="d"
-      d:DesignHeight="760"
-      d:DesignWidth="1320"
-      Background="{DynamicResource GlobalBackground}"
-      Loaded="Page_Loaded"
-      Unloaded="Page_Unloaded">
+      xmlns:engine="clr-namespace:ColorVision.Engine"
+      xmlns:local="clr-namespace:ColorVision.Engine.FlowProcessing.Diagnostics"
+      Background="{DynamicResource GlobalBackground}" Loaded="Page_Loaded" Unloaded="Page_Unloaded">
     <Page.Resources>
-        <SolidColorBrush x:Key="AnalysisSuccessBrush" Color="#2E9D66"/>
-        <SolidColorBrush x:Key="AnalysisFailureBrush" Color="#D84A4A"/>
-        <SolidColorBrush x:Key="AnalysisCompletedBrush" Color="#4D8DFF"/>
-
-        <Style TargetType="{x:Type TextBlock}">
-            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-        </Style>
-
-        <Style x:Key="AnalysisCardStyle" TargetType="{x:Type Border}">
-            <Setter Property="Background" Value="{DynamicResource ButtonBackground}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="8"/>
-            <Setter Property="Padding" Value="14"/>
-        </Style>
-
-        <Style x:Key="MetricLabelStyle" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource {x:Type TextBlock}}">
-            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
-            <Setter Property="FontSize" Value="12"/>
-        </Style>
-
-        <Style x:Key="MetricValueStyle" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource {x:Type TextBlock}}">
-            <Setter Property="FontSize" Value="22"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Margin" Value="0,5,0,0"/>
-        </Style>
-
-        <Style x:Key="MetricDetailStyle" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource {x:Type TextBlock}}">
-            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
-            <Setter Property="FontSize" Value="11"/>
-            <Setter Property="Margin" Value="0,3,0,0"/>
-        </Style>
-
-        <Style x:Key="SectionTitleStyle" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource {x:Type TextBlock}}">
-            <Setter Property="FontSize" Value="16"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-        </Style>
-
-        <Style x:Key="BreadcrumbButtonStyle" TargetType="{x:Type Button}" BasedOn="{StaticResource ButtonDefault}">
-            <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="0"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-        </Style>
-
-        <Style x:Key="CompactInfoLabelStyle" TargetType="{x:Type TextBlock}" BasedOn="{StaticResource {x:Type TextBlock}}">
-            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
-            <Setter Property="Margin" Value="0,0,5,0"/>
-        </Style>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="FlowAnalysisStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="NodeMessageState" TargetType="TextBlock" BasedOn="{StaticResource MessageState}">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding StatusCode}" Value="-2">
+                        <Setter Property="Text" Value="{engine:EngineLang 超时}"/>
+                        <Setter Property="Foreground" Value="{StaticResource AnalysisFailure}"/>
+                    </DataTrigger>
+                    <MultiDataTrigger>
+                        <MultiDataTrigger.Conditions>
+                            <Condition Binding="{Binding State}" Value="Sent"/>
+                            <Condition Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListView}}" Value="True"/>
+                        </MultiDataTrigger.Conditions>
+                        <Setter Property="Text" Value="{engine:EngineLang 超时}"/>
+                        <Setter Property="Foreground" Value="{StaticResource AnalysisFailure}"/>
+                    </MultiDataTrigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="NodeMessageDuration" TargetType="TextBlock" BasedOn="{StaticResource MessageDuration}">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding State}" Value="Timeout">
+                        <Setter Property="Text" Value="—"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding StatusCode}" Value="-2">
+                        <Setter Property="Text" Value="—"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="EmptyPayload" TargetType="TextBlock" BasedOn="{StaticResource AnalysisHint}">
+                <Setter Property="HorizontalAlignment" Value="Center"/>
+                <Setter Property="IsHitTestVisible" Value="False"/>
+                <Setter Property="Visibility" Value="Collapsed"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding Text}" Value="">
+                        <Setter Property="Visibility" Value="Visible"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </ResourceDictionary>
     </Page.Resources>
 
-    <Grid Margin="16,12,16,16">
+    <Grid Margin="14,10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
-
-        <Grid>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-
-            <StackPanel>
-                <StackPanel Orientation="Horizontal">
-                    <Button Content="{engine:EngineLang Key='执行概览'}"
-                            Style="{StaticResource BreadcrumbButtonStyle}"
-                            Click="ShowOverviewButton_Click"/>
-                    <TextBlock Text="  /  " Foreground="{DynamicResource SecondaryTextBrush}"/>
-                    <TextBlock Text="{engine:EngineLang Key='节点分析'}" Foreground="{DynamicResource SecondaryTextBrush}"/>
+        <Grid SizeChanged="NodeHeader_SizeChanged" Margin="0,0,0,9">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <DockPanel>
+                <Button Style="{StaticResource AnalysisIcon}" Content="&#xE72B;" ToolTip="{engine:EngineLang 执行概览}"
+                        Click="ShowOverviewButton_Click" Margin="0,0,6,0"/>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="PreviousNodeButton" Content="&#xE76B;" Style="{StaticResource AnalysisIcon}"
+                            ToolTip="{engine:EngineLang 上一个节点}" Click="PreviousNodeButton_Click"/>
+                    <Button x:Name="NextNodeButton" Content="&#xE76C;" Style="{StaticResource AnalysisIcon}"
+                            ToolTip="{engine:EngineLang 下一个节点}" Click="NextNodeButton_Click"/>
+                    <Button x:Name="LocateFlowNodeButton" Content="&#xE81D;" Style="{StaticResource AnalysisIcon}"
+                            ToolTip="{engine:EngineLang 定位到流程图}" Click="LocateFlowNodeButton_Click"/>
+                    <Button x:Name="CompareNodeButton" Style="{StaticResource AnalysisTool}" ToolTip="{engine:EngineLang 跨批次比对}"
+                            AutomationProperties.Name="{engine:EngineLang 跨批次比对}" Click="CompareNodeButton_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8AB;" FontSize="14"/>
+                            <TextBlock x:Name="CompareLabel" Text="{engine:EngineLang 跨批次比对}" Margin="6,0,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource AnalysisAction}" ToolTip="{engine:EngineLang 进入完整消息页}"
+                            AutomationProperties.Name="{engine:EngineLang 消息追踪}" Click="OpenMessagesButton_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8BD;" FontSize="14" Foreground="{DynamicResource PrimaryBrush}"/>
+                            <TextBlock x:Name="TraceLabel" Text="{engine:EngineLang 消息追踪}" Margin="6,0,0,0"/>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
-                <TextBlock x:Name="NodeTitleText" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
-                           Margin="0,7,0,0"
-                           FontSize="22"
-                           FontWeight="SemiBold"
-                           Text="{engine:EngineLang Key='节点'}"/>
-                <TextBlock x:Name="NodeSubtitleText"
-                           Margin="0,3,0,0"
-                           FontSize="12"
-                           Foreground="{DynamicResource SecondaryTextBrush}"
-                           Text="—"/>
-            </StackPanel>
-
-            <StackPanel Grid.Column="1"
-                        Orientation="Horizontal"
-                        VerticalAlignment="Center">
-                <Button x:Name="PreviousNodeButton"
-                        Content="{engine:EngineLang Key='上一个节点'}"
-                        Padding="10,5"
-                        Margin="0,0,6,0"
-                        Click="PreviousNodeButton_Click"/>
-                <Button x:Name="NextNodeButton"
-                        Content="{engine:EngineLang Key='下一个节点'}"
-                        Padding="10,5"
-                        Margin="0,0,12,0"
-                        Click="NextNodeButton_Click"/>
-                <Button x:Name="CompareNodeButton"
-                        Content="{engine:EngineLang Key='跨批次比对'}"
-                        Padding="10,5" Margin="0,0,6,0"
-                        Click="CompareNodeButton_Click"/>
-                <Button x:Name="LocateFlowNodeButton"
-                        Content="{engine:EngineLang Key='定位到流程图'}"
-                        Padding="10,5"
-                        Margin="0,0,6,0"
-                        Click="LocateFlowNodeButton_Click"/>
-                <Button x:Name="ClearCurrentNodeButton" Content="{engine:EngineLang Key='清理当前节点'}"
-                        ToolTip="{engine:EngineLang Key='清空该节点的全部本地分析历史与消息'}"
-                        Padding="10,5"
-                        Margin="0,0,6,0"
-                        Click="ClearCurrentNodeButton_Click"/>
-            </StackPanel>
+                <Grid HorizontalAlignment="Left">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="NodeTitleText" Style="{StaticResource AnalysisTitle}"/>
+                    <TextBlock x:Name="NodeStateText" Grid.Column="1" Style="{StaticResource AnalysisText}" FontWeight="SemiBold" Margin="12,0"/>
+                    <TextBlock x:Name="NodeElapsedText" Grid.Column="2" Style="{StaticResource AnalysisTitle}"
+                               FontSize="18" ToolTip="{engine:EngineLang 本次耗时}" Margin="0,0,8,0"/>
+                </Grid>
+            </DockPanel>
+            <DockPanel Grid.Row="1" Margin="0,4,0,0">
+                <TextBlock x:Name="NodeShareText" DockPanel.Dock="Right" Style="{StaticResource AnalysisHint}" Margin="8,0,0,0"/>
+                <TextBlock x:Name="NodeSubtitleText" Style="{StaticResource AnalysisHint}"/>
+            </DockPanel>
         </Grid>
 
-        <UniformGrid Grid.Row="1" Columns="5" Margin="0,12,0,10">
-            <Border Style="{StaticResource AnalysisCardStyle}" Margin="0,0,8,0">
-                <StackPanel>
-                    <TextBlock Text="{engine:EngineLang Key='本次耗时'}" Style="{StaticResource MetricLabelStyle}"/>
-                    <TextBlock x:Name="NodeElapsedText" Text="—" Style="{StaticResource MetricValueStyle}"/>
-                </StackPanel>
-            </Border>
-            <Border Style="{StaticResource AnalysisCardStyle}" Margin="0,0,8,0">
-                <StackPanel>
-                    <TextBlock Text="{engine:EngineLang Key='节点工作量占比'}" Style="{StaticResource MetricLabelStyle}"/>
-                    <TextBlock x:Name="NodeShareText" Text="—" Style="{StaticResource MetricValueStyle}"/>
-                </StackPanel>
-            </Border>
-            <Border Style="{StaticResource AnalysisCardStyle}" Margin="0,0,8,0">
-                <StackPanel>
-                    <TextBlock Text="{engine:EngineLang Key='成功平均耗时'}" Style="{StaticResource MetricLabelStyle}"/>
-                    <TextBlock x:Name="NodeHistorySuccessAverageText"
-                               Text="{engine:EngineLang Key='加载中…'}"
-                               Foreground="{StaticResource AnalysisSuccessBrush}"
-                               Style="{StaticResource MetricValueStyle}"/>
-                    <TextBlock x:Name="NodeHistorySuccessP95Text"
-                               Text="P95 —"
-                               Style="{StaticResource MetricDetailStyle}"/>
-                </StackPanel>
-            </Border>
-            <Border Style="{StaticResource AnalysisCardStyle}" Margin="0,0,8,0">
-                <StackPanel>
-                    <TextBlock Text="{engine:EngineLang Key='失败平均耗时'}" Style="{StaticResource MetricLabelStyle}"/>
-                    <TextBlock x:Name="NodeHistoryFailureAverageText"
-                               Text="{engine:EngineLang Key='加载中…'}"
-                               Foreground="{StaticResource AnalysisFailureBrush}"
-                               Style="{StaticResource MetricValueStyle}"/>
-                    <TextBlock x:Name="NodeHistoryFailureP95Text"
-                               Text="P95 —"
-                               Style="{StaticResource MetricDetailStyle}"/>
-                </StackPanel>
-            </Border>
-            <Border Style="{StaticResource AnalysisCardStyle}">
-                <StackPanel>
-                    <TextBlock Text="{engine:EngineLang Key='最近执行结果'}" Style="{StaticResource MetricLabelStyle}"/>
-                    <WrapPanel Margin="0,6,0,0">
-                        <TextBlock Text="{engine:EngineLang Key='成功 '}" Style="{StaticResource MetricLabelStyle}"/>
-                        <TextBlock x:Name="NodeHistorySuccessCountText"
-                                   Text="0"
-                                   FontSize="19"
-                                   FontWeight="SemiBold"
-                                   Foreground="{StaticResource AnalysisSuccessBrush}"/>
-                        <TextBlock Text="{engine:EngineLang Key='   失败 '}" Style="{StaticResource MetricLabelStyle}"/>
-                        <TextBlock x:Name="NodeHistoryFailureCountText"
-                                   Text="0"
-                                   FontSize="19"
-                                   FontWeight="SemiBold"
-                                   Foreground="{StaticResource AnalysisFailureBrush}"/>
-                    </WrapPanel>
-                    <TextBlock x:Name="NodeHistoryOtherCountText"
-                               Text="{engine:EngineLang Key='其中超时 0 · 未判定 0'}"
-                               Style="{StaticResource MetricDetailStyle}"/>
-                </StackPanel>
-            </Border>
-        </UniformGrid>
+        <Border x:Name="IssuePanel" Grid.Row="1" BorderThickness="3,0,0,0" BorderBrush="{StaticResource AnalysisFailure}"
+                Background="{StaticResource IssueBackground}" Margin="0,0,0,9" Padding="9,5" Visibility="Collapsed">
+            <DockPanel>
+                <TextBlock x:Name="IssueEventText" MaxWidth="145" Margin="0,0,12,0" FontWeight="SemiBold"
+                           Style="{StaticResource AnalysisText}" Foreground="{StaticResource AnalysisFailure}"/>
+                <TextBox x:Name="IssueReasonText" TextWrapping="Wrap" MaxHeight="44" MinHeight="0" IsReadOnly="True" Padding="2"
+                         Foreground="{DynamicResource GlobalTextBrush}" Background="Transparent" BorderThickness="0"
+                         VerticalScrollBarVisibility="Auto"/>
+            </DockPanel>
+        </Border>
 
-        <Grid Grid.Row="2">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="12"/>
-                <ColumnDefinition Width="350"/>
-            </Grid.ColumnDefinitions>
-
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="10"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
-
-                <Border Style="{StaticResource AnalysisCardStyle}" Padding="12,9">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-
-                        <WrapPanel VerticalAlignment="Center">
-                            <TextBlock Text="{engine:EngineLang Key='批次'}" Style="{StaticResource CompactInfoLabelStyle}"/>
-                            <TextBlock x:Name="NodeBatchText" Margin="0,0,18,0"/>
-                            <TextBlock Text="{engine:EngineLang Key='类型'}" Style="{StaticResource CompactInfoLabelStyle}"/>
-                            <TextBlock x:Name="NodeTypeText" Margin="0,0,18,0"/>
-                            <TextBlock Text="{engine:EngineLang Key='开始'}" Style="{StaticResource CompactInfoLabelStyle}"/>
-                            <TextBlock x:Name="NodeStartTimeText" Margin="0,0,18,0"/>
-                            <TextBlock Text="{engine:EngineLang Key='结束'}" Style="{StaticResource CompactInfoLabelStyle}"/>
-                            <TextBlock x:Name="NodeEndTimeText" Margin="0,0,18,0"/>
-                            <TextBlock Text="SN" Style="{StaticResource CompactInfoLabelStyle}"/>
-                            <TextBlock x:Name="NodeSerialNumberText"
-                                       MaxWidth="230"
-                                       TextTrimming="CharacterEllipsis"/>
-                        </WrapPanel>
-
-                        <StackPanel Grid.Column="1"
-                                    Orientation="Horizontal"
-                                    Margin="16,0,0,0">
-                            <TextBlock Text="{engine:EngineLang Key='状态'}" Style="{StaticResource CompactInfoLabelStyle}"/>
-                            <TextBlock x:Name="NodeStateText" FontWeight="SemiBold"/>
-                        </StackPanel>
+        <Border Grid.Row="2" BorderBrush="{DynamicResource ButtonBorderBrush}" BorderThickness="0,1,0,0" Padding="0,8,0,0">
+            <local:FlowAnalysisPanes x:Name="NodePanes" PrimaryTitle="{engine:EngineLang 本次节点消息}"
+                                     SecondaryTitle="{engine:EngineLang 最近执行历史}" PrimaryMinWidth="565"
+                                     SecondaryMinWidth="344" SecondaryWidth="0.42*">
+                <local:FlowAnalysisPanes.Primary>
+                    <Grid SizeChanged="Messages_SizeChanged">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock x:Name="MessageEmptyText" Grid.RowSpan="2" TextAlignment="Center" TextWrapping="Wrap"
+                                   HorizontalAlignment="Center" MaxWidth="520" Foreground="{DynamicResource SecondaryTextBrush}"
+                                   Text="{engine:EngineLang Key='本次执行没有记录消息。&#x0a;本地节点可能直接在进程内执行，不经过 MQTT；也可能尚未产生可追踪消息。'}"
+                                   Visibility="Collapsed"/>
+                        <ListView x:Name="MessageListView" Style="{StaticResource AnalysisList}" MaxHeight="112" Margin="0,0,0,6"
+                                  SelectionChanged="MessageListView_SelectionChanged" MouseDoubleClick="MessageListView_MouseDoubleClick">
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ToolTip="{Binding StatusMessage}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding EventName}" FontWeight="SemiBold" Style="{StaticResource AnalysisText}"/>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="6,0,0,0">
+                                            <TextBlock Text="{Binding SendTime, StringFormat=HH:mm:ss.fff}" Style="{StaticResource AnalysisHint}"
+                                                       ToolTip="{engine:EngineLang 发送时间}"/>
+                                            <TextBlock Text=" → " Style="{StaticResource AnalysisHint}"/>
+                                            <TextBlock Text="{Binding RecvTime, StringFormat=HH:mm:ss.fff, TargetNullValue=—}"
+                                                       Style="{StaticResource AnalysisHint}" ToolTip="{engine:EngineLang 接收时间}"/>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2" MinWidth="65" TextAlignment="Right" Style="{StaticResource NodeMessageDuration}"/>
+                                        <TextBlock Grid.Column="3" MinWidth="46" Margin="6,0,0,0" TextAlignment="Right" Style="{StaticResource NodeMessageState}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <local:FlowAnalysisPanes x:Name="PayloadPanes" Grid.Row="1"
+                                                 PrimaryTitle="{engine:EngineLang Key='发送 Payload'}"
+                                                 SecondaryTitle="{engine:EngineLang Key='接收 Payload'}"
+                                                 PrimaryMinWidth="316" SecondaryMinWidth="316">
+                            <local:FlowAnalysisPanes.Primary>
+                                <DockPanel>
+                                    <TextBlock x:Name="SendTopicText" DockPanel.Dock="Top" Style="{StaticResource AnalysisHint}" Margin="0,0,0,6"/>
+                                    <Grid>
+                                        <TextBox x:Name="SendPayloadTextBox" Style="{StaticResource AnalysisPayload}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{engine:EngineLang 未记录正文}" Style="{StaticResource EmptyPayload}"
+                                                   DataContext="{Binding ElementName=SendPayloadTextBox}"/>
+                                    </Grid>
+                                </DockPanel>
+                            </local:FlowAnalysisPanes.Primary>
+                            <local:FlowAnalysisPanes.Secondary>
+                                <DockPanel>
+                                    <TextBlock x:Name="RecvTopicText" DockPanel.Dock="Top" Style="{StaticResource AnalysisHint}" Margin="0,0,0,6"/>
+                                    <Grid>
+                                        <TextBox x:Name="RecvPayloadTextBox" Style="{StaticResource AnalysisPayload}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{engine:EngineLang 未记录正文}" Style="{StaticResource EmptyPayload}"
+                                                   DataContext="{Binding ElementName=RecvPayloadTextBox}"/>
+                                    </Grid>
+                                </DockPanel>
+                            </local:FlowAnalysisPanes.Secondary>
+                        </local:FlowAnalysisPanes>
                     </Grid>
-                </Border>
-
-                <Border Grid.Row="2" Style="{StaticResource AnalysisCardStyle}" Padding="0">
-                    <Grid Margin="14">
+                </local:FlowAnalysisPanes.Primary>
+                <local:FlowAnalysisPanes.Secondary>
+                    <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="8"/>
                             <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
-
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Text="{engine:EngineLang Key='本次节点消息'}" Style="{StaticResource SectionTitleStyle}"/>
-                                <TextBlock x:Name="MessageSummaryText"
-                                           Margin="0,3,0,0"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource SecondaryTextBrush}"
-                                           Text="{engine:EngineLang Key='0 条消息'}"/>
+                        <WrapPanel Margin="0,0,0,6">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{engine:EngineLang 成功}" Style="{StaticResource AnalysisHint}"/>
+                                <TextBlock x:Name="NodeHistorySuccessCountText" Style="{StaticResource AnalysisTitle}" FontSize="17"
+                                           Foreground="{StaticResource AnalysisSuccess}" Margin="6,0,14,0"/>
+                                <TextBlock Text="{engine:EngineLang 失败}" Style="{StaticResource AnalysisHint}"/>
+                                <TextBlock x:Name="NodeHistoryFailureCountText" Style="{StaticResource AnalysisTitle}" FontSize="17"
+                                           Foreground="{StaticResource AnalysisFailure}" Margin="6,0,14,0"/>
                             </StackPanel>
-                            <Button Grid.Column="1"
-                                    Content="{engine:EngineLang Key='进入完整消息页'}"
-                                    Padding="12,5"
-                                    VerticalAlignment="Center"
-                                    Click="OpenMessagesButton_Click"/>
-                        </Grid>
-
-                        <TextBlock x:Name="MessageEmptyText"
-                                   Grid.Row="1"
-                                   Grid.RowSpan="2"
-                                   Margin="12,30,12,12"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   TextAlignment="Center"
-                                   TextWrapping="Wrap"
-                                   Foreground="{DynamicResource SecondaryTextBrush}"
-                                   Text="{engine:EngineLang Key='本次执行没有记录消息。&#x0a;本地节点可能直接在进程内执行，不经过 MQTT；也可能尚未产生可追踪消息。'}"
-                                   Visibility="Collapsed"/>
-
-                        <ListView x:Name="MessageListView" MaxHeight="116"
-                                  Grid.Row="2"
-                                  Margin="0,10,0,0"
-                                  Background="Transparent"
-                                  BorderThickness="1"
-                                  VirtualizingPanel.IsVirtualizing="True"
-                                  VirtualizingPanel.VirtualizationMode="Recycling"
-                                  ScrollViewer.CanContentScroll="True"
-                                  SelectionChanged="MessageListView_SelectionChanged"
-                                  MouseDoubleClick="MessageListView_MouseDoubleClick">
-                            <ListView.ItemContainerStyle>
-                                <Style TargetType="{x:Type ListViewItem}" BasedOn="{StaticResource ListViewItemBaseStyle.Small}"/>
-                            </ListView.ItemContainerStyle>
-                            <ListView.View>
-                                <GridView>
-                                    <GridViewColumn Header="EventName" Width="106" DisplayMemberBinding="{Binding EventName}"/>
-                                    <GridViewColumn Header="{engine:EngineLang Key='发送时间'}" Width="106">
-                                        <GridViewColumn.CellTemplate>
-                                            <DataTemplate>
-                                                <TextBlock Text="{Binding SendTime, StringFormat=HH:mm:ss.fff}"/>
-                                            </DataTemplate>
-                                        </GridViewColumn.CellTemplate>
-                                    </GridViewColumn>
-                                    <GridViewColumn Header="{engine:EngineLang Key='接收时间'}" Width="106">
-                                        <GridViewColumn.CellTemplate>
-                                            <DataTemplate>
-                                                <TextBlock Text="{Binding RecvTime, StringFormat=HH:mm:ss.fff}"/>
-                                            </DataTemplate>
-                                        </GridViewColumn.CellTemplate>
-                                    </GridViewColumn>
-                                    <GridViewColumn Header="{engine:EngineLang Key='耗时(ms)'}" Width="90">
-                                        <GridViewColumn.CellTemplate>
-                                            <DataTemplate>
-                                                <TextBlock>
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="{x:Type TextBlock}" BasedOn="{StaticResource {x:Type TextBlock}}">
-                                                            <Setter Property="Text" Value="{Binding ElapsedMs, StringFormat={}{0:N0}}"/>
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding ElapsedMs}" Value="-1">
-                                                                    <Setter Property="Text" Value="—"/>
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding State}" Value="Timeout">
-                                                                    <Setter Property="Text" Value="—"/>
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding StatusCode}" Value="-2">
-                                                                    <Setter Property="Text" Value="—"/>
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
-                                            </DataTemplate>
-                                        </GridViewColumn.CellTemplate>
-                                    </GridViewColumn>
-                                    <GridViewColumn Header="{engine:EngineLang Key='状态'}" Width="72">
-                                        <GridViewColumn.CellTemplate>
-                                            <DataTemplate>
-                                                <TextBlock>
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="{x:Type TextBlock}" BasedOn="{StaticResource {x:Type TextBlock}}">
-                                                            <Setter Property="Text" Value="{Binding State}"/>
-                                                            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding State}" Value="Sent">
-                                                                    <Setter Property="Text" Value="{engine:EngineLang Key='已发送'}"/>
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding State}" Value="Success">
-                                                                    <Setter Property="Text" Value="{engine:EngineLang Key='成功'}"/>
-                                                                    <Setter Property="Foreground" Value="{StaticResource AnalysisSuccessBrush}"/>
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding State}" Value="Fail">
-                                                                    <Setter Property="Text" Value="{engine:EngineLang Key='失败'}"/>
-                                                                    <Setter Property="Foreground" Value="{StaticResource AnalysisFailureBrush}"/>
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding State}" Value="Timeout">
-                                                                    <Setter Property="Text" Value="{engine:EngineLang Key='超时'}"/>
-                                                                    <Setter Property="Foreground" Value="{StaticResource AnalysisFailureBrush}"/>
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding StatusCode}" Value="-2">
-                                                                    <Setter Property="Text" Value="{engine:EngineLang Key='超时'}"/>
-                                                                    <Setter Property="Foreground" Value="{StaticResource AnalysisFailureBrush}"/>
-                                                                </DataTrigger>
-                                                                <MultiDataTrigger>
-                                                                    <MultiDataTrigger.Conditions>
-                                                                        <Condition Binding="{Binding State}" Value="Sent"/>
-                                                                        <Condition Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}" Value="True"/>
-                                                                    </MultiDataTrigger.Conditions>
-                                                                    <Setter Property="Text" Value="{engine:EngineLang Key='超时'}"/>
-                                                                    <Setter Property="Foreground" Value="{StaticResource AnalysisFailureBrush}"/>
-                                                                </MultiDataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
-                                            </DataTemplate>
-                                        </GridViewColumn.CellTemplate>
-                                    </GridViewColumn>
-                                    <GridViewColumn Header="{engine:EngineLang Key='状态消息'}" Width="140" DisplayMemberBinding="{Binding StatusMessage}"/>
-                                </GridView>
-                            </ListView.View>
-                        </ListView>
-
-                        <Grid Grid.Row="4">
+                            <TextBlock x:Name="NodeHistoryOtherCountText" Style="{StaticResource AnalysisHint}"/>
+                        </WrapPanel>
+                        <Grid Grid.Row="1" Margin="0,0,0,6" MaxWidth="430" HorizontalAlignment="Left">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="8"/>
-                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition MinWidth="88"/>
+                                <ColumnDefinition MinWidth="94"/>
                             </Grid.ColumnDefinitions>
-
-                            <Border BorderBrush="{DynamicResource ButtonBorderBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="6"
-                                    Padding="10">
-                                <Grid>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="*"/>
-                                    </Grid.RowDefinitions>
-                                    <TextBlock Text="{engine:EngineLang Key='发送 Payload'}" FontWeight="SemiBold"/>
-                                    <TextBlock x:Name="SendTopicText"
-                                               Grid.Row="1"
-                                               Margin="0,4,0,7"
-                                               FontSize="11"
-                                               Foreground="{DynamicResource SecondaryTextBrush}"
-                                               TextTrimming="CharacterEllipsis"
-                                               Text="{engine:EngineLang Key='选择一条消息查看 Topic 与 Payload'}"/>
-                                    <TextBox x:Name="SendPayloadTextBox"
-                                             Grid.Row="2"
-                                             IsReadOnly="True"
-                                             VerticalContentAlignment="Top"
-                                             Foreground="{DynamicResource GlobalTextBrush}"
-                                             Background="{DynamicResource GlobalBackground}"
-                                             BorderThickness="0"
-                                             FontFamily="Consolas"
-                                             FontSize="12"
-                                             TextWrapping="Wrap"
-                                             AcceptsReturn="True"
-                                             ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                             ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
-                                </Grid>
-                            </Border>
-
-                            <Border Grid.Column="2"
-                                    BorderBrush="{DynamicResource ButtonBorderBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="6"
-                                    Padding="10">
-                                <Grid>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="*"/>
-                                    </Grid.RowDefinitions>
-                                    <TextBlock Text="{engine:EngineLang Key='接收 Payload'}" FontWeight="SemiBold"/>
-                                    <TextBlock x:Name="RecvTopicText"
-                                               Grid.Row="1"
-                                               Margin="0,4,0,7"
-                                               FontSize="11"
-                                               Foreground="{DynamicResource SecondaryTextBrush}"
-                                               TextTrimming="CharacterEllipsis"
-                                               Text="{engine:EngineLang Key='选择一条消息查看 Topic 与 Payload'}"/>
-                                    <TextBox x:Name="RecvPayloadTextBox"
-                                             Grid.Row="2"
-                                             IsReadOnly="True"
-                                             VerticalContentAlignment="Top"
-                                             Foreground="{DynamicResource GlobalTextBrush}"
-                                             Background="{DynamicResource GlobalBackground}"
-                                             BorderThickness="0"
-                                             FontFamily="Consolas"
-                                             FontSize="12"
-                                             TextWrapping="Wrap"
-                                             AcceptsReturn="True"
-                                             ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                             ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
-                                </Grid>
-                            </Border>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="{engine:EngineLang 成功平均耗时}" Style="{StaticResource AnalysisHint}" Margin="0,2,10,2"/>
+                            <TextBlock x:Name="NodeHistorySuccessAverageText" Grid.Column="1" Style="{StaticResource AnalysisText}"/>
+                            <TextBlock x:Name="NodeHistorySuccessP95Text" Grid.Column="2" Style="{StaticResource AnalysisHint}"/>
+                            <TextBlock Grid.Row="1" Text="{engine:EngineLang 失败平均耗时}" Style="{StaticResource AnalysisHint}" Margin="0,2,10,2"/>
+                            <TextBlock x:Name="NodeHistoryFailureAverageText" Grid.Row="1" Grid.Column="1" Style="{StaticResource AnalysisText}"/>
+                            <TextBlock x:Name="NodeHistoryFailureP95Text" Grid.Row="1" Grid.Column="2" Style="{StaticResource AnalysisHint}"/>
                         </Grid>
-                    </Grid>
-                </Border>
-            </Grid>
-
-            <Border Grid.Column="2" Style="{StaticResource AnalysisCardStyle}">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-
-                    <TextBlock Text="{engine:EngineLang Key='最近执行历史'}" Style="{StaticResource SectionTitleStyle}"/>
-                    <TextBlock x:Name="NodeHistoryHintText"
-                               Grid.Row="1"
-                               Margin="0,4,0,10"
-                               FontSize="12"
-                               Foreground="{DynamicResource SecondaryTextBrush}"
-                               Text="{engine:EngineLang Key='正在加载该节点最近的执行记录…'}"
-                               TextWrapping="Wrap"/>
-
-                    <ListView x:Name="NodeHistoryListView"
-                              Grid.Row="2"
-                              Background="Transparent"
-                              BorderThickness="0"
-                              ToolTip="{engine:EngineLang Key='单击切换到该次节点执行'}"
-                              SelectionChanged="NodeHistoryListView_SelectionChanged">
-                        <ListView.ItemContainerStyle>
-                            <Style TargetType="{x:Type ListViewItem}" BasedOn="{StaticResource ListViewItemBaseStyle.Small}">
-                                <Setter Property="Cursor" Value="Hand"/>
-                            </Style>
-                        </ListView.ItemContainerStyle>
-                        <ListView.View>
-                            <GridView>
-                                <GridViewColumn Header="{engine:EngineLang Key='批次'}" Width="48" DisplayMemberBinding="{Binding BatchId}"/>
-                                <GridViewColumn Header="{engine:EngineLang Key='开始时间'}" Width="126">
-                                    <GridViewColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding StartTime, StringFormat=MM/dd HH:mm:ss.fff}"/>
-                                        </DataTemplate>
-                                    </GridViewColumn.CellTemplate>
-                                </GridViewColumn>
-                                <GridViewColumn Header="{engine:EngineLang Key='耗时'}" Width="72">
-                                    <GridViewColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding ElapsedText}"/>
-                                        </DataTemplate>
-                                    </GridViewColumn.CellTemplate>
-                                </GridViewColumn>
-                                <GridViewColumn Header="{engine:EngineLang Key='结果'}" Width="54">
-                                    <GridViewColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding StatusText}" FontWeight="SemiBold">
+                        <DockPanel Grid.Row="2">
+                            <TextBlock x:Name="NodeHistoryHintText" DockPanel.Dock="Top" Margin="0,0,0,6" Style="{StaticResource AnalysisHint}"
+                                       Text="{engine:EngineLang 正在加载该节点最近的执行记录…}"/>
+                            <Grid DockPanel.Dock="Top" Margin="10,4,8,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="2.6*"/>
+                                    <ColumnDefinition Width="1.4*"/>
+                                    <ColumnDefinition Width="1.3*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{engine:EngineLang 批次}" Style="{StaticResource AnalysisHint}"/>
+                                <TextBlock Grid.Column="1" Text="{engine:EngineLang 开始时间}" Style="{StaticResource AnalysisHint}"/>
+                                <TextBlock Grid.Column="2" Text="{engine:EngineLang Key='耗时(ms)'}" Style="{StaticResource AnalysisHint}" HorizontalAlignment="Right"/>
+                                <TextBlock Grid.Column="3" Text="{engine:EngineLang 结果}" Style="{StaticResource AnalysisHint}" HorizontalAlignment="Right"/>
+                            </Grid>
+                            <ListView x:Name="NodeHistoryListView" Style="{StaticResource AnalysisList}" ToolTip="{engine:EngineLang 单击切换到该次节点执行}"
+                                      SizeChanged="NodeHistoryListView_SizeChanged" SelectionChanged="NodeHistoryListView_SelectionChanged">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="2.6*"/>
+                                                <ColumnDefinition Width="1.4*"/>
+                                                <ColumnDefinition Width="1.3*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding BatchId}" Style="{StaticResource AnalysisText}"/>
+                                            <TextBlock Text="{Binding StartTime, StringFormat=MM/dd HH:mm:ss.fff}" Grid.Column="1" Style="{StaticResource AnalysisText}"/>
+                                            <TextBlock Text="{Binding ElapsedText}" Grid.Column="2" HorizontalAlignment="Right" Style="{StaticResource AnalysisText}"/>
+                                            <TextBlock Text="{Binding StatusText}" Grid.Column="3" HorizontalAlignment="Right" FontWeight="SemiBold">
                                                 <TextBlock.Style>
-                                                    <Style TargetType="{x:Type TextBlock}" BasedOn="{StaticResource {x:Type TextBlock}}">
-                                                        <Setter Property="Foreground" Value="{StaticResource AnalysisCompletedBrush}"/>
+                                                    <Style TargetType="TextBlock" BasedOn="{StaticResource AnalysisText}">
+                                                        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding IsSucceeded}" Value="True">
-                                                                <Setter Property="Foreground" Value="{StaticResource AnalysisSuccessBrush}"/>
+                                                                <Setter Property="Foreground" Value="{StaticResource AnalysisSuccess}"/>
                                                             </DataTrigger>
                                                             <DataTrigger Binding="{Binding IsFailed}" Value="True">
-                                                                <Setter Property="Foreground" Value="{StaticResource AnalysisFailureBrush}"/>
+                                                                <Setter Property="Foreground" Value="{StaticResource AnalysisFailure}"/>
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
                                                 </TextBlock.Style>
                                             </TextBlock>
-                                        </DataTemplate>
-                                    </GridViewColumn.CellTemplate>
-                                </GridViewColumn>
-                            </GridView>
-                        </ListView.View>
-                    </ListView>
-
-                    <Border Grid.Row="3"
-                            Margin="0,10,0,0"
-                            Padding="0,9,0,0"
-                            BorderBrush="{DynamicResource ButtonBorderBrush}"
-                            BorderThickness="0,1,0,0">
-                        <StackPanel>
-                            <TextBlock Text="NodeId" Style="{StaticResource MetricLabelStyle}"/>
-                            <TextBlock x:Name="NodeIdText"
-                                       Margin="0,3,0,0"
-                                       FontSize="11"
-                                       TextWrapping="Wrap"/>
-                        </StackPanel>
-                    </Border>
-                </Grid>
-            </Border>
-        </Grid>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                        </DockPanel>
+                        <TextBlock x:Name="NodeIdText" Grid.Row="3" Margin="0,4,0,0" Style="{StaticResource AnalysisHint}" FontSize="11"/>
+                    </Grid>
+                </local:FlowAnalysisPanes.Secondary>
+            </local:FlowAnalysisPanes>
+        </Border>
     </Grid>
 </Page>

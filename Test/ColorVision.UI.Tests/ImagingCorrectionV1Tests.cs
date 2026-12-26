@@ -4,8 +4,6 @@ using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.BatchProcessing;
-using ColorVision.ImageEditor.EditorTools.Algorithms;
-using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImagingCorrection;
 using OpenCvSharp;
 using System.Buffers.Binary;
 using System.IO;
@@ -815,7 +813,7 @@ public sealed class ImagingCorrectionV1Tests
             Assert.Equal(reference.Length, new FileInfo(replacement).Length);
             DateTime stamp = reference.LastWriteTimeUtc;
 
-            BatchImageAlgorithmDefinition algorithm = BatchImageAlgorithms.CreateAll()
+            BatchImageAlgorithmDefinition algorithm = BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime)
                 .Single(value => value.Descriptor?.Id == StandardAlgorithmIds.ImagingCorrection);
             var parameters = (ImagingCorrectionParameters)algorithm.Options;
             parameters.EnableDarkFrame = true;
@@ -866,7 +864,7 @@ public sealed class ImagingCorrectionV1Tests
         try
         {
             WpfTestHost.Invoke(() => SaveGray8Png(darkPath, 4, 3, Enumerable.Repeat((byte)10, 12).ToArray()));
-            BatchImageAlgorithmDefinition batch = BatchImageAlgorithms.CreateAll().Single(value => value.Descriptor?.Id == StandardAlgorithmIds.ImagingCorrection);
+            BatchImageAlgorithmDefinition batch = BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime).Single(value => value.Descriptor?.Id == StandardAlgorithmIds.ImagingCorrection);
             ImagingCorrectionParameters parameters = Assert.IsType<ImagingCorrectionParameters>(batch.Options);
             parameters.EnableDarkFrame = true;
             parameters.DarkFramePath = darkPath;

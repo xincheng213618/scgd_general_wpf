@@ -5,6 +5,7 @@ using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
 using ColorVision.UI;
 using Newtonsoft.Json;
+using ProjectARVRPro.Process.MTF;
 using System.Windows;
 
 namespace ProjectARVRPro.Process
@@ -217,6 +218,12 @@ namespace ProjectARVRPro.Process
         private void EditProcessConfig()
         {
             if (Process == null) return;
+            if (Process is CustomMTFProcess mtf)
+            {
+                if (CustomMTFWindow.TryEdit(Application.Current.GetActiveWindow(), mtf, ProcessManager.GetInstance().OtherMtfScreens(this)))
+                    ConfigJson = JsonConvert.SerializeObject(mtf.Config);
+                return;
+            }
 
             var config = Process.GetProcessConfig();
             if (config == null) return;

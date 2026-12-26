@@ -1,8 +1,6 @@
 #pragma warning disable CA1507,CA1866
 using System;
 using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Text;
 using System.Threading;
 using FlowEngineLib.MQTT;
 using ST.Library.UI;
@@ -12,7 +10,7 @@ namespace FlowEngineLib.Base;
 
 public partial class CVCommonNode : STNode
 {
-	public const int StandardNodeWidth = 160;
+	public const int StandardNodeWidth = StandardWidth;
 	public const int StandardNodeMinHeight = STNodeEndCap.MinimumHeight;
 	internal static STNodeEndCap ControlShape { get; } = new(StandardNodeWidth);
 	protected const int StandardNodeContentPadding = 5;
@@ -171,6 +169,7 @@ public partial class CVCommonNode : STNode
 	}
 
 	protected virtual int MinimumNodeWidth => StandardNodeWidth;
+	protected override int? CompactWidth => MinimumNodeWidth;
 	protected virtual int MinimumNodeHeight => StandardNodeMinHeight;
 
 	protected bool ShouldDrawCompactSummary()
@@ -185,42 +184,14 @@ public partial class CVCommonNode : STNode
 			Top + TitleHeight + CompactSummaryTop,
 			Math.Max(0, Width - StandardNodeContentPadding * 2),
 			CompactSummaryHeight);
-		Graphics graphics = dt.Graphics;
-		GraphicsState state = graphics.Save();
-		StringAlignment alignment = m_sf.Alignment;
-		StringAlignment lineAlignment = m_sf.LineAlignment;
-		StringFormatFlags formatFlags = m_sf.FormatFlags;
-		StringTrimming trimming = m_sf.Trimming;
-		try
-		{
-			graphics.SetClip(rectangle, CombineMode.Intersect);
-			graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-			dt.SolidBrush.Color = ForeColor;
-			m_sf.LineAlignment = StringAlignment.Center;
-			m_sf.FormatFlags |= StringFormatFlags.NoWrap;
-			m_sf.Trimming = StringTrimming.None;
-			if (!string.IsNullOrEmpty(label))
-			{
-				m_sf.Alignment = StringAlignment.Near;
-				graphics.DrawString(label, Font, dt.SolidBrush, rectangle, m_sf);
-			}
-			m_sf.Alignment = string.IsNullOrEmpty(label) ? StringAlignment.Near : StringAlignment.Far;
-			graphics.DrawString(value, Font, dt.SolidBrush, rectangle, m_sf);
-		}
-		finally
-		{
-			m_sf.Alignment = alignment;
-			m_sf.LineAlignment = lineAlignment;
-			m_sf.FormatFlags = formatFlags;
-			m_sf.Trimming = trimming;
-			graphics.Restore(state);
-		}
+		dt.SolidBrush.Color = ForeColor;
+		DrawingTools.DrawTextRow(dt.Graphics, rectangle, Font, dt.SolidBrush, m_sf, label, value, StringAlignment.Near);
 	}
 
 	protected override Size GetDefaultNodeSize(Graphics g)
 	{
 		Size size = base.GetDefaultNodeSize(g);
-		return new Size(Math.Max(MinimumNodeWidth, size.Width), Math.Max(MinimumNodeHeight, size.Height));
+		return new Size(size.Width, Math.Max(MinimumNodeHeight, size.Height));
 	}
 
 	protected STNodeEditText<T> CreateControl<T>(Type clsType, Rectangle rect, string text, T value)

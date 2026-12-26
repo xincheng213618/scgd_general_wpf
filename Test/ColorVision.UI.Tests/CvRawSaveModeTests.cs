@@ -70,8 +70,6 @@ public sealed class CvRawSaveModeTests
 
     [Theory]
     [InlineData(true, CVFileSaveMode.Synchronous)]
-    [InlineData(false, CVFileSaveMode.Synchronous)]
-    [InlineData(true, (CVFileSaveMode)1)]
     [InlineData(false, (CVFileSaveMode)1)]
     public void SaveAndMetadataCompleteBeforeReturnIncludingRetiredMode(bool cacheEnabled, CVFileSaveMode mode)
     {

@@ -1,6 +1,7 @@
 #pragma warning disable CS8601
 using ColorVision.Common.Algorithms;
 using ColorVision.Core;
+using ColorVision.Engine;
 using ColorVision.Engine.Services.Results.LightArea;
 using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate;
@@ -29,24 +30,9 @@ namespace ProjectARVRPro.Process.W51
                 if (images.Count > 0)
                     ctx.Result.FileName = images[0].FileUrl;
 
-                var (angles, corners) = FovBatchResults.Load(ctx);
-                var testResult = new W51ViewTestResult { AlgResultLightAreaModels = corners };
-                var recipe = Config.RecipeConfig;
-                bool allPassed = true;
-                foreach (var measurement in angles)
-                {
-                    allPassed &= FovBatchResults.ApplyRecipe(testResult.DiagonalFieldOfViewAngle, measurement.Diagonal, recipe.DiagonalFieldOfViewAngle);
-                    allPassed &= FovBatchResults.ApplyRecipe(testResult.HorizontalFieldOfViewAngle, measurement.Horizontal, recipe.HorizontalFieldOfViewAngle);
-                    allPassed &= FovBatchResults.ApplyRecipe(testResult.VerticalFieldOfViewAngle, measurement.Vertical, recipe.VerticalFieldOfViewAngle);
-                }
-
-                string snapshot = JsonConvert.SerializeObject(testResult);
-                var objectiveResult = JsonConvert.DeserializeObject<FieldOfViewTestResult>(snapshot)
-                    ?? throw new JsonSerializationException("无法生成 W51 测量结果。");
-                KeyedTestResultWriter.Write(ctx.ObjectiveTestResult, outputKey, objectiveResult);
-                if (KeyedTestResultDictionary.IsKey(outputKey, W51ProcessConfig.DefaultKey))
-                    ctx.ObjectiveTestResult.W51TestResult = FieldOfViewCompatibility.ToW51TestResult(objectiveResult);
-                ctx.Result.ViewResultJson = snapshot;
+                var (testResult, allPassed) = Measure(ctx, ctx.ReadMasterResults(), Config.RecipeConfig);
+                ctx.Result.ViewResultJson = JsonConvert.SerializeObject(testResult);
+                Publish(ctx.ObjectiveTestResult, outputKey, testResult);
                 ctx.Result.Result &= allPassed;
                 return Task.FromResult(true);
             }
@@ -57,6 +43,34 @@ namespace ProjectARVRPro.Process.W51
                 FovBatchResults.Reject(ctx, outputKey, message, isWhite51: true);
                 return Task.FromResult(false);
             }
+        }
+
+        internal static (W51ViewTestResult View, bool Passed) Measure(IProcessExecutionContext ctx,
+            IEnumerable<AlgResultMasterModel> masters, W51RecipeConfig recipe)
+        {
+            var (angles, corners) = FovBatchResults.Load(ctx, masters);
+            var testResult = new W51ViewTestResult { AlgResultLightAreaModels = corners };
+            bool allPassed = true;
+            foreach (var measurement in angles)
+            {
+                allPassed &= FovBatchResults.ApplyRecipe(testResult.DiagonalFieldOfViewAngle, measurement.Diagonal, recipe.DiagonalFieldOfViewAngle);
+                allPassed &= FovBatchResults.ApplyRecipe(testResult.HorizontalFieldOfViewAngle, measurement.Horizontal, recipe.HorizontalFieldOfViewAngle);
+                allPassed &= FovBatchResults.ApplyRecipe(testResult.VerticalFieldOfViewAngle, measurement.Vertical, recipe.VerticalFieldOfViewAngle);
+            }
+            return (testResult, allPassed);
+        }
+
+        internal static void Publish(ObjectiveTestResult objective, string outputKey, W51ViewTestResult view)
+        {
+            var result = new FieldOfViewTestResult
+            {
+                HorizontalFieldOfViewAngle = view.HorizontalFieldOfViewAngle,
+                VerticalFieldOfViewAngle = view.VerticalFieldOfViewAngle,
+                DiagonalFieldOfViewAngle = view.DiagonalFieldOfViewAngle
+            };
+            KeyedTestResultWriter.Write(objective, outputKey, result);
+            if (KeyedTestResultDictionary.IsKey(outputKey, W51ProcessConfig.DefaultKey))
+                objective.W51TestResult = FieldOfViewCompatibility.ToW51TestResult(result);
         }
 
         public override Task<bool> ExecuteFailure(IProcessExecutionContext ctx)
@@ -75,7 +89,12 @@ namespace ProjectARVRPro.Process.W51
             W51ViewTestResult testResult = JsonConvert.DeserializeObject<W51ViewTestResult>(ctx.Result.ViewResultJson);
             if (testResult == null) return;
 
-            if (Config.DrawFovOverlay && TryCreateFovMeasurement(testResult, out FovMeasurement measurement))
+            RenderFov(ctx, testResult, Config.DrawFovOverlay);
+        }
+
+        internal static void RenderFov(IProcessExecutionContext ctx, W51ViewTestResult testResult, bool drawFovOverlay)
+        {
+            if (drawFovOverlay && TryCreateFovMeasurement(testResult, out FovMeasurement measurement))
             {
                 FovOverlayRenderer.Render(
                     ctx.ImageView.EditorContext.ProcessingContext,
@@ -140,16 +159,9 @@ namespace ProjectARVRPro.Process.W51
         {
             if (models == null || models.Count == 0) return;
 
-            DVPolygon polygon = new();
-            List<Point> points = models.Select(item => new Point((int)item.PosX, (int)item.PosY)).ToList();
-            foreach (Point point in GrahamScan.ComputeConvexHull(points))
-                polygon.Attribute.Points.Add(point);
-            polygon.Attribute.Brush = Brushes.Transparent;
-            polygon.Attribute.Pen = new Pen(Brushes.Blue, 1);
-            polygon.Attribute.Id = -1;
-            polygon.IsComple = true;
-            polygon.Render();
-            ctx.ImageView.AddVisual(polygon);
+            var points = models.Select(item => new Point((int)item.PosX, (int)item.PosY)).ToList();
+            AlgorithmResultOverlay.AddPolygon(ctx.ImageView.EditorContext.DrawEditorContext,
+                GrahamScan.ComputeConvexHull(points).ToList(), new Pen(Brushes.Blue, 1), AlgorithmResultOverlay.FovTag);
         }
 
         public override void GenText(IProcessExecutionContext ctx, System.Windows.Documents.Paragraph paragraph, System.Windows.Media.Brush foreground, double fontSize)

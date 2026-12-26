@@ -24,7 +24,7 @@ One row represents one workflow execution attempt.
 
 `archived_flag`: `-2 Failed`, `-1 NotArchived`, `0 Pending`, `1 Archived`.
 
-Prefer `QueryFlowExecutionStats` for application-local period statistics. The following SQL selects today in the database session time zone; for a different period or time zone, substitute explicit start/end timestamps:
+The following SQL selects today in the database session time zone. For a different period or time zone, supply explicit start and end timestamps.
 
 ```sql
 SELECT result_code, COUNT(*) AS execution_count, AVG(total_time) AS avg_duration_ms
@@ -39,7 +39,7 @@ ORDER BY result_code
 
 These normally reference batch `id` through `batch_id`:
 
-- `t_scgd_measure_result_img`: image paths/data, electrical values, device/result state, and duration.
+- `t_scgd_measure_result_img` stores image paths, frame data, device and result status, and duration. Check the schema before querying `nd_port`, `smu_data_id`, `i_result`, or `v_result`. Older databases may lack these service columns, and local image capture leaves them unset.
 - `t_scgd_measure_result_smu`: single SMU source and measured voltage/current values.
 - `t_scgd_measure_result_smu_scan`: SMU sweep setup plus JSON voltage/current arrays.
 - `t_scgd_measure_result_sensor`: generic sensor command and text result.

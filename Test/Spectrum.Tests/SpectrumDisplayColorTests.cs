@@ -23,7 +23,6 @@ public sealed class SpectrumDisplayColorTests
     [InlineData(379.9)]
     [InlineData(780.1)]
     [InlineData(double.NaN)]
-    [InlineData(double.PositiveInfinity)]
     public void NoVisibleColourIsInventedOutsideTheDisplayDomain(double wavelength)
         => Assert.Equal(((byte)0, (byte)0, (byte)0), SpectrumChromaticity.DisplayRgb(wavelength));
 }

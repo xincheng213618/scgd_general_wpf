@@ -2,13 +2,14 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:display="clr-namespace:ColorVision.ImageEditor"
         xmlns:local="clr-namespace:ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.SFR"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
         Title="{display:DisplayText Key='斜边清晰度 · SFR / MTF'}" Width="1180" Height="820" MinWidth="880" MinHeight="640"
         WindowStartupLocation="CenterOwner">
     <Window.Resources>
-        <Style TargetType="Button"><Setter Property="Padding" Value="12,6"/><Setter Property="Margin" Value="4,0"/></Style>
-        <Style TargetType="DataGrid"><Setter Property="IsReadOnly" Value="True"/><Setter Property="AutoGenerateColumns" Value="False"/><Setter Property="CanUserAddRows" Value="False"/><Setter Property="HeadersVisibility" Value="Column"/><Setter Property="GridLinesVisibility" Value="Horizontal"/><Setter Property="SelectionUnit" Value="CellOrRowHeader"/><Setter Property="ClipboardCopyMode" Value="IncludeHeader"/><Setter Property="RowHeight" Value="32"/></Style>
+        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Padding" Value="12,6"/><Setter Property="Margin" Value="4,0"/></Style>
+        <Style TargetType="DataGrid" BasedOn="{StaticResource {x:Type DataGrid}}"><Setter Property="IsReadOnly" Value="True"/><Setter Property="AutoGenerateColumns" Value="False"/><Setter Property="CanUserAddRows" Value="False"/><Setter Property="HeadersVisibility" Value="Column"/><Setter Property="GridLinesVisibility" Value="Horizontal"/><Setter Property="SelectionUnit" Value="CellOrRowHeader"/><Setter Property="ClipboardCopyMode" Value="IncludeHeader"/><Setter Property="RowHeight" Value="32"/></Style>
     </Window.Resources>
-    <Grid Margin="16" Background="{DynamicResource {x:Static SystemColors.WindowBrushKey}}">
+    <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
             <RowDefinition Height="8"/><RowDefinition Height="255"/><RowDefinition Height="Auto"/>
@@ -22,7 +23,7 @@
                 <TextBlock x:Name="SourceText" Margin="0,4,8,0" TextWrapping="Wrap"/>
             </StackPanel>
         </DockPanel>
-        <Border Grid.Row="1" BorderBrush="{DynamicResource {x:Static SystemColors.ControlDarkBrushKey}}" BorderThickness="0,0,0,1" Padding="0,0,0,10" Margin="0,0,0,10">
+        <Border Grid.Row="1" BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="0,0,0,1" Padding="0,0,0,10" Margin="0,0,0,10">
             <TextBlock x:Name="StatusText" Text="{display:DisplayText Key='正在分析固定图像快照...'}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
         </Border>
         <Grid Grid.Row="2">

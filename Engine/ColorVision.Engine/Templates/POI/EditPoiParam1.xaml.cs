@@ -371,37 +371,6 @@ namespace ColorVision.Engine.Templates.POI
             }
         }
 
-        private void Button_UpdateVisualLayout_Click(object sender, RoutedEventArgs e)
-        {
-            UpdateVisualLayout(true);
-        }
-        private void UpdateVisualLayout(bool IsLayoutUpdated)
-        {
-            foreach (var item in DefaultPoint)
-            {
-                if (item is DVDatumCircle visualDatumCircle)
-                {
-                    visualDatumCircle.Attribute.Radius = 5 / Zoombox1.ContentMatrix.M11;
-                }
-            }
-
-            if (drawingVisualDatum != null && drawingVisualDatum is IDrawingVisualDatum Datum)
-            {
-                Datum.Pen.Thickness = 1 / Zoombox1.ContentMatrix.M11;
-                Datum.Render();
-            }
-
-            if (IsLayoutUpdated)
-            {
-                foreach (var item in DrawingVisualLists)
-                {
-                    item.Pen = new Pen(Brushes.Red, 1 / Zoombox1.ContentMatrix.M11);
-                    item.Render();
-                }
-            }
-        }
-
-
         private void Button1_Click(object sender, RoutedEventArgs e)
         {
             using var openFileDialog = new System.Windows.Forms.OpenFileDialog();
@@ -1494,11 +1463,6 @@ namespace ColorVision.Engine.Templates.POI
             {
                 MessageBox.Show(ex.Message);
             }
-        }
-
-        private void SetKBLocal_Click(object sender, RoutedEventArgs e)
-        {
-
         }
 
         private bool _hasKeyboardResult;

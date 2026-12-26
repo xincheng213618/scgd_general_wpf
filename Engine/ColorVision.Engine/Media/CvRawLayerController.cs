@@ -108,40 +108,82 @@ namespace ColorVision.Engine.Media
 
         public ImageLayerDescriptor? DefaultLayer { get; private set; }
 
+        internal static bool PrefersTrueColor(ImageView view) =>
+            (view.ViewBitmapSource == null ? null : view.UserSelectedLayerId) switch
+            {
+                "cie-srgb" => true,
+                "composite" => false,
+                _ => CvcieDisplayConfig.Current.EnableTrueColor,
+            };
+
+        internal ImageLayerDescriptor? PreferredTrueColorLayer =>
+            PrefersTrueColor(_imageView) ? Layers.FirstOrDefault(layer => layer.Id == "cie-srgb") : null;
+
         public static CvRawLayerController Create(ImageView imageView, string filePath, bool isCie, int channelCount, int bpp,
             bool hasRgbLayers, string displayedLayerId, CvcieFileRevision? fileRevision = null, CvcieAssociatedSource? associatedSource = null)
         {
             return new CvRawLayerController(imageView, filePath, isCie,
-                BuildLayers(isCie, channelCount, bpp, hasRgbLayers, bgrSource: !isCie && bpp == 8), displayedLayerId,
+                BuildLayers(isCie ? "CVCIE" : "CVRAW", isCie ? channelCount : 0, bpp, hasRgbLayers, bgrSource: !isCie && bpp == 8), displayedLayerId,
                 fileRevision: fileRevision, associatedSource: associatedSource);
         }
 
         public static CvRawLayerController CreateLive(ImageView imageView, CVCIEFile xyz, WriteableBitmap source, string displayedLayerId)
         {
-            return new CvRawLayerController(imageView, string.Empty, true, BuildLayers(true, xyz.Channels, xyz.Bpp, false), displayedLayerId, xyz, source);
+            string format = ImageLayerDescriptor.GetFileFormatLabel(imageView.ImageContent?.FilePath) ?? "CVCIE";
+            return new CvRawLayerController(imageView, string.Empty, true, BuildLayers(format, xyz.Channels, xyz.Bpp, false), displayedLayerId, xyz, source);
         }
 
         internal static CvRawLayerController CreateCalibratedRaw(ImageView imageView, string path, RawColorMeasurementSource source,
             string displayedLayerId, BitmapSource? sourcePixels, bool includeSrgb)
         {
-            var layers = BuildLayers(true, source.Channels, 32, source.Channels >= 3, includeSrgb,
+            string format = ImageLayerDescriptor.GetFileFormatLabel(path) ?? "CVRAW";
+            var layers = BuildLayers(format, source.Channels, 32, source.Channels >= 3, includeSrgb,
                 bgrSource: sourcePixels == null ? source.Bpp == 8 : IsBgrFormat(sourcePixels.Format));
             return new CvRawLayerController(imageView, path, false, layers, displayedLayerId, liveSource: sourcePixels, rawColor: source);
         }
 
         internal static CvRawLayerController CreateCapturedRaw(ImageView imageView, LocalCameraPreview capture, CVCIEFile? xyz,
-            RawColorMeasurementSource? rawColor, string displayedLayerId)
+            RawColorMeasurementSource? rawColor)
         {
             int cieChannels = xyz?.Channels ?? rawColor?.Channels ?? 0;
-            var layers = BuildLayers(cieChannels > 0, cieChannels, xyz?.Bpp ?? 32, capture.Metadata.Channels >= 3,
+            var layers = BuildLayers("CVRAW", cieChannels, xyz?.Bpp ?? 32, capture.Metadata.Channels >= 3,
                 bgrSource: IsBgrFormat(capture.Bitmap.Format));
-            return new CvRawLayerController(imageView, capture.RawFilePath, false, layers, displayedLayerId, xyz, capture.Bitmap, rawColor);
+            return new CvRawLayerController(imageView, capture.RawFilePath, false, layers, "composite", xyz, capture.Bitmap, rawColor);
+        }
+
+        // Keep the frozen RAW as the default until the requested true-color display is ready.
+        internal async Task<WriteableBitmap?> PrepareCaptureTrueColorAsync(CancellationToken token)
+        {
+            if (PreferredTrueColorLayer is not { } layer) return null;
+            var config = CvcieDisplayConfig.Current;
+            var mode = config.BrightnessMode;
+            double white = config.ReferenceWhiteLuminance;
+            try
+            {
+                var (source, display, _) = await PrepareLayerAsync(() => LoadLayerAsync(layer, mode, white, token), token);
+                token.ThrowIfCancellationRequested();
+                if (!PrefersTrueColor(_imageView)) return null;
+                CacheSrgb(source, mode, white);
+                DefaultLayer = _lastSuccessfulLayer = layer;
+                return display;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Log.Warn($"采集图层 {layer.Id} 显示失败，回退原图：{_filePath}", ex);
+                return null;
+            }
         }
 
         internal static long GetDisplayBitmapBytes(int width, int height, int bitsPerPixel)
             => (((long)width * bitsPerPixel + 31) / 32) * 4 * height;
 
         internal static bool TryGetStreamedRawFormat(CVCIEFile image, out PixelFormat format)
+            => TryGetPackedRawFormat(image, out format)
+                && image.Cols <= MediaHelper.RawDisplayStagingBytes / (format.BitsPerPixel / 8)
+                && EditableBitmapCopy.ShouldCopyInBackground(image.Cols, image.Rows, format.BitsPerPixel);
+
+        internal static bool TryGetPackedRawFormat(CVCIEFile image, out PixelFormat format)
         {
             format = (image.Channels, image.Bpp) switch
             {
@@ -153,10 +195,8 @@ namespace ColorVision.Engine.Media
             };
             if (format == default || image.Rows <= 0 || image.Cols <= 0) return false;
             int bytesPerPixel = format.BitsPerPixel / 8;
-            return image.Cols <= MediaHelper.RawDisplayStagingBytes / bytesPerPixel
-                && (long)image.Rows * image.Cols <= Array.MaxLength / bytesPerPixel
-                && GetDisplayBitmapBytes(image.Cols, image.Rows, format.BitsPerPixel) <= int.MaxValue
-                && EditableBitmapCopy.ShouldCopyInBackground(image.Cols, image.Rows, format.BitsPerPixel);
+            return (long)image.Rows * image.Cols <= Array.MaxLength / bytesPerPixel
+                && GetDisplayBitmapBytes(image.Cols, image.Rows, format.BitsPerPixel) <= int.MaxValue;
         }
 
         internal static CvcieDisplaySource LoadSourceForDisplay(string filePath, out bool usesLuminance, out WriteableBitmap? bitmap,
@@ -561,9 +601,6 @@ namespace ColorVision.Engine.Media
         public void CacheSrgb(WriteableBitmap bitmap, CvcieBrightnessMode mode, double white)
             => StoreCache("cie-srgb", bitmap, mode, white);
 
-        internal void CacheLayer(string layerId, WriteableBitmap bitmap, CvcieBrightnessMode mode, double white)
-            => StoreCache(layerId, bitmap, mode, white);
-
         private void StoreCache(string layerId, WriteableBitmap bitmap, CvcieBrightnessMode mode, double white)
         {
             if (layerId != "cie-srgb" && layerId is not ("cie-x" or "cie-y" or "cie-z")) return;
@@ -667,7 +704,7 @@ namespace ColorVision.Engine.Media
             return CreateFrozenDisplayBitmap(mat);
         }
 
-        internal static WriteableBitmap LoadRawCieChannel(RawColorMeasurementSource source, int index, CancellationToken token)
+        private static WriteableBitmap LoadRawCieChannel(RawColorMeasurementSource source, int index, CancellationToken token)
         {
             int channel = source.Channels == 1 ? 0 : index;
             if (!source.TryGetCachedChannel(channel, out var samples))
@@ -749,16 +786,26 @@ namespace ColorVision.Engine.Media
             return bitmap;
         }
 
-        private static IReadOnlyList<ImageLayerDescriptor> BuildLayers(bool hasCieLayers, int channelCount, int bpp, bool hasRgbLayers,
+        private static IReadOnlyList<ImageLayerDescriptor> BuildLayers(string format, int cieChannels, int bpp, bool hasRgbLayers,
             bool includeSrgb = true, bool bgrSource = false)
         {
+            string measurement = cieChannels switch
+            {
+                >= 3 => LocalizedText.Get("可测亮度和色度（CIE XYZ）"),
+                1 => LocalizedText.Get("仅可测亮度（CIE Y）"),
+                _ => LocalizedText.Get("无可用的 CIE 测量数据"),
+            };
+            string label = format switch { "CVRAW" => "RAW", "CVCIE" => "CIE", _ => format };
+            if (cieChannels > 0 && format != "CVCIE") label += "+";
             List<ImageLayerDescriptor> layers = new()
             {
                 new ImageLayerDescriptor
                 {
                     Id = "composite",
-                    DisplayName = "Composite",
+                    DisplayName = label,
+                    SourceDescription = $"{format} · {measurement}",
                     Kind = ImageLayerKind.Composite,
+                    RememberOnImageChange = true,
                 }
             };
 
@@ -767,22 +814,23 @@ namespace ColorVision.Engine.Media
                 layers.AddRange(CreateRgbLayers(bgrSource));
             }
 
-            if (!hasCieLayers)
+            if (cieChannels == 0)
             {
                 return layers;
             }
 
-            if (includeSrgb && CvcieSrgbRenderer.Supports(channelCount, bpp))
+            if (includeSrgb && CvcieSrgbRenderer.Supports(cieChannels, bpp))
             {
                 layers.Add(new ImageLayerDescriptor
                 {
                     Id = "cie-srgb",
                     DisplayName = LocalizedText.Get("真彩 sRGB（XYZ）"),
                     Kind = ImageLayerKind.Derived,
+                    RememberOnImageChange = true,
                 });
             }
 
-            if (channelCount >= 3)
+            if (cieChannels >= 3)
             {
                 layers.Add(new ImageLayerDescriptor
                 {
@@ -803,7 +851,7 @@ namespace ColorVision.Engine.Media
                     Kind = ImageLayerKind.Derived,
                 });
             }
-            else if (channelCount == 1)
+            else if (cieChannels == 1)
             {
                 layers.Add(new ImageLayerDescriptor
                 {

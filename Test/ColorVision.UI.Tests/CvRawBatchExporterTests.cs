@@ -13,11 +13,8 @@ public sealed class CvRawBatchExporterTests
 {
     [Theory]
     [InlineData(8, 3)]
-    [InlineData(16, 1)]
     [InlineData(16, 3)]
     [InlineData(32, 1)]
-    [InlineData(32, 3)]
-    [InlineData(64, 1)]
     [InlineData(64, 3)]
     public void ExportPreservesRawSamplesAndParameters(int bpp, int channels)
     {

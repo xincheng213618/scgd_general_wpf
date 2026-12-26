@@ -4,6 +4,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Exports.Lux;
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.Black;
 using ProjectARVRPro.Process.Chessboard;
 using ProjectARVRPro.Process.KeyedResults;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
@@ -37,6 +38,7 @@ internal static class SzCsvProjector
         var rows = new List<ObjectiveTestCsvRow>();
         var chessboards = ReadChessboardSnapshots(flowResults);
         var mtfSnapshots = LuxMtfCsvProjection.ReadSnapshots(flowResults);
+        var fixedAxisScreens = LuxCsvProjector.ReadFixedAxisScreens(flowResults);
         object? white = KeyedTestResultDictionary.TryGetValue(result.LuminanceChromaticityTestResults, "White", out var keyedWhite)
             ? keyedWhite : result.W255TestResult;
         object? fov = (object?)FieldOfViewCompatibility.FindKeyedWhite(result) ?? result.W51TestResult;
@@ -51,14 +53,16 @@ internal static class SzCsvProjector
         {
             if (property.Name is nameof(ObjectiveTestResult.W255TestResult) or nameof(ObjectiveTestResult.W51TestResult))
                 continue;
-            if (property.Name == nameof(ObjectiveTestResult.BlackTestResult) && result.HasKeyedBlackResult())
+            if (property.Name == nameof(ObjectiveTestResult.BlackTestResult)
+                && KeyedTestResultDictionary.HasValue(result.BlackTestResults, BlackProcessConfig.DefaultKey))
                 continue;
             if (property.Name == nameof(ObjectiveTestResult.ChessboardTestResult)
                 && (chessboards.ContainsKey("Chessboard") || KeyedTestResultDictionary.TryGetValue(result.ChessboardTestResults, "Chessboard", out _)))
                 continue;
             if (property.Name == nameof(ObjectiveTestResult.DemuraTestResults))
                 continue; // File payloads are not measurement rows.
-            if (property.Name is nameof(ObjectiveTestResult.StrayLightTestResults) or nameof(ObjectiveTestResult.MTFHV0478_5TestResults))
+            if (property.Name is nameof(ObjectiveTestResult.StrayLightTestResults) or nameof(ObjectiveTestResult.MTFHV0478_5TestResults)
+                or nameof(ObjectiveTestResult.CustomMTFTestResults))
                 continue; // SZ exports these results explicitly.
 
             object? value = property.GetValue(result);
@@ -67,23 +71,22 @@ internal static class SzCsvProjector
             string screen = property.GetCustomAttribute<DisplayNameAttribute>()?.DisplayName ?? property.Name;
             if (value is IDictionary dictionary)
             {
-                foreach (DictionaryEntry entry in dictionary)
+                foreach (var (key, source) in ObjectiveTestCsvRowCollector.EnumerateScreens(result, dictionary, fixedAxisScreens))
                 {
-                    string key = entry.Key.ToString() ?? string.Empty;
                     if (property.Name == nameof(ObjectiveTestResult.ChessboardTestResults) && chessboards.ContainsKey(key.Trim()))
                         continue;
                     if (property.Name == nameof(ObjectiveTestResult.LuminanceChromaticityTestResults) && KeyedTestResultDictionary.IsKey(key, "White"))
                         continue;
                     if (property.Name == nameof(ObjectiveTestResult.FieldOfViewTestResults))
                     {
-                        if (!ReferenceEquals(entry.Value, fov))
-                            CollectFov(entry.Value, null, key, rows);
+                        if (!ReferenceEquals(source, fov))
+                            CollectFov(source, null, key, rows);
                         continue;
                     }
 
                     // Snapshot keys identify the process output even when the report aliases its screen name.
                     LuxMtfCsvSnapshot? snapshot = mtfSnapshots.GetValueOrDefault((typeof(MTFHV058TestResult), key.Trim(), 0));
-                    AddObject(entry.Value, MapScreen(key), rows, snapshot);
+                    AddObject(source, MapScreen(key), rows, snapshot);
                 }
             }
             else if (value is IList list)
@@ -109,6 +112,7 @@ internal static class SzCsvProjector
         if (result.MTFHV0478_5TestResults is { } mtfResults)
             foreach (var (key, value) in mtfResults)
                 rows.AddRange(ObjectiveTestCsvRowCollector.FromObject(value, key));
+        ObjectiveTestResultCsvExporter.AddCustomMtfRows(result, rows);
         return rows;
     }
 
@@ -291,6 +295,8 @@ internal static class SzCsvProjector
             rows.Add(ItemRow(center.OptCenterXTilt, screen, "Tilt_x", "degree", 1));
             rows.Add(ItemRow(center.OptCenterYTilt, screen, "Tilt_y", "degree", 1));
             rows.Add(ItemRow(center.OptCenterRotation, screen, "Rotation", "degree", 1));
+            if (center.OptCenterX != null) rows.Add(ItemRow(center.OptCenterX, screen, nameof(center.OptCenterX), "px", 1));
+            if (center.OptCenterY != null) rows.Add(ItemRow(center.OptCenterY, screen, nameof(center.OptCenterY), "px", 1));
             return;
         }
 
@@ -299,6 +305,11 @@ internal static class SzCsvProjector
             string name = row.TestItem.Trim() switch
             {
                 "Center_Lunimance" or "CenterLuminance" or "CenterLunimance" => "Center_Luminance",
+                SzCsvSchema.CenterU + "'" => SzCsvSchema.CenterU,
+                SzCsvSchema.CenterV + "'" => SzCsvSchema.CenterV,
+                "Color_Center_RMS_To_D65(Δu'v')" => "Color_Center_RMS_To_D65(DeltaUV)",
+                var point when point.EndsWith("(u')", StringComparison.Ordinal) => point[..^4] + "(u)",
+                var point when point.EndsWith("(v')", StringComparison.Ordinal) => point[..^4] + "(v)",
                 "Conlor_Uniformity(Δu'v'max)" or "ColorUniformity" => "Color_Uniformity(uv_max)",
                 "Luminance_Uniformity(min/max*100%)" or "LuminanceUniformity" => "Luminance_Uniformity(min_max_100)",
                 "HorizontalTVDistortion" => "SMIA_TV_Distortion_Horizontal",

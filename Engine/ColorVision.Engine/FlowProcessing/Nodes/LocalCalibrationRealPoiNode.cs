@@ -66,7 +66,8 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         private protected override float[]? ResolveZeroExposureFallback(CVStartCFC action, LocalFlowFrame sourceFrame, MySqlConnectedEndpoint? endpoint)
         {
             if (endpoint == null || sourceFrame.Metadata.Exposure.Length == 0 || sourceFrame.Metadata.Exposure.Any(value => value != 0)) return null;
-            if (!TryGetInputMasterResult(action, 0, out int imageMasterId, out _, out _) || imageMasterId <= 0) return null;
+            if (!TryGetInputMasterResult(action, 0, out int imageMasterId, out int type, out _) || imageMasterId <= 0
+                || type == (int)ViewResultAlgType.KB_Raw) return null;
 
             MeasureResultImgModel? imageResult = MeasureImgResultDao.ReadResult(endpoint, imageMasterId);
             return ReadExposureFromImageResultParams(imageResult?.Params);
@@ -107,8 +108,9 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             MySqlConnectedEndpoint? endpoint = LocalFlowResultPersistence.ResolveEndpoint(action);
             _ = TryGetInputMasterResult(action, 1, out int poiInputMasterId, out int poiInputResultType, out _);
             CVStartCFC pointInput = GetInputActionSnapshot(action, 1) ?? action;
+            TryGetCurrentInputImageFrame(action, out _, out _, out var inputFrame);
             var (layout, pointSet) = LocalRealPoiInputResolver.ResolveInput(action, pointInput, poiInputMasterId, poiInputResultType,
-                InputPortNames[0], endpoint);
+                InputPortNames[0], endpoint, inputFrame);
             bool useInputColor = string.IsNullOrWhiteSpace(CalibTempName);
             using LocalCalibrationExecution execution = ExecuteCalibrationCore(action, useInputColor, endpoint, requireColor: true);
             if (!execution.Frame.HasCie && execution.Frame.ColorCalibration == null)
@@ -120,7 +122,8 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             MySqlConnectedEndpoint? database = persist
                 ? endpoint ?? throw new InvalidOperationException("保存校正与实时 POI 需要连接 MySQL。")
                 : null;
-            bool writeCalibration = database != null && !useInputColor && !HasMatchingRawResult(action, execution.Frame, database);
+            bool writeCalibration = database != null && !useInputColor
+                && (parameters.Keyboard != null || !HasMatchingRawResult(action, execution.Frame, database));
             if (writeCalibration)
                 execution.OwnResultFrame();
             Stopwatch stopwatch = Stopwatch.StartNew();
@@ -128,19 +131,19 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             IReadOnlyList<NinePointBlockCalibrationPoint>? calibrationPoints = null;
             using (LocalFlowFrameLease frame = execution.Frame.Acquire())
             {
-                PoiParam poi = LocalNinePointPoiCalibration.ApplyIfEnabled(EnableNinePointCalibration, parameters.Poi, seeds =>
+                PoiParam poi = LocalNinePointPoiCalibration.ApplyIfEnabled(EnableNinePointCalibration && parameters.Keyboard == null, parameters.Poi, seeds =>
                 {
                     HImage image = LocalFindLuminousAreaNode.CreateBorrowedImage(frame);
                     calibrationPoints = FlowNodeTiming.Run("NinePointCalibration", () =>
                         NinePointBlockCalibrator.Refine(image, seeds, new NinePointBlockCalibrationOptions(), action.RuntimeResources.StopToken));
                     return calibrationPoints;
                 });
-                result = LocalPoiCalculator.Calculate(frame, poi, endpoint);
+                result = parameters.Keyboard?.Measure(frame) ?? LocalPoiCalculator.Calculate(frame, poi, endpoint);
             }
             stopwatch.Stop();
             int correctedCount = calibrationPoints?.Count(point => point.Success) ?? 0;
             int poiTime = checked((int)Math.Min(stopwatch.ElapsedMilliseconds, int.MaxValue));
-            ViewResultAlgType resultType = LocalPoiCalculator.ResolveResultType(execution.Frame.Metadata.Channels);
+            ViewResultAlgType resultType = parameters.ResultType(execution.Frame.Metadata.Channels);
             string? rawFilePath = NullIfEmpty(execution.Frame.CvRawFilePath);
             action.RuntimeResources.StopToken.ThrowIfCancellationRequested();
 

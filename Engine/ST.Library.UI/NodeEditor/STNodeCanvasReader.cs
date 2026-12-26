@@ -15,12 +15,6 @@ namespace ST.Library.UI.NodeEditor;
 /// </summary>
 internal static class STNodeCanvasReader
 {
-    private const int MaximumNodeCount = 10_000;
-    private const int MaximumConnectionCount = 100_000;
-    private const int MaximumNodeDataLength = 16 * 1024 * 1024;
-    private const long MaximumTotalNodeDataLength = 128L * 1024 * 1024;
-    private const int MaximumCompressedGraphLength = 160 * 1024 * 1024;
-    private const int MaximumDecompressedGraphLength = 160 * 1024 * 1024;
     private static readonly uint[] Crc32Table = CreateCrc32Table();
 
     internal sealed class Document
@@ -85,24 +79,19 @@ internal static class STNodeCanvasReader
             throw new InvalidDataException("画布视图参数无效");
         }
 
-        int nodeCount = ReadCount(ref body, MaximumNodeCount, "节点");
+        int nodeCount = ReadCount(ref body, STNodeConstant.MaximumNodeCount, "节点");
         var options = new List<STNodeOption>();
         var indexedOptions = new HashSet<STNodeOption>();
         STNodeLegacyConnections legacyConnections = null;
         var portLayouts = new (bool HasSavedLayout, bool HasLegacyPlaceholder)[nodeCount];
-        var nodeIds = new HashSet<Guid>();
-        long totalNodeDataLength = 0;
         for (int i = 0; i < nodeCount; i++)
         {
             int nodeDataLength = ReadInt32(ref body);
-            if (nodeDataLength <= 0 || nodeDataLength > MaximumNodeDataLength)
+            if (nodeDataLength <= 0 || nodeDataLength > body.Length)
             {
                 throw new InvalidDataException(
                     $"第 {i + 1} 个节点数据长度无效：{nodeDataLength}");
             }
-            totalNodeDataLength += nodeDataLength;
-            if (totalNodeDataLength > MaximumTotalNodeDataLength)
-                throw new InvalidDataException("节点数据总长度超过限制");
 
             STNode node;
             try
@@ -124,11 +113,13 @@ internal static class STNodeCanvasReader
                     ex);
             }
             document.Nodes.Add(node);
-            if (!nodeIds.Add(node.Guid)) throw new InvalidDataException("流程中存在重复的结点标识。");
         }
 
-        var legacyPlaceholderIds = legacyConnections?.Nodes.Where(span => span.InputCount < 0)
-            .Select(span => span.NodeId).ToHashSet();
+        bool legacy = legacyConnections == null && !portLayouts.Any(item => item.HasSavedLayout || item.HasLegacyPlaceholder);
+        foreach (var (index, id) in STNodeSavedState.GetDuplicateIdRepairs(document.Nodes.Select(node => node.Guid), legacy))
+            document.Nodes[index].RegenerateGuid(id);
+
+        var legacyPlaceholderIds = legacyConnections?.GetPlaceholderIds();
         bool archiveOriginalConnections = false;
         for (int i = 0; i < document.Nodes.Count; i++)
         {
@@ -151,7 +142,7 @@ internal static class STNodeCanvasReader
 
         int connectionCount = ReadCount(
             ref body,
-            MaximumConnectionCount,
+            STNodeConstant.MaximumConnectionCount,
             "连接");
         // Nearby port indices often differ only by a few bits. Hash the two indices as a pair.
         var connectionKeys = new HashSet<(int Output, int Input)>();
@@ -188,27 +179,47 @@ internal static class STNodeCanvasReader
 
         if (packedConnections != null)
             legacyConnections = STNodeLegacyConnections.Capture(document.Nodes, packedConnections);
-        if (legacyConnections != null && !legacyConnections.TryRestore(document.Nodes, document.Connections))
-            foreach (STMissingNode node in document.Nodes.OfType<STMissingNode>()) node.LegacyConnections = legacyConnections;
+        if (legacyConnections != null)
+        {
+            var byId = document.Nodes.ToDictionary(node => node.Guid);
+            var existing = document.Connections.Select(connection => (connection.Output, connection.Input)).ToHashSet();
+            var pending = legacyConnections.Restore<STNodeOption>(
+                id => byId.TryGetValue(id, out var node) && node is not STMissingNode { HasSavedPortLayout: false }
+                    ? (node.GetAllInputOptions(), node.GetAllOutputOptions()) : default,
+                option => option == STNodeOption.Empty,
+                (output, input) =>
+                {
+                    if (output.IsInput || !input.IsInput || output.Owner == input.Owner || output == STNodeOption.Empty || input == STNodeOption.Empty)
+                        throw new InvalidDataException("旧流程连线方向无效。");
+                    if (existing.Add((output, input))) document.Connections.Add(new Connection(output, input));
+                });
+            foreach (STMissingNode node in document.Nodes.OfType<STMissingNode>()) node.LegacyConnections = pending;
+            if (pending != null)
+            {
+                foreach (var span in pending.Nodes)
+                    if (byId.TryGetValue(span.NodeId, out var node)) node.HasArchivedPorts = true;
+            }
+        }
 
         return document;
     }
 
     private static ArraySegment<byte> ReadCompressed(Stream stream)
     {
+        int maximumLength = STNodeConstant.MaximumCanvasBytes - STNodeConstant.NodeFlag.Length - 1;
         if (stream is MemoryStream memory && memory.GetType() == typeof(MemoryStream)
             && memory.TryGetBuffer(out ArraySegment<byte> buffer))
         {
             int position = (int)memory.Position;
             int remaining = buffer.Count - position;
-            if ((uint)remaining <= MaximumCompressedGraphLength)
+            if ((uint)remaining <= maximumLength)
             {
                 memory.Position = memory.Length;
                 return buffer.Slice(position, remaining);
             }
         }
 
-        return ReadBounded(stream, MaximumCompressedGraphLength, "压缩流程数据超过限制");
+        return ReadBounded(stream, maximumLength, "压缩流程数据超过限制");
     }
 
     private static ArraySegment<byte> ReadBounded(Stream stream, int maximumLength, string limitMessage)
@@ -245,7 +256,7 @@ internal static class STNodeCanvasReader
             input,
             CompressionMode.Decompress,
             leaveOpen: true);
-        ArraySegment<byte> decompressed = ReadBounded(gzip, MaximumDecompressedGraphLength, "解压后的流程数据超过限制");
+        ArraySegment<byte> decompressed = ReadBounded(gzip, STNodeConstant.MaximumCanvasBytes, "解压后的流程数据超过限制");
 
         ReadOnlySpan<byte> trailer = compressed.AsSpan(compressed.Count - 8);
         uint expectedCrc = BitConverter.ToUInt32(trailer);

@@ -1,5 +1,4 @@
 ﻿using ColorVision.Engine.Messages;
-using ColorVision.Database;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Camera.Templates.CameraRunParam;
 using ColorVision.Engine.Services.Devices.Camera.Templates.AutoFocus;
@@ -305,13 +304,25 @@ namespace ColorVision.Engine.Services.Devices.Camera
             LocalAutoFocusSettings settings;
             try
             {
-                settings = LocalAutoFocusSettings.FromTemplate(template, PhyCamera?.Config.MotorConfig ?? Config.MotorConfig) with { FineOnly = fineOnly };
+                settings = LocalAutoFocusSettings.FromTemplate(template, PhyCamera?.Config.MotorConfig ?? Config.MotorConfig, DisplayConfig) with { FineOnly = fineOnly };
             }
             catch (Exception ex) { return RunLocalCommand("AutoFocus", () => throw ex); }
             return StartLocalAutoFocus(settings, stop, captureEvidence, $"Template Name={template.Name} Id={template.Id}");
         }
 
-        private MsgRecord StartLocalAutoFocus(LocalAutoFocusSettings settings, CancellationToken stop, bool captureEvidence, string source, bool panelResult = false)
+        internal MsgRecord RunPanelVidRangeFocus(CancellationToken stop)
+        {
+            VidRangeFocusPlan plan;
+            try
+            {
+                var motor = LocalMotorSettings.FromConfig(PhyCamera?.Config.MotorConfig ?? Config.MotorConfig);
+                plan = VidRangeFocusPlan.Create(DisplayConfig.VidRangeFocus, motor);
+            }
+            catch (Exception ex) { return RunLocalCommand("AutoFocus", () => throw ex); }
+            return StartLocalAutoFocus(plan, stop, captureEvidence: false, "Source=PanelVidRange", panelResult: true);
+        }
+
+        private MsgRecord StartLocalAutoFocus(LocalFocusSettings settings, CancellationToken stop, bool captureEvidence, string source, bool panelResult = false)
         {
             float exposure = (float)(Config.CameraMode == CameraMode.CV_MODE ? DisplayConfig.ExpTimeR : DisplayConfig.ExpTime);
             float gain = DisplayConfig.Gain;
@@ -371,11 +382,11 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         internal bool HasVisibleCameraView => _view is { IsVisible: true, Current: ViewCamera };
 
-        internal LocalAutoFocusResult ExecuteLocalAutoFocus(LocalAutoFocusSettings settings, float exposure, float gain,
+        internal LocalAutoFocusResult ExecuteLocalAutoFocus(LocalFocusSettings settings, float exposure, float gain,
             CancellationToken stop = default, bool showProgress = false, List<KeyValuePair<int, double>>? evidenceSamples = null,
             bool previewBestPosition = false)
         {
-            settings = settings.WithCameraPreferences(DisplayConfig);
+            if (settings is LocalAutoFocusSettings legacy) settings = legacy.WithCameraPreferences(DisplayConfig);
             // Preview delivery coalesces frames. Tag the whole ROI run, not just its first callback.
             Guid? focusRoiSession = settings.UseHardwareFocusRoiTest ? Guid.NewGuid() : null;
             Action<LocalAutoFocusFrame>? preview = showProgress ? source =>
@@ -444,7 +455,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
         {
             CameraRunParam parameters = BuildLocalCameraParameters(calibration: calibration);
             string configuration;
-            try { configuration = LocalCameraAutoExposure.BuildDeviceConfiguration(DisplayConfig); }
+            try { configuration = LocalAutoExposureTemplate.BuildManualConfiguration(DisplayConfig); }
             catch (Exception ex) { return RunLocalCommand("GetAutoExpTime", () => throw ex); }
             return RunLocalCommand("GetAutoExpTime", () =>
             {
@@ -462,16 +473,13 @@ namespace ColorVision.Engine.Services.Devices.Camera
             });
         }
 
-        internal MsgRecord CaptureLocally(double[] exposure, CalibrationParam calibration, bool autoExposure,
-            Func<LocalCameraCaptureRequest, LocalCameraCaptureResult>? captureImage = null)
+        internal MsgRecord CaptureLocally(double[] exposure, CalibrationParam calibration, bool autoExposure)
         {
-            MySqlConnectedEndpoint? endpoint = ResultDatabaseEndpoint;
-            if (!OwnsResultDatabase(endpoint)) endpoint = null;
-            bool connectedWithoutOwnership = endpoint == null && WorkstationConfiguration.ConnectedEndpoint is { IsCurrent: true };
+            var endpoint = WorkstationConfiguration.ConnectedEndpoint;
 
             CameraRunParam parameters = BuildLocalCameraParameters(exposure, calibration);
             string? configuration;
-            try { configuration = autoExposure ? LocalCameraAutoExposure.BuildDeviceConfiguration(DisplayConfig) : null; }
+            try { configuration = autoExposure ? LocalAutoExposureTemplate.BuildManualConfiguration(DisplayConfig) : null; }
             catch (Exception ex) { return RunLocalCommand("GetData", () => throw ex); }
             LocalCameraCaptureRequest request = new()
             {
@@ -482,14 +490,12 @@ namespace ColorVision.Engine.Services.Devices.Camera
             return RunLocalCommand("GetData", () =>
             {
                 EnsureLocalMeasurementConnected(autoConnect: false);
-                LocalCameraCaptureResult capture = captureImage == null ? LocalCameraCaptureService.Capture(request) : captureImage(request);
+                LocalCameraCaptureResult capture = LocalCameraCaptureService.Capture(request);
                 using LocalFlowFrame frame = capture.Frame;
                 MeasureResultImgModel? model = null;
                 string serialNumber = DateTime.Now.ToString("yyyyMMdd'T'HHmmss.fffffff");
                 try
                 {
-                    if (connectedWithoutOwnership)
-                        throw new InvalidOperationException("本地相机未绑定当前数据库，请重新选择相机后取图。");
                     if (endpoint == null)
                         return new { MasterId = 0, MasterResultType = 100 };
 
@@ -502,11 +508,10 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 }
                 finally
                 {
-                    // Live pixels can still be shown when the capture no longer belongs to the visible history.
-                    bool showHistory = model != null && OwnsResultDatabase(endpoint);
-                    PublishLocalPreview(frame, showHistory ? model : null, forceDisplay: true, databaseEndpoint: showHistory ? endpoint : null);
+                    PublishLocalPreview(frame, model, forceDisplay: true);
                 }
-                ResultMessageBus.Default.PublishPersisted(ResultRoutes.Camera, ResultKinds.Image, Code, "GetData", serialNumber, string.Empty, -1, model.Id, 100, endpoint);
+                ResultMessageBus.Default.Publish(new ResultMessage(ResultRoutes.Camera, ResultKinds.Image, Code, "GetData",
+                    serialNumber, string.Empty, -1, new ResultReference(model.Id, 100), model, databaseEndpoint: endpoint));
                 return new { MasterId = model.Id, MasterResultType = 100 };
             });
         }

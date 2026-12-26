@@ -580,6 +580,13 @@ namespace ColorVision.UI.Plugins
             }
         }
 
+        public static PluginManifest? ReadPackageManifestForInstall(string packagePath)
+        {
+            var inspection = Desktop.Marketplace.MarketplacePackagePreflightReader.Read(packagePath);
+            if (!inspection.IsValid) throw new InvalidDataException(inspection.ErrorMessage);
+            return inspection.Manifest;
+        }
+
         public static bool IsPluginPackageFileReady(string? packagePath)
         {
             try

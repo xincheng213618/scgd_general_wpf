@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:cie="clr-namespace:ColorVision.ImageEditor.Cie;assembly=ColorVision.ImageEditor"
         xmlns:properties="clr-namespace:Conoscope.Properties"
-        Title="{x:Static properties:Resources.TitleColorGamutResult}" Height="760" Width="1240" Background="{DynamicResource GlobalBackground}">
+        Title="{x:Static properties:Resources.TitleColorGamutResult}" Height="760" Width="1240" Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}">
     <Grid Margin="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>

@@ -5,10 +5,14 @@ using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
 using ColorVision.UI;
 using Newtonsoft.Json;
+using ProjectARVRPro.Process.KeyedResults.FieldOfView;
+using ProjectARVRPro.Process.MTF;
+using ProjectARVRPro.Process.W51;
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 
 namespace ProjectARVRPro.Process
 {
@@ -21,6 +25,7 @@ namespace ProjectARVRPro.Process
         public IProcess? SelectedProcess => _viewModel.SelectedProcess;
         public bool IsMetaEnabled => _viewModel.IsEnabled;
         internal bool IsEditingProcessType => _viewModel.IsProcessPage;
+        internal IEnumerable<CustomMTFConfig> OtherMtfScreens { get; init; } = [];
 
         public ProcessMetaEditWindow(
             IEnumerable<TemplateModel<FlowParam>> templates,
@@ -50,6 +55,11 @@ namespace ProjectARVRPro.Process
                 editTarget,
                 isMetaNameTaken);
             DataContext = _viewModel;
+            _viewModel.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(ProcessMetaEditViewModel.SelectedProcess))
+                    RefreshDraftConfigPanel();
+            };
         }
 
         private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -58,6 +68,24 @@ namespace ProjectARVRPro.Process
                 CreateTemplateSelector.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
 
             RefreshDraftConfigPanel();
+            if (_viewModel.SelectedOption is { } option) ProcessCards.ScrollIntoView(option);
+        }
+
+        protected override void OnPreviewKeyDown(KeyEventArgs e)
+        {
+            base.OnPreviewKeyDown(e);
+            if (!_viewModel.IsProcessPage) return;
+            if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                ProcessSearch.Focus();
+                ProcessSearch.SelectAll();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape && _viewModel.IsSearching)
+            {
+                _viewModel.ProcessSearchText = string.Empty;
+                e.Handled = true;
+            }
         }
 
         private void Primary_Click(object sender, RoutedEventArgs e)
@@ -132,9 +160,35 @@ namespace ProjectARVRPro.Process
             RefreshDraftConfigPanel();
         }
 
+        private void ClearProcessSearch_Click(object sender, RoutedEventArgs e)
+        {
+            _viewModel.ProcessSearchText = string.Empty;
+            ProcessSearch.Focus();
+        }
+
         private void ProcessType_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            RefreshDraftConfigPanel();
+            // Refreshing ItemsSource temporarily clears the ListBox. Only a new card should replace the draft.
+            if (e.OriginalSource == ProcessCards && ProcessCards.SelectedItem is ProcessTypeOption option)
+            {
+                _viewModel.SelectedOption = option;
+                ProcessCards.ScrollIntoView(option);
+            }
+        }
+
+        private void ShowReference_Click(object sender, RoutedEventArgs e)
+        {
+            if (ReferencePreview.Source is not { } source) return;
+            var preview = new Window
+            {
+                Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Title = $"{_viewModel.SelectedOption?.DisplayName} · {LocalizedText.Get("参考示意图")}",
+                Width = Math.Min(860, ActualWidth * .85), Height = Math.Min(570, ActualHeight * .85),
+                Background = Background, Content = new Image { Source = source, Margin = new Thickness(12) }
+            };
+            ColorVision.Themes.ThemeManagerExtensions.ApplyCaption(preview);
+            preview.PreviewKeyDown += (_, key) => { if (key.Key == Key.Escape) preview.Close(); };
+            preview.ShowDialog();
         }
 
         private void RefreshDraftConfigPanel()
@@ -143,6 +197,18 @@ namespace ProjectARVRPro.Process
                 return;
 
             DraftProcessConfigPanel.Children.Clear();
+            ConfigScroll.ScrollToTop();
+            if (SelectedProcess is CustomMTFProcess mtf)
+            {
+                // Only change this card's draft. The outer Save commits it to the step.
+                DraftProcessConfigPanel.Children.Add(new CustomMTFPanel(mtf, OtherMtfScreens, () =>
+                {
+                    _viewModel.RefreshPreview();
+                    RefreshDraftConfigPanel();
+                }));
+                return;
+            }
+
             object? config = SelectedProcess?.GetProcessConfig();
             if (config == null)
             {
@@ -157,7 +223,8 @@ namespace ProjectARVRPro.Process
                 return;
             }
 
-            DraftProcessConfigPanel.Children.Add(PropertyEditorHelper.GenPropertyEditorControl(config));
+            DraftProcessConfigPanel.Children.Add(PropertyEditorHelper.GenPropertyEditorControl(config,
+                advancedOptions: new PropertyEditorAdvancedOptions(_ => false) { ShowFirstCategoryHeader = false, PropertyLabelWidth = 156 }));
         }
     }
 
@@ -189,8 +256,10 @@ namespace ProjectARVRPro.Process
 
         public ObservableCollection<TemplateModel<FlowParam>> VisibleTemplates { get; } = new();
         public ObservableCollection<string> Categories { get; } = new();
-        public ObservableCollection<string> Subcategories { get; } = new();
-        public ObservableCollection<ProcessTypeOption> VisibleProcesses { get; } = new();
+        public IReadOnlyList<string> Subcategories { get; }
+        public IReadOnlyList<ProcessTypeOption> VisibleProcesses { get; private set; } = [];
+        public int ProcessCardColumns => VisibleProcesses.Count > 0 && VisibleProcesses.All(option => option.Subcategory == ProcessTypeCatalog.MtfSubcategory) ? 3 : 2;
+        private readonly Dictionary<ProcessTypeOption, IProcess> _drafts = new();
 
         public bool IsEditMode { get; }
         public bool ShowMetaFields { get; }
@@ -265,6 +334,32 @@ namespace ProjectARVRPro.Process
         }
         private string _templateSearchText = string.Empty;
 
+        public string ProcessSearchText
+        {
+            get => _processSearchText;
+            set
+            {
+                if (_processSearchText == value) return;
+                // A later query can hide the card the user just chose in this search.
+                if (!IsSearching || SelectedOption != null) _searchSelection = SelectedOption;
+                _processSearchText = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(IsSearching));
+                if (!IsSearching && _searchSelection is { } selected)
+                {
+                    _selectedCategory = selected.Category;
+                    OnPropertyChanged(nameof(SelectedCategory));
+                    OnPropertyChanged(nameof(ShowSubcategories));
+                    RefreshSubcategories(selected.Subcategory);
+                    SelectedOption = selected;
+                }
+                RefreshVisibleProcesses();
+            }
+        }
+        private string _processSearchText = string.Empty;
+        private ProcessTypeOption? _searchSelection;
+        public bool IsSearching => !string.IsNullOrWhiteSpace(ProcessSearchText);
+
         public string? SelectedCategory
         {
             get => _selectedCategory;
@@ -315,16 +410,35 @@ namespace ProjectARVRPro.Process
                 if (_selectedOption == value)
                     return;
 
+                if (_selectedOption != null && _selectedProcessDraft != null)
+                    _drafts[_selectedOption] = _selectedProcessDraft;
                 _selectedOption = value;
-                _selectedProcessDraft = value == null ? null : CreateProcessDraft(value.Process);
+                _selectedProcessDraft = value == null ? null : _drafts.GetValueOrDefault(value) ?? CreateProcessDraft(value.Process);
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(SelectedProcess));
+                RefreshPreview();
             }
         }
         private ProcessTypeOption? _selectedOption;
         private IProcess? _selectedProcessDraft;
 
         public IProcess? SelectedProcess => _selectedProcessDraft;
+
+        private bool _showMarks = true;
+        public bool ShowMarks
+        {
+            get => _showMarks;
+            set
+            {
+                if (SetProperty(ref _showMarks, value)) RefreshPreview();
+            }
+        }
+
+        public DrawingImage? Preview => SelectedProcess is CustomMTFProcess mtf
+            ? ProcessReferenceImage.Create(nameof(CustomMTFProcess), ShowMarks, mtf.Config)
+            : ShowMarks ? SelectedOption?.ReferenceImage : SelectedOption?.InputPattern;
+
+        internal void RefreshPreview() => OnPropertyChanged(nameof(Preview));
 
         public bool IsCreateBasicsPage => CurrentPage == ProcessMetaEditPage.CreateBasics;
         public bool IsEditChoicePage => CurrentPage == ProcessMetaEditPage.EditChoice;
@@ -353,7 +467,7 @@ namespace ProjectARVRPro.Process
             ProcessMetaEditPage.CreateBasics => "完成基本信息后，再进入处理类型选择。",
             ProcessMetaEditPage.EditChoice => "每次只进入一个明确的编辑入口，类型再多也容易查找。",
             ProcessMetaEditPage.EditTemplate => "名称和处理类型保持不变。",
-            ProcessMetaEditPage.Process => "先选业务分类；ARVR 可继续按测试项目筛选。",
+            ProcessMetaEditPage.Process => LocalizedText.Get("参考图用于识别图案，实际点位以流程模板为准。"),
             _ => string.Empty
         };
 
@@ -389,6 +503,8 @@ namespace ProjectARVRPro.Process
             _isMetaNameTaken = isMetaNameTaken;
             _allTemplates = templates.ToList();
             _allOptions = ProcessTypeCatalog.CreateOptions(processes);
+            Subcategories = _allOptions.Where(option => option.Category == ProcessTypeCatalog.ArvrCategory)
+                .Select(option => option.Subcategory).Distinct(StringComparer.Ordinal).ToArray();
 
             _metaName = metaName;
             _isEnabled = isEnabled;
@@ -476,6 +592,11 @@ namespace ProjectARVRPro.Process
 
         private void RestoreProcessSelection()
         {
+            _drafts.Clear();
+            _searchSelection = null;
+            _processSearchText = string.Empty;
+            OnPropertyChanged(nameof(ProcessSearchText));
+            OnPropertyChanged(nameof(IsSearching));
             _selectedOption = _originalOption;
             _selectedProcessDraft = _originalOption == null
                 ? null
@@ -483,19 +604,26 @@ namespace ProjectARVRPro.Process
             _selectedCategory = _originalOption?.Category ?? ProcessTypeCatalog.ArvrCategory;
             OnPropertyChanged(nameof(SelectedOption));
             OnPropertyChanged(nameof(SelectedProcess));
+            RefreshPreview();
             OnPropertyChanged(nameof(SelectedCategory));
             OnPropertyChanged(nameof(ShowSubcategories));
             RefreshSubcategories(_originalOption?.Subcategory);
             RefreshVisibleProcesses();
         }
 
-        private static IProcess CreateProcessDraft(IProcess source)
+        private IProcess CreateProcessDraft(IProcess source)
         {
             IProcess draft = source.CreateInstance();
-            object? config = source.GetProcessConfig();
+            // Keep the existing screen name, FOV calibration and limits when adding a cross to this step.
+            var seed = source is FieldOfViewCrossProcess && _originalOption != null && _originalProcess is White51Process or FieldOfViewProcess
+                ? _drafts.GetValueOrDefault(_originalOption) ?? _originalProcess
+                : source;
+            object? config = seed.GetProcessConfig();
             if (config != null)
             {
                 draft.SetProcessConfig(JsonConvert.SerializeObject(config));
+                if (draft is FieldOfViewCrossProcess combined && seed is FieldOfViewProcess fov)
+                    combined.Config.Key = fov.Config.GetOutputKey();
             }
 
             return draft;
@@ -517,43 +645,24 @@ namespace ProjectARVRPro.Process
 
         private void RefreshSubcategories(string? preferredSubcategory = null)
         {
-            Subcategories.Clear();
-            if (!ShowSubcategories)
-            {
-                _selectedSubcategory = null;
-                OnPropertyChanged(nameof(SelectedSubcategory));
-                return;
-            }
-
-            foreach (string subcategory in _allOptions
-                         .Where(option => option.Category == ProcessTypeCatalog.ArvrCategory)
-                         .Select(option => option.Subcategory)
-                         .Distinct(StringComparer.Ordinal))
-            {
-                Subcategories.Add(subcategory);
-            }
-
-            string? nextSubcategory = preferredSubcategory;
-            if (string.IsNullOrEmpty(nextSubcategory) || !Subcategories.Contains(nextSubcategory))
-            {
-                nextSubcategory = _selectedSubcategory != null && Subcategories.Contains(_selectedSubcategory)
-                    ? _selectedSubcategory
-                    : (Subcategories.Count > 0 ? Subcategories[0] : null);
-            }
-
-            _selectedSubcategory = nextSubcategory;
+            _selectedSubcategory = ShowSubcategories ? preferredSubcategory ?? _selectedSubcategory ?? Subcategories.FirstOrDefault() : null;
             OnPropertyChanged(nameof(SelectedSubcategory));
         }
 
         private void RefreshVisibleProcesses()
         {
-            VisibleProcesses.Clear();
-            foreach (ProcessTypeOption option in _allOptions.Where(option =>
-                         option.Category == SelectedCategory
-                         && (!ShowSubcategories || option.Subcategory == SelectedSubcategory)))
-            {
-                VisibleProcesses.Add(option);
-            }
+            string query = ProcessSearchText.Trim();
+            var selection = SelectedOption;
+            VisibleProcesses = _allOptions.Where(option => IsSearching
+                ? option.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || option.TypeName.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || option.Capabilities.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || (option.Subcategory == ProcessTypeCatalog.MtfSubcategory && option.Description.Contains(query, StringComparison.OrdinalIgnoreCase))
+                : option.Category == SelectedCategory && (!ShowSubcategories || option.Subcategory == SelectedSubcategory)).ToArray();
+            OnPropertyChanged(nameof(VisibleProcesses));
+            OnPropertyChanged(nameof(ProcessCardColumns));
+            SelectedOption = selection != null && VisibleProcesses.Contains(selection) ? selection : null;
+            OnPropertyChanged(nameof(SelectedOption));
         }
 
         private void NotifyPageChanged()

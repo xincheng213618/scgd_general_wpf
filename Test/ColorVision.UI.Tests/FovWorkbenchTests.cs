@@ -14,6 +14,30 @@ namespace ColorVision.UI.Tests;
 public sealed class FovWorkbenchTests
 {
     [Fact]
+    public Task RectangleLimitsTheFovSearchButIsNotStoredWithTheCameraOptions() =>
+        WithView(async (view, config) =>
+        {
+            var editor = new CMFovV2(view.EditorContext).CreateWorkbenchEditor("FOV2.Local")!;
+            var draft = Assert.IsType<FovImageViewOptions>(editor.Parameters);
+            draft.MeasurementMode = FovMeasurementMode.CurvedBoundary;
+            draft.FovDist = 8150;
+            Assert.NotNull(editor.RunWithRectangleAsync);
+            bool? warning = null;
+            void Report(string text, bool failed, Action? details, IReadOnlyList<AnalysisWorkbenchMetric>? metrics) => warning = failed;
+
+            await editor.RunWithRectangleAsync(default, Report);
+            Assert.True(warning);
+            Assert.Equal(9410, config.GetRequiredService<FovImageViewOptions>().FovDist);
+
+            warning = null;
+            // This region contains only dark pixels. Passing the whole frame would locate the circle.
+            await editor.RunWithRectangleAsync(new RoiRect(0, 0, 60, 60), Report);
+            Assert.True(warning);
+            Assert.Equal(8150, Reload(config).GetRequiredService<FovImageViewOptions>().FovDist);
+            await RunSuccessfully(editor);
+        });
+
+    [Fact]
     public Task CameraDraftSavesOnlyOnRunAndRestoresGlobalWithoutChangingOtherCameras() =>
         WithView(async (view, config) =>
         {

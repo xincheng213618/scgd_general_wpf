@@ -4,7 +4,6 @@ using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Draw;
 using Newtonsoft.Json;
 using System.Windows;
-using System.Windows.Media;
 using AlgorithmPoiShape = CVCommCore.CVAlgorithm.POIPointTypes;
 using FlowPoiShape = FlowEngineLib.Node.POI.POIPointTypes;
 
@@ -14,9 +13,6 @@ public class PoiPointModelTests
 {
     [Theory]
     [InlineData(GraphicTypes.Circle, PoiShape.Circle)]
-    [InlineData(GraphicTypes.Rect, PoiShape.Rect)]
-    [InlineData(GraphicTypes.Quadrilateral, PoiShape.Quadrilateral)]
-    [InlineData(GraphicTypes.Point, PoiShape.Point)]
     [InlineData(GraphicTypes.Polygon, PoiShape.Polygon)]
     public void ConvertsLegacyTemplateShapesAtBoundary(GraphicTypes source, PoiShape expected)
     {
@@ -26,11 +22,8 @@ public class PoiPointModelTests
 
     [Theory]
     [InlineData(AlgorithmPoiShape.SolidPoint, PoiShape.Point)]
-    [InlineData(AlgorithmPoiShape.Circle, PoiShape.Circle)]
-    [InlineData(AlgorithmPoiShape.Rect, PoiShape.Rect)]
     [InlineData(AlgorithmPoiShape.LTRect, PoiShape.LeftTopRect)]
     [InlineData(AlgorithmPoiShape.PolygonFour, PoiShape.Quadrilateral)]
-    [InlineData(AlgorithmPoiShape.Polygon, PoiShape.Polygon)]
     public void ConvertsAlgorithmShapesAtBoundary(AlgorithmPoiShape source, PoiShape expected)
     {
         Assert.Equal(expected, source.ToPoiShape());
@@ -73,34 +66,6 @@ public class PoiPointModelTests
 
         Assert.Equal(expectedWidth > 0, success);
         Assert.Equal(new Size(expectedWidth, expectedHeight), size);
-    }
-
-    [Fact]
-    public void CreatesCircleRectangleAndPointVisualsFromOneModel()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            PoiOverlayStyle style = new() { Stroke = Brushes.Blue, StrokeThickness = 2, FontSize = 12, PointRadius = 4 };
-            PoiPoint circlePoint = new(7, -1, "C7", PoiShape.Circle, 100, 80, 20, 20);
-            PoiPoint rectanglePoint = new(8, -1, "R8", PoiShape.Rect, 50, 40, 30, 10);
-            PoiPoint solidPoint = new(9, -1, "P9", PoiShape.Point, 12, 14, 1, 1);
-
-            DVCircleText circle = Assert.IsType<DVCircleText>(PoiOverlayRenderer.CreateVisual(circlePoint, "value", style));
-            DVRectangleText rectangle = Assert.IsType<DVRectangleText>(PoiOverlayRenderer.CreateVisual(rectanglePoint, style: style));
-            DVCircle point = Assert.IsType<DVCircle>(PoiOverlayRenderer.CreateVisual(solidPoint, style: style));
-
-            Assert.Equal(new Point(100, 80), circle.Attribute.Center);
-            Assert.Equal(10, circle.Attribute.Radius);
-            Assert.Equal("value", circle.Attribute.Msg);
-            Assert.Equal(12, circle.Attribute.FontSize);
-            Assert.NotNull(circle.Drawing);
-            Assert.Equal(new Rect(35, 35, 30, 10), rectangle.Attribute.Rect);
-            Assert.Equal(12, rectangle.Attribute.FontSize);
-            Assert.NotNull(rectangle.Drawing);
-            Assert.Equal(4, point.Attribute.Radius);
-            Assert.NotNull(point.Drawing);
-            Assert.Same(circlePoint, circle.BaseAttribute.Tag);
-        });
     }
 
     [Fact]

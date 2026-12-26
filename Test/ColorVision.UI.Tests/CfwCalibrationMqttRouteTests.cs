@@ -48,9 +48,7 @@ public sealed class CfwCalibrationMqttRouteTests
                 Assert.Equal(MsgRecordState.Sended, darkRecord.MsgRecordState);
                 Assert.Empty(notifications);
 
-                service.Config.SendTopic = ReplacementSend;
-                service.Config.SubscribeTopic = ReplacementReply;
-                service.Config.ServiceToken = "replacement-token";
+                service.SetServiceRoute(ReplacementSend, ReplacementReply, "replacement-token");
                 service.Config.Code = "replacement-wheel";
                 Assert.True(service.IsCalibrationRouteUsable(route));
 
@@ -165,10 +163,8 @@ public sealed class CfwCalibrationMqttRouteTests
     {
         IMqttClient client = DispatchProxy.Create<IMqttClient, CalibrationTransport>();
         var control = new MQTTControl(client);
-        var service = new MQTTCfwPort(new ConfigCfwPort
-        {
-            Code = "original-wheel", SendTopic = OriginalSend, SubscribeTopic = OriginalReply, ServiceToken = "original-token",
-        }, control);
+        var service = new MQTTCfwPort(new ConfigCfwPort { Code = "original-wheel" }, control);
+        service.SetServiceRoute(OriginalSend, OriginalReply, "original-token");
         return (control, (CalibrationTransport)(object)client, service);
     }
 

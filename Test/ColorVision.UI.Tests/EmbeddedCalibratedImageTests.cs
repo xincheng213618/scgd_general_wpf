@@ -5,14 +5,17 @@ using ColorVision.FileIO;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Abstractions;
 using ColorVision.ImageEditor.Algorithms;
+using ColorVision.ImageEditor.Algorithms.Mtf;
+using ColorVision.ImageEditor.EditorTools.Algorithms;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.Mtf;
 using ColorVision.ImageEditor.Draw;
+using ColorVision.ImageEditor.Draw.Rasterized;
 using ColorVision.ImageEditor.Layers;
 using ColorVision.ImageEditor.Tif;
 using ColorVision.Algorithms;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Threading;
 using Newtonsoft.Json.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -26,15 +29,56 @@ namespace ColorVision.UI.Tests;
 /// <summary>Protects the format-neutral sample binding and content invalidation boundary.</summary>
 public sealed class EmbeddedCalibratedImageTests
 {
+    [Fact]
+    public async Task StripeMtfAndReviewReadTheSameCalibratedYWhileTheDisplayedRgbHasDifferentContrast()
+    {
+        var previous = ConfigService.Instance;
+        ImageView view = WpfTestHost.Invoke(CreateView);
+        try
+        {
+            TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
+            // Only red has stripes. G and B stay constant.
+            const int width = 17, height = 4;
+            var raw = new byte[width * height * 3];
+            for (int pixel = 0; pixel < width * height; pixel++)
+            {
+                raw[3 * pixel] = pixel % width % 4 is 1 or 2 ? (byte)140 : (byte)20;
+                raw[3 * pixel + 1] = raw[3 * pixel + 2] = 100;
+            }
+            var pixels = BitmapSource.Create(width, height, 96, 96, PixelFormats.Rgb24, null, raw, width * 3);
+            pixels.Freeze();
+            var matrix = new ColorCalibrationSnapshot
+            {
+                Width = width, Height = height, RawBpp = 8, Channels = 3, TransformKind = 0,
+                Coefficients = [0, 1, 0, .25, 0, 0, 0, 0, 1], Exposure = [1, 1, 1]
+            };
+            await WpfTestHost.Invoke(() => Publish(view, new(pixels, Parameters(pixels, matrix, 3), "stripes.png")));
+            await WpfTestHost.Invoke(async () =>
+            {
+                var options = new StripeMtfParameters { Pattern = StripeMtfPattern.Horizontal, PercentageDisplay = true };
+                IReadOnlyList<AnalysisWorkbenchMetric>? metrics = null;
+                string summary = "";
+                await StripeMtfImageViewRunner.RunCurrentAsync(view.EditorContext, options, (text, _, _, values) => { summary = text; metrics = values; });
+                Assert.True(metrics != null, summary);
+                Assert.Equal(75, Assert.Single(metrics).Value);
+                var image = view.EditorContext.ProcessingContext;
+                var row = new StripeMtfRow("P1", null, 75, 1, 0, width - 1, height);
+                var curve = await row.ReadAsync(new(image, TransientRoiSelectionSession.CaptureSourceScope(image)!), options,
+                    new(true, false, OpenCvSharp.ColorConversionCodes.RGB2GRAY), default);
+                Assert.Equal(1, curve.X[0]);
+                Assert.Equal(5, Assert.Single(curve.Lines).Values.Min());
+                Assert.Equal(35, Assert.Single(curve.Lines).Values.Max());
+                Assert.Contains("75", curve.Value);
+            });
+        }
+        finally { WpfTestHost.Invoke(view.Dispose); TestEnvironment.SetConfig(previous); }
+    }
+
     [Theory]
     [InlineData(8, 1, "png")]
-    [InlineData(16, 1, "png")]
-    [InlineData(8, 3, "png")]
     [InlineData(16, 3, "png")]
-    [InlineData(8, 1, "tif")]
     [InlineData(16, 1, "tif")]
     [InlineData(8, 3, "tif")]
-    [InlineData(16, 3, "tif")]
     public async Task FileRoundTripKeepsDisplaySamplesAndOriginalMeasurementProfiles(int bits, int channels, string extension)
     {
         ImageView view = WpfTestHost.Invoke(CreateView);
@@ -83,9 +127,26 @@ public sealed class EmbeddedCalibratedImageTests
             await WpfTestHost.Invoke(async () =>
             {
                 var layers = ((IReadOnlyList<ImageLayerDescriptor>)view.ComboBoxLayers.ItemsSource).ToArray();
+                Assert.Equal(extension.ToUpperInvariant() + "+", view.SelectedLayer?.DisplayName);
+                Assert.Contains(channels == 1 ? "CIE Y" : "CIE XYZ", Assert.IsType<string>(view.ComboBoxLayers.ToolTip));
                 await SelectFileLayer(view, layers.Single(l => l.Id == "cie-y"));
                 // The profile must read original XYZ while the displayed Y proxy is normalized.
                 Assert.Same(sources, Assert.Single(view.EditorContext.ProcessingContext.ProfileMeasurementSources!));
+                var image = view.EditorContext.ProcessingContext;
+                var full = Assert.IsType<AlgorithmInput>(await ImageAlgorithmInputFactory.TryAcquireLuminanceAsync(image, null, default));
+                using (full.Image)
+                {
+                    var strip = Assert.IsType<AlgorithmInput>(await ImageAlgorithmInputFactory.TryAcquireLuminanceRegionAsync(image, new(1, 0, 1, 2), default));
+                    using (strip.Image)
+                    {
+                        Assert.Equal(AlgorithmInput.CieLuminance, strip.ColorSpace);
+                        Assert.Equal(full.SourceRevision, strip.SourceRevision);
+                        Assert.Equal((1, 2, AlgorithmImageFormat.Gray32Float), (strip.Image.Width, strip.Image.Height, strip.Image.Format));
+                        var values = MemoryMarshal.Cast<byte, float>(full.Image.Data.Span).ToArray();
+                        Assert.Equal(new[] { values[1], values[3] }, MemoryMarshal.Cast<byte, float>(strip.Image.Data.Span).ToArray());
+                        Assert.Equal((float)profile.Read(1, 0, channels == 1 ? 1 : 4), values[1]);
+                    }
+                }
                 var profileParameters = new ImageProfileParameters { SampleSpacingPixels = 0.5 };
                 var invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.ImageProfile, profileParameters, new PolylineAlgorithmRoi([new(0, 0), new(1, 0)]));
                 using var result = new ImageProfileAlgorithmProvider().ExecuteMeasurement(invocation, profileParameters, profile,
@@ -273,6 +334,13 @@ public sealed class EmbeddedCalibratedImageTests
                 Assert.Equal(new[] { blue, green, red, red, green, blue, 300d, 200d, 100d, 100d, 200d, 300d }, samples);
                 for (int channel = 0; channel < profile.RawChannelCount; channel++)
                     Assert.Equal(samples[channel], profile.Read(centerX, centerY, channel));
+                var strip = Assert.IsType<AlgorithmInput>(await ImageAlgorithmInputFactory.TryAcquireLuminanceRegionAsync(
+                    view.EditorContext.ProcessingContext, new(100, 30, 525, 3), default));
+                using (strip.Image)
+                {
+                    Assert.Equal(Enumerable.Range(0, 525 * 3).Select(i => (float)(200 + ((30 + i / 525) & 31))),
+                        MemoryMarshal.Cast<byte, float>(strip.Image.Data.Span).ToArray());
+                }
                 Assert.True(raw.HasDeferredBitmap);
 
                 string[] previewIds = ["cie-x", "cie-y", "cie-z"];
@@ -499,10 +567,8 @@ public sealed class EmbeddedCalibratedImageTests
     }
 
     [Theory]
-    [InlineData(8, 1)]
     [InlineData(16, 1)]
     [InlineData(8, 3)]
-    [InlineData(16, 3)]
     public async Task LosslessSamplesShareRawMeasurementAndEditingRevokesCapability(int bits, int channels)
     {
         ImageView view = WpfTestHost.Invoke(CreateView);
@@ -603,13 +669,17 @@ public sealed class EmbeddedCalibratedImageTests
             if (reason == "unknown-schema") parameters.Schema = "ColorVision.CVImage/999";
             if (reason == "display") parameters.PixelRole = "display";
             await WpfTestHost.Invoke(() => Publish(view, new(pixels, parameters, "fixture.tif")));
-            WpfTestHost.Invoke(() =>
+            await WpfTestHost.Invoke(async () =>
             {
                 Assert.False(view.Config.GetProperties<bool>("HasCieMeasurements"));
                 Assert.Empty(view.ImageContentCapability!.GetEditorTools());
+                Assert.Equal("TIF", view.SelectedLayer?.DisplayName);
                 Assert.NotNull(view.Config.GetProperties<ColorCalibrationSnapshot>(RawCalibrationInformationProvider.MetadataKey));
                 Assert.NotNull(view.ViewBitmapSource);
                 Assert.Null(view.EditorContext.ProcessingContext.ProfileMeasurementSources);
+                var image = view.EditorContext.ProcessingContext;
+                Assert.Null(await ImageAlgorithmInputFactory.TryAcquireLuminanceAsync(image, null, default));
+                Assert.Null(await ImageAlgorithmInputFactory.TryAcquireLuminanceRegionAsync(image, new(0, 0, 1, 2), default));
             });
         }
         finally { WpfTestHost.Invoke(view.Dispose); }
@@ -631,6 +701,8 @@ public sealed class EmbeddedCalibratedImageTests
             await WpfTestHost.Invoke(() => Publish(view, new(pixels, parameters, "y.tif")));
             await WpfTestHost.Invoke(async () =>
             {
+                Assert.Equal("TIF+", view.SelectedLayer?.DisplayName);
+                Assert.Contains("CIE Y", Assert.IsType<string>(view.ComboBoxLayers.ToolTip));
                 var layers = view.ComboBoxLayers.Items.Cast<ImageLayerDescriptor>().ToArray();
                 await SelectFileLayer(view, Assert.Single(layers, layer => layer.Id == "cie-y"));
                 Assert.Equal(PixelFormats.Gray8, Assert.IsType<WriteableBitmap>(view.ViewBitmapSource).Format);
@@ -842,6 +914,10 @@ public sealed class EmbeddedCalibratedImageTests
                 CvcieProbeResult probe = Assert.IsType<CvcieProbeResult>(await state.Opener.CalculateProbeAsync(
                     new(0, 0, 1, 1, PoiMeasurementShape.Point), default));
                 Assert.Equal(7, probe.Measurement.Y);
+                var strip = Assert.IsType<AlgorithmInput>(await ImageAlgorithmInputFactory.TryAcquireLuminanceRegionAsync(
+                    view.EditorContext.ProcessingContext, new(0, 1, 2, 1), default));
+                using (strip.Image)
+                    Assert.Equal(new float[] { 9, 10 }, MemoryMarshal.Cast<byte, float>(strip.Image.Data.Span).ToArray());
             });
         }
         finally { WpfTestHost.Invoke(view.Dispose); }
@@ -967,7 +1043,7 @@ public sealed class EmbeddedCalibratedImageTests
         }
     }
 
-    private static async Task SelectFileLayer(ImageView view, ImageLayerDescriptor layer)
+    internal static async Task SelectFileLayer(ImageView view, ImageLayerDescriptor layer)
     {
         if (layer.Kind == ImageLayerKind.Channel)
         {
@@ -1090,6 +1166,22 @@ public sealed class EmbeddedCalibratedImageTests
             Assert.Same(owner, results.Owner);
             Assert.True(results.IsVisible);
             Assert.Equal(new[] { -2d, 2d }, results.PoiResultCIEYDatas.Select(result => result.Y));
+
+            // An invisible mask still carries geometry. Stale layers must never contribute samples.
+            results.Close();
+            var image = view.EditorContext.ProcessingContext;
+            var layer = new RasterizedPoiLayer([new(1, 1, "R1C1")], 1, image.DocumentInstanceId, image.ImageRevision, null);
+            view.ImageShow.AddOverlayVisual(layer);
+            view.ImageShow.AddOverlayVisual(new RasterizedPoiLayer([new(1, 1, "old")], 1, image.DocumentInstanceId, image.ImageRevision - 1, null));
+            await capability.ShowViewPoiAsync();
+            var mixed = Assert.Single(app.Windows.OfType<WindowCVCIE>(), w => !originalWindows.Contains(w));
+            Assert.Equal(new[] { -2d, 2d, 6d }, mixed.PoiResultCIEYDatas.Select(result => result.Y));
+            Assert.Equal("R1C1", mixed.PoiResultCIEYDatas[^1].Point.Name);
+            mixed.Close();
+            view.ImageShow.RemoveOverlayVisual(layer);
+            await capability.ShowViewPoiAsync();
+            var manual = Assert.Single(app.Windows.OfType<WindowCVCIE>(), w => !originalWindows.Contains(w));
+            Assert.Equal(new[] { -2d, 2d }, manual.PoiResultCIEYDatas.Select(result => result.Y));
         }
         finally
         {

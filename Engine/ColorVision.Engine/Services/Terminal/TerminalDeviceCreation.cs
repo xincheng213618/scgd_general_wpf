@@ -6,7 +6,6 @@ using ColorVision.Engine.Services.Devices.Camera.Configs;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Engine.Services.PhyCameras.Licenses;
-using ColorVision.Engine.Services.RC;
 using ColorVision.Engine.Services.Types;
 using ColorVision.UI.Authorizations;
 using Newtonsoft.Json;
@@ -33,11 +32,7 @@ internal static class TerminalDeviceCreation
     private static SysResourceModel NewTerminal(ServiceTypes serviceType)
     {
         string code = DefaultTerminalCode(serviceType);
-        var config = new TerminalServiceConfig
-        {
-            SendTopic = $"{serviceType}/{code}/CMD/{MqttRCService.RCNodeName}",
-            SubscribeTopic = $"{serviceType}/{code}/STATUS/{MqttRCService.RCNodeName}"
-        };
+        var config = new TerminalServiceConfig();
         return new SysResourceModel { Name = code, Code = code, Type = (int)serviceType, Value = JsonConvert.SerializeObject(config) };
     }
 
@@ -49,8 +44,7 @@ internal static class TerminalDeviceCreation
 
     internal static Status Persist(SysResourceDao resourceDao, MySqlConnectedEndpoint? endpoint, string? typeAuthorizationId,
         IDeviceServiceFactory factory, string name, Func<bool> ownsSource,
-        out CreatedDeviceResources? created, Func<SysResourceModel, (string Send, string Subscribe)?>? liveTopics = null,
-        DeviceCreationDraft? draft = null)
+        out CreatedDeviceResources? created, DeviceCreationDraft? draft = null)
     {
         created = null;
         if (!IsCurrent() || (draft != null && !ReferenceEquals(draft.Factory, factory))) return Status.SourceChanged;
@@ -133,9 +127,7 @@ internal static class TerminalDeviceCreation
             if (!IsCurrent()) return false;
 
             var parent = existingParent ?? NewTerminal(serviceType);
-            var activeTopics = existingParent == null ? null : liveTopics?.Invoke(existingParent);
-            var topics = activeTopics ?? ReadStoredTopics(parent);
-            var config = factory.CreateConfig(new DeviceServiceCreateContext(code, name, topics.Send, topics.Subscribe));
+            var config = factory.CreateConfig(new DeviceServiceCreateContext(code, name));
             if (changes is { HasValues: true })
             {
                 DeviceCreationDraft.Apply(config, changes);
@@ -164,7 +156,7 @@ internal static class TerminalDeviceCreation
             var child = new SysResourceModel { Code = code, Name = name, Type = type, Pid = parent.Id, TenantId = parent.TenantId,
                 Value = JsonConvert.SerializeObject(config) };
             child.Id = insert(child);
-            if (child.Id == 0 || !IsCurrent() || (activeTopics != null && activeTopics != liveTopics!(parent))) return false;
+            if (child.Id == 0 || !IsCurrent()) return false;
             if (!CanCreate(existingParent, serviceType, typeAuthorizationId))
             {
                 status = Status.AccessDenied;
@@ -218,12 +210,6 @@ internal static class TerminalDeviceCreation
         }
         else if (config is ConfigCalibration calibrationConfig)
             calibrationConfig.CameraID = cameraId;
-    }
-
-    private static (string Send, string Subscribe) ReadStoredTopics(SysResourceModel parent)
-    {
-        var config = ServiceObjectBaseExtensions.TryDeserializeConfig<TerminalServiceConfig>(parent.Value);
-        return (config.SendTopic, config.SubscribeTopic);
     }
 
 }

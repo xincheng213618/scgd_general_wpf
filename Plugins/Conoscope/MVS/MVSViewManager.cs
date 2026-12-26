@@ -1,7 +1,6 @@
 ﻿#pragma warning disable CA1707,CA1712,CA1822
 using ColorVision.Common.MVVM;
 using ColorVision.UI;
-using log4net;
 using Newtonsoft.Json;
 using System;
 using System.Collections.ObjectModel;
@@ -18,7 +17,7 @@ namespace Conoscope.MVS
 
     public class MVSViewWindowConfig : ViewModelBase, IConfig
     {
-        private static readonly double[] DefaultGratingDiameters = new[] { 3d, 2d, 1d, 0.5d };
+        private static readonly double[] DefaultGratingDiameters = [3d, 2d, 1d, 0.5d];
 
         public static MVSViewWindowConfig Instance => ConfigService.Instance.GetRequiredService<MVSViewWindowConfig>();
 
@@ -34,10 +33,8 @@ namespace Conoscope.MVS
         public bool IsCoverBayer { get => _IsCoverBayer; set { _IsCoverBayer = value; OnPropertyChanged(); } }
         private bool _IsCoverBayer = true;
 
-
         public double Exposure { get => _Exposure; set { _Exposure = value; OnPropertyChanged(); } }
         private double _Exposure;
-
 
         public double MaxExposure { get => _MaxExposure; set { _MaxExposure = value; OnPropertyChanged(); } }
         private double _MaxExposure = 2499;
@@ -63,42 +60,31 @@ namespace Conoscope.MVS
 
         public void EnsureSelectedGratingDiameter()
         {
-            if (_GratingDiametersMillimeters.Count == 0)
-            {
-                SelectedGratingDiameterMillimeters = 0;
-                return;
-            }
+            double selected = FindDiameter(SelectedGratingDiameterMillimeters);
+            if (selected <= 0)
+                selected = _GratingDiametersMillimeters.FirstOrDefault();
 
-            double matchedDiameter = _GratingDiametersMillimeters.FirstOrDefault(value => AreClose(value, SelectedGratingDiameterMillimeters));
-            if (matchedDiameter <= 0)
-            {
-                SelectedGratingDiameterMillimeters = _GratingDiametersMillimeters[0];
-                return;
-            }
-
-            if (!AreClose(matchedDiameter, SelectedGratingDiameterMillimeters))
-            {
-                SelectedGratingDiameterMillimeters = matchedDiameter;
-            }
+            if (selected != SelectedGratingDiameterMillimeters)
+                SelectedGratingDiameterMillimeters = selected;
         }
 
         public bool TryAddGratingDiameter(double diameterMillimeters)
         {
             diameterMillimeters = NormalizeGratingDiameter(diameterMillimeters);
-            if (diameterMillimeters <= 0)
+            if (!double.IsFinite(diameterMillimeters) || diameterMillimeters <= 0)
             {
                 return false;
             }
 
-            double matchedDiameter = _GratingDiametersMillimeters.FirstOrDefault(value => AreClose(value, diameterMillimeters));
+            double matchedDiameter = FindDiameter(diameterMillimeters);
             if (matchedDiameter > 0)
             {
                 SelectedGratingDiameterMillimeters = matchedDiameter;
                 return true;
             }
 
-            _GratingDiametersMillimeters.Add(diameterMillimeters);
-            NormalizeGratingDiameters();
+            int index = _GratingDiametersMillimeters.TakeWhile(value => value > diameterMillimeters).Count();
+            _GratingDiametersMillimeters.Insert(index, diameterMillimeters);
             OnPropertyChanged(nameof(GratingDiametersMillimeters));
             SelectedGratingDiameterMillimeters = diameterMillimeters;
             return true;
@@ -106,14 +92,13 @@ namespace Conoscope.MVS
 
         public bool RemoveGratingDiameter(double diameterMillimeters)
         {
-            double matchedDiameter = _GratingDiametersMillimeters.FirstOrDefault(value => AreClose(value, diameterMillimeters));
+            double matchedDiameter = FindDiameter(diameterMillimeters);
             if (matchedDiameter <= 0)
             {
                 return false;
             }
 
             _GratingDiametersMillimeters.Remove(matchedDiameter);
-            NormalizeGratingDiameters();
             OnPropertyChanged(nameof(GratingDiametersMillimeters));
             EnsureSelectedGratingDiameter();
             return true;
@@ -123,8 +108,8 @@ namespace Conoscope.MVS
         {
             _GratingDiametersMillimeters = new ObservableCollection<double>(
                 _GratingDiametersMillimeters
-                    .Where(value => value > 0)
                     .Select(NormalizeGratingDiameter)
+                    .Where(value => double.IsFinite(value) && value > 0)
                     .Distinct()
                     .OrderByDescending(value => value));
 
@@ -136,19 +121,24 @@ namespace Conoscope.MVS
             return Math.Round(diameterMillimeters, 4);
         }
 
-        private static bool AreClose(double left, double right)
+        private double FindDiameter(double diameter)
         {
-            return Math.Abs(left - right) < 0.0001;
-        }
+            // Prefer the actual row. Adjacent four-decimal presets can be less
+            // than 0.0001 apart in binary floating point. Keep legacy tolerance
+            // only for non-canonical selections loaded from configuration.
+            if (_GratingDiametersMillimeters.Contains(diameter))
+                return diameter;
 
+            return diameter == NormalizeGratingDiameter(diameter)
+                ? 0
+                : _GratingDiametersMillimeters.FirstOrDefault(value => Math.Abs(value - diameter) < 0.0001);
+        }
     }
 
-    public class MVSViewManager:ViewModelBase
+    public class MVSViewManager : ViewModelBase
     {
-        private static readonly ILog log = LogManager.GetLogger(typeof(MVSViewManager));
-        private static MVSViewManager _instance;
-        private static readonly object _locker = new();
-        public static MVSViewManager GetInstance() { lock (_locker) { return _instance ??= new MVSViewManager(); } }
+        private static readonly Lazy<MVSViewManager> Instance = new(() => new MVSViewManager());
+        public static MVSViewManager GetInstance() => Instance.Value;
 
         public MVSViewWindowConfig Config { get; set; }
         public RelayCommand EditMVSViewConfigCommand { get; set; }
@@ -159,11 +149,11 @@ namespace Conoscope.MVS
         public int Count { get => _Count; set { _Count = value; OnPropertyChanged(); } }
         private int _Count;
 
-        public MVSViewManager() 
+        public MVSViewManager()
         {
             Config = MVSViewWindowConfig.Instance;
             Config.EnsureSelectedGratingDiameter();
-            EditMVSViewConfigCommand = new RelayCommand(a => EditMVSViewConfig());
+            EditMVSViewConfigCommand = new RelayCommand(_ => EditMVSViewConfig());
             Core.ConoscopeManager.Instance.Config.ModelTypeChanged += ConoscopeConfig_ModelTypeChanged;
         }
 
@@ -172,10 +162,9 @@ namespace Conoscope.MVS
             OnPropertyChanged(nameof(CurrentModelProfile));
         }
 
-
         public void EditMVSViewConfig()
         {
-            new MVSGratingSettingsWindow(this) { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner }.ShowDialog();
+            new MVSGratingSettingsWindow(this) { Owner = Application.Current.GetActiveWindow() }.ShowDialog();
         }
 
     }

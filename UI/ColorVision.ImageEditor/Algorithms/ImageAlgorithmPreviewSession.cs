@@ -199,30 +199,6 @@ namespace ColorVision.ImageEditor.Algorithms
             }
         }
 
-        /// <summary>Guards a deferred parameter-window refresh against intervening host operations.</summary>
-        public Action GuardDeferredPreview(Action preview)
-        {
-            ArgumentNullException.ThrowIfNull(preview);
-            ImageProcessingContext image = _image
-                ?? throw new InvalidOperationException("Deferred previews require an image host.");
-            Guid documentId = image.DocumentInstanceId;
-            long revision = image.ImageRevision;
-            long claimSequence = image.AlgorithmClaimSequence;
-            long previewGeneration = image.AlgorithmPreviewGeneration;
-            return () =>
-            {
-                lock (_sync)
-                {
-                    if (_disposed || _isCompleted) return;
-                }
-                // Called and executed on the parameter window's Dispatcher. A retained sequence
-                // also detects an analysis that accepted a claim and then released it.
-                if (!image.IsDisposed && image.DocumentInstanceId == documentId && image.ImageRevision == revision
-                    && image.AlgorithmClaimSequence == claimSequence && image.AlgorithmPreviewGeneration == previewGeneration)
-                    preview();
-            };
-        }
-
         public async Task<AlgorithmResult> PreviewAsync(
             AlgorithmInvocation invocation,
             AlgorithmHostCapabilities requiredCapabilities = AlgorithmHostCapabilities.Interactive | AlgorithmHostCapabilities.Local,

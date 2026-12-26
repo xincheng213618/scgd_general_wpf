@@ -1,10 +1,7 @@
 using ColorVision.Database;
 using ColorVision.Engine;
-using ColorVision.Engine.Properties;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices;
-using ColorVision.Engine.Services.Devices.Camera.Local;
-using ColorVision.Engine.Services.Devices.Spectrum.Local;
 using ColorVision.Engine.Services.PhyCameras.Calibration.Editing;
 using ColorVision.Engine.Services.Terminal;
 using ColorVision.Engine.Services.Types;
@@ -16,7 +13,6 @@ using System.Windows.Controls;
 
 namespace ColorVision.UI.Tests;
 
-[Collection(AuthorizationStateTestGroup.CollectionName)]
 public sealed class EngineAuthorizationBoundaryTests
 {
     [Fact]
@@ -148,40 +144,6 @@ public sealed class EngineAuthorizationBoundaryTests
         });
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ExperimentalModeSkipsApplicationLicenseExpiryChecks(bool enabled)
-    {
-        IConfigService previous = ConfigService.Instance;
-        try
-        {
-            TestEnvironment.SetConfig(new MemoryConfiguration());
-            ExperimentalFeaturesConfig.Instance.IsEnabled = enabled;
-            bool skipValidation = ExperimentalFeaturesConfig.Instance.IsEnabled;
-            DateTime now = new(2026, 10, 28, 12, 0, 0);
-            foreach (DateTime? expiry in new DateTime?[] { null, now.AddSeconds(-1), now })
-            {
-                if (enabled)
-                {
-                    LocalCameraLicense.EnsureAvailable(expiry, skipValidation, now);
-                    LocalSpectrumLicense.EnsureNotExpired(expiry, skipValidation, now);
-                }
-                else
-                {
-                    string expectedMessage = expiry.HasValue ? Resources.LicenseListTagExpired : Resources.DeviceStatusUnauthorized;
-                    var cameraError = Assert.Throws<LocalCameraLicenseException>(() => LocalCameraLicense.EnsureAvailable(expiry, skipValidation, now));
-                    var spectrumError = Assert.Throws<LocalSpectrumLicenseException>(() => LocalSpectrumLicense.EnsureNotExpired(expiry, skipValidation, now));
-                    Assert.Equal(expectedMessage, cameraError.Message);
-                    Assert.Equal(expectedMessage, spectrumError.Message);
-                }
-            }
-            LocalCameraLicense.EnsureAvailable(now.AddSeconds(1), skipValidation, now);
-            LocalSpectrumLicense.EnsureNotExpired(now.AddSeconds(1), skipValidation, now);
-        }
-        finally { TestEnvironment.SetConfig(previous); }
-    }
-
     [Fact]
     public void RevocationAfterOpeningCalibrationFilesWritesNoReplacementBackupOrNewFile()
     {
@@ -225,15 +187,5 @@ public sealed class EngineAuthorizationBoundaryTests
             Requests.Add(request);
             return new(allowed?.Invoke(request) == true, "resource_policy");
         }
-    }
-
-    private sealed class MemoryConfiguration : IConfigService
-    {
-        private readonly Dictionary<Type, IConfig> values = [];
-        public IConfig GetRequiredService(Type type) => values.TryGetValue(type, out var value) ? value : values[type] = (IConfig)Activator.CreateInstance(type)!;
-        public T GetRequiredService<T>() where T : IConfig => (T)GetRequiredService(typeof(T));
-        public void SaveConfigs() { }
-        public void LoadConfigs() { }
-        public void Save<T>() where T : IConfig { }
     }
 }

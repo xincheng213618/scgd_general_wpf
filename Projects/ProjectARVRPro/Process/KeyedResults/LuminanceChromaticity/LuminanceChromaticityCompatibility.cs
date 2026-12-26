@@ -24,6 +24,8 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
                 AverageLuminance = source.AverageLuminance,
                 MaximumLuminance = source.MaximumLuminance,
                 MinimumLuminance = source.MinimumLuminance,
+                WaveguideEfficiency = source.WaveguideEfficiency,
+                WaveguideUniformity = source.WaveguideUniformity,
                 CenterCIE1931ChromaticCoordinatesx = source.CenterCIE1931ChromaticCoordinatesx,
                 CenterCIE1931ChromaticCoordinatesy = source.CenterCIE1931ChromaticCoordinatesy,
                 CenterCIE1976ChromaticCoordinatesu = source.CenterCIE1976ChromaticCoordinatesu,

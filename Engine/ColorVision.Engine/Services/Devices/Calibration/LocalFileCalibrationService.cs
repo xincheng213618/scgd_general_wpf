@@ -72,7 +72,6 @@ namespace ColorVision.Engine.Services.Devices.Calibration
             {
                 BatchId = -1,
                 ZIndex = -1,
-                NDPort = null,
                 Params = JsonConvert.SerializeObject(new
                 {
                     Backend = request.Cache.BackendName,
@@ -155,11 +154,7 @@ namespace ColorVision.Engine.Services.Devices.Calibration
         {
             BatchId = batchId,
             ZIndex = model.ZIndex,
-            NDPort = model.NDPort,
             Params = model.Params,
-            SmuDataId = model.SmuDataId,
-            IResult = model.IResult,
-            VResult = model.VResult,
             RawFile = model.RawFile,
             FileUrl = model.FileUrl,
             FileType = model.FileType,

@@ -18,7 +18,6 @@ namespace ColorVision.ImageEditor
         private static readonly Brush OverlayTextBrush = CreateFrozenBrush(Color.FromArgb(255, 255, 255, 255));
         private static readonly Brush OverlayBackgroundBrush = CreateFrozenBrush(Color.FromArgb(144, 0, 0, 0));
 
-        private readonly DefaultImageViewDisplayConfig _displayDefaults = DefaultImageViewDisplayConfig.Current;
         private readonly Dictionary<FormattedTextCacheKey, CachedFormattedText> _formattedTextCache = new();
         private readonly List<CachedFormattedText> _compiledLabels = new();
         private readonly WeakReference<BitmapSource> _renderedSource = new(null!);
@@ -184,7 +183,8 @@ namespace ColorVision.ImageEditor
             cellWidth = imageBounds.Width / source.PixelWidth;
             cellHeight = imageBounds.Height / source.PixelHeight;
 
-            if (cellWidth < _displayDefaults.PixelValueOverlayMinPixelCellSize || cellHeight < _displayDefaults.PixelValueOverlayMinPixelCellSize)
+            var defaults = DefaultImageViewDisplayConfig.Current;
+            if (cellWidth < defaults.PixelValueOverlayMinPixelCellSize || cellHeight < defaults.PixelValueOverlayMinPixelCellSize)
             {
                 return false;
             }
@@ -207,7 +207,7 @@ namespace ColorVision.ImageEditor
             }
 
             visiblePixels = new Int32Rect(startX, startY, endX - startX +1, endY - startY +1); 
-            return visiblePixels.Width * visiblePixels.Height <= _displayDefaults.PixelValueOverlayMaxVisiblePixelCount;
+            return visiblePixels.Width * visiblePixels.Height <= defaults.PixelValueOverlayMaxVisiblePixelCount;
         }
 
         private BitmapSource? GetCurrentBitmapSource()

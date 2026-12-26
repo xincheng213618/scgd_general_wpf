@@ -308,6 +308,7 @@ export interface UploadContext {
 
 export interface AuthSession {
   authenticated: boolean
+  two_factor_required?: boolean
   anonymous_transfer_max_bytes?: number
   anonymous_transfer_upload_enabled?: boolean
   csrf_token?: string
@@ -315,6 +316,7 @@ export interface AuthSession {
   is_admin?: boolean
   is_config_admin?: boolean
   feedback_drawer_supported?: boolean
+  feedback_features?: ('queue' | 'preview' | 'submit')[]
   must_change_password?: boolean
   permissions?: string[]
   public_registration_enabled?: boolean

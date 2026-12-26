@@ -3,14 +3,14 @@ knowledge_id: "operations.device-configuration"
 knowledge_type: "topic"
 status: "current"
 summary: "终端与设备配置引用、创建、保存、重启和删除清理；保存不保证远端已应用配置，未保存的活对象改动可影响运行，删除不保证显示项和通信对象一并释放。"
-aliases: ["创建设备","添加设备","保存设备","删除设备","设备配置引用","通信订阅清理","设备Code","设备配置保存失败","配置审计","配置审计记录","SettingsChanged","RestartRCService","SaveConfig","DeviceService","DeviceServiceConfig","DeviceServiceCreateContext","TryDeserializeConfig","txt_value","SQL修改设备配置"]
-code_paths: ["Engine/ColorVision.Engine/Dao/SysResourceModel.cs","Engine/ColorVision.Engine/Services/DeviceService.cs","Engine/ColorVision.Engine/Services/DeviceConfigurationAudit.cs","Engine/ColorVision.Engine/Services/Core/ServiceObjectBaseExtensions.cs","Engine/ColorVision.Engine/Services/Core/MQTTServiceBase.cs","Engine/ColorVision.Engine/Services/Devices/MQTTDeviceService.cs","Engine/ColorVision.Engine/Services/Devices/DeviceServiceConfig.cs","Engine/ColorVision.Engine/Services/Devices/DeviceServiceFactory.cs","Engine/ColorVision.Engine/Services/PhyCameras/Licenses/PhyLicenseDao.cs","Engine/ColorVision.Engine/Services/Devices/SMU/DeviceSMU.cs","Engine/ColorVision.Engine/Services/Devices/SMU/MQTTSMU.cs","Engine/ColorVision.Engine/Services/CreateDeviceWindow.xaml.cs","Engine/ColorVision.Engine/Services/DeviceCreationSession.cs","Engine/ColorVision.Engine/Services/Terminal/TerminalDeviceCreation.cs","Engine/ColorVision.Engine/Services/Terminal/TerminalService.cs","Engine/ColorVision.Engine/Services/RC/MQTTRCService.cs"]
+aliases: ["自动连接","服务自动连接","设备自动连接","LocalAutoConnect","IsAutoOpen","IsAutoStart","创建设备","添加设备","保存设备","删除设备","设备配置引用","通信订阅清理","设备Code","设备配置保存失败","配置审计","配置审计记录","SettingsChanged","RestartRCService","SaveConfig","DeviceService","DeviceServiceConfig","DeviceServiceCreateContext","TryDeserializeConfig","txt_value","SQL修改设备配置"]
+code_paths: ["Engine/ColorVision.Engine/Dao/SysResourceModel.cs","Engine/ColorVision.Engine/Services/DeviceService.cs","Engine/ColorVision.Engine/Services/DeviceConfigurationAudit.cs","Engine/ColorVision.Engine/Services/ServiceInitializer.cs","Engine/ColorVision.Engine/Services/Devices/ILocalAutoConnect.cs","Engine/ColorVision.Engine/Services/DisplayConfigManager.cs","Engine/ColorVision.Engine/Services/DeviceCreationFields.cs","Engine/ColorVision.Engine/Services/Devices/Camera/CameraAcquisitionSettingsDraft.cs","Engine/ColorVision.Engine/Services/Devices/CfwPort/CfwPortConfigurationDraft.cs","Engine/ColorVision.Engine/Services/Devices/Spectrum/SpectrumConfigurationDraft.cs","Engine/ColorVision.Engine/Services/Devices/SMU/SmuConfigurationDraft.cs","Engine/ColorVision.Engine/Services/Core/ServiceObjectBaseExtensions.cs","Engine/ColorVision.Engine/Services/Core/MQTTServiceBase.cs","Engine/ColorVision.Engine/Services/Devices/MQTTDeviceService.cs","Engine/ColorVision.Engine/Services/Devices/DeviceServiceConfig.cs","Engine/ColorVision.Engine/Services/Devices/DeviceServiceFactory.cs","Engine/ColorVision.Engine/Services/PhyCameras/Licenses/PhyLicenseDao.cs","Engine/ColorVision.Engine/Services/Devices/SMU/DeviceSMU.cs","Engine/ColorVision.Engine/Services/Devices/SMU/MQTTSMU.cs","Engine/ColorVision.Engine/Services/CreateDeviceWindow.xaml.cs","Engine/ColorVision.Engine/Services/DeviceCreationSession.cs","Engine/ColorVision.Engine/Services/Terminal/TerminalDeviceCreation.cs","Engine/ColorVision.Engine/Services/Terminal/TerminalService.cs","Engine/ColorVision.Engine/Services/RC/MQTTRCService.cs"]
 related: ["engine.devices","engine.mqtt","engine.rc-registration","ui.property-grid","operations.acceptance"]
 ---
 
 # 设备资源配置、保存与重启
 
-在“工具 → 设备配置”底部查看本次配置来源。管理员可为下次启动选择 **本地 SQLite**、**MySQL** 或 **启动时按连接选择**。未设置的工位默认在启动时根据 MySQL 连接结果选择一次。跳过数据库初始化时，在首次使用设备或模板配置时确定来源。选择本地的工位在 MySQL 断开或重连后继续使用原设备和本地流程、POI 模板。修改这个选项后重启 ColorVision 生效。设备的本地 SDK / 远程执行和测量结果保存仍按各自配置处理。
+设备、流程和 POI 模板优先从 MySQL 读取。启动时若无法连接 MySQL，自动使用本地 SQLite。“工具 → 设备配置”底部显示当前配置来源。设备执行方式和测量结果保存独立处理。
 
 设备配置保存到设备加载时所属的配置库，配置 JSON 存在 `SysResourceModel.Value`。保存本地设备不发送 RC 重启请求。
 
@@ -31,13 +31,13 @@ related: ["engine.devices","engine.mqtt","engine.rc-registration","ui.property-g
 
 配置库不保存测试结果或图像，也不自动把远端设备搬到本地。校准模板、算法模板和需要远端服务的硬件功能不因设备配置可离线编辑而自动具备离线执行能力。
 
-物理光谱仪管理也使用工位的资源和许可证存储。本地工位可以注册、查看和续期本地记录，相同 SN 的相机许可证不会被光谱仪许可证覆盖。管理窗口与设备编辑窗口固定使用打开时的存储，导入或续期过程中连接变化不会改写另一库。在线下载许可证本身仍需要访问许可证服务。
+物理光谱仪管理也使用工位的资源和许可证存储。本地工位可以注册、查看和续期本地记录，相同 SN 的相机许可证不会被光谱仪许可证覆盖。在线下载许可证本身仍需要访问许可证服务。
 
 ## 资源与配置身份
 
-设备树右侧的属性操作由[通用命令生成器](../../04-api-reference/ui-components/property-grid.md#命令属性页自动生成)依据命令元数据生成，按设备与连接、校准与校正、采集与显示、数据与日志、服务与维护归类。不同设备使用同一套紧凑按钮布局和更新窗口主题规则，仅显示自身拥有的命令。按钮显示操作名称，说明保留在工具提示和无障碍帮助文本中。修改配置和删除来自基类元数据，重启服务通过设备右键菜单执行。点击设备配置窗口顶部 **创建设备** 后面的 **配置路径**，打开统一编辑 **数据基础路径** 的窗口。没有命令的分类不显示。页面不会因展示按钮而自动执行设备操作。
+在 **工具 → 设备配置** 的左侧列表中选择设备。点击右侧操作区的 **修改配置** 卡片编辑当前设备。顶部的 **配置路径** 用于统一编辑数据基础路径。
 
-设备卡片或上下文菜单中的 **属性** 在独立窗口显示设备名称、Code 和属性操作。设备配置的右侧详情复用同一设备页与命令。
+点击设备卡片的 **属性** 按钮，或从 **…** 和右键菜单中选择 **属性**。若操作区只有 **修改配置** 且可执行，直接进入编辑窗口。其余情况打开独立属性窗口，窗口大小随[设备操作](../../04-api-reference/ui-components/property-grid.md#命令属性页自动生成)自适应。两个窗口宽度不足时卡片切换为单列，操作较多时可滚动查看。点击标题旁的 **删除** 需要相应权限和确认。
 
 | 对象/字段 | 含义 |
 | --- | --- |
@@ -45,7 +45,7 @@ related: ["engine.devices","engine.mqtt","engine.rc-registration","ui.property-g
 | `SysResourceModel.Type` | `ServiceTypes` 编号，用于查工厂和服务类型字典 |
 | `Code` / `Name` | 运行身份与显示名称；不要只按相同名称判断同一设备 |
 | `Value` | 具体 `Config*` 的 JSON |
-| `SendTopic` / `SubscribeTopic` | 通信主题；资源可见并不证明主题、token或远端服务有效 |
+| `SendTopic` / `SubscribeTopic` / `ServiceToken` | 终端和设备的 MQTT 运行时属性，保存或导出配置时不写入 |
 
 `DeviceService<T>` 构造时用 `TryDeserializeConfig<T>` 建立默认对象，再用 JSON 填充，JSON 的 null 值被忽略。空文本或解析异常会返回默认配置；异常写日志，不阻止对象构造。随后以资源列覆盖 `Config.Code` / `Config.Name`。因此“配置页能打开”不能证明旧 JSON 成功恢复，看到默认值时先保留原始 Value 并查反序列化日志，不要直接保存覆盖证据。
 
@@ -53,8 +53,10 @@ related: ["engine.devices","engine.mqtt","engine.rc-registration","ui.property-g
 
 设备配置只显示设备列表。顶部 **创建设备** 与列表空白处的右键入口打开同一向导。默认高亮可创建的相机，点击任一可用类型直接进入配置。也可用方向键选择，按 Enter 或点 **下一步** 进入。配置页可修改名称，按类型填写连接、自动连接及常用测量参数。回到上一步后再次进入同一类型会保留草稿。点 **创建设备** 保存时分配设备标识，列表会选中新设备并显示详情。高级设置和物理设备管理仍通过设备配置页进入。
 
-- 创建时在原配置库查找同类型、未删除的根终端。已加载的终端匹配原记录时，沿用其当前通信主题，否则从终端记录读取。旧库存在多个同类型根终端时，按最早的记录创建新设备，已有设备继续使用各自的终端。
-- 该类型首次创建时，使用 `SVR.{Type}.Default` 作为根终端 Code，由类型、终端 Code 和 RC 名称生成 CMD/STATUS 主题。根终端和首台设备在同一事务提交；关闭创建窗口或事务失败时不写入配置。
+选 **源测量单元（SMU）** 会直接打开[源表专用窗口](./smu.md)。可在本地模式手动搜索网口设备，或按当前模式填写串口设置。点 **取消** 丢弃本次源表草稿并返回类型列表。服务端串口波特率随设备配置保存。创建成功后，本地模式、本地自动连接、本地串口波特率和限值检查按设备 Code 初始化到本机显示配置，已有本机配置沿用保存值。
+
+- 创建时在原配置库查找同类型、未删除的根终端。旧库存在多个同类型根终端时，按最早的记录创建新设备，已有设备继续使用各自的终端。
+- 该类型首次创建时，使用 `SVR.{Type}.Default` 作为根终端 Code。根终端和首台设备在同一事务提交。新设备挂到终端时继承当前收发主题和服务令牌。
 - 创建入口和提交检查设备创建权限，自动创建根终端时还检查该类型的终端创建权限。填写设备参数时也检查新设备标识对应的配置权限。提交时在原配置库复核终端、设备标识和所选物理相机。新建相机、光谱、算法和校准设备时，本机配置的数据基础路径写入设备的 `FileServerCfg.DataBasePath`。提交后创建运行实例、初始化显示配置并更新设备列表。
 - 新建支持本地后端的设备优先使用本地。已有本机显示配置的设备 Code 沿用保存的选择；新建 PG 和独立滤色轮的本地偏好也保存在本机显示配置中。支持本地后端且有自动连接选项的新设备默认关闭自动连接，既有设备按原配置加载。
 - 使用相机许可证的设备从当前配置库的有效许可证中选择 SN，默认选到期时间最晚的一份。同到期时间按 SN 排序，候选依据许可证内容中的型号和到期时间。显式改选的许可证在保存时重新校验。相机和校准从物理相机列表关联，光谱仪从已登记的物理光谱仪列表选择。没有候选时可以先创建设备，再补充配置。首次创建唯一物理相机时仍按现有规则补齐数据库预置设备的空 SN 或 CameraCode。签名与硬件授权由原生驱动验证。
@@ -65,11 +67,11 @@ related: ["engine.devices","engine.mqtt","engine.rc-registration","ui.property-g
 
 ## 编辑、保存与远端应用
 
-`DeviceService<T>.Config` 是运行对象持有的配置，不是天然的待保存副本。`MQTTDeviceService<T>` 的 `DeviceCode`、收发 Topic 和 `ServiceToken` 直接读取它持有的 Config；例如 `MQTTSMU` 构造时接收 `DeviceSMU.Config` 的同一引用。直接修改这个共享对象，后续取值即可变化，不以 `Save()` 为内存生效开关。但字段变化不证明新主题已经订阅、配置已持久化或远端设备已经应用，通信状态仍按[消息契约](../../02-developer-guide/engine-development/mqtt.md)核对。
+`MQTTDeviceService<T>.DeviceCode` 读取共享的 `Config.Code`。收发主题和服务令牌由 `MQTTServiceBase` 持有。终端优先使用当前 RC 目录，尚未匹配时按类型、终端 Code 和 RC 名称生成 CMD/STATUS 主题。旧 JSON 中的主题和令牌会被忽略，无需迁移数据库。若现场使用自定义主题，需核对 RC 的实际下发和订阅结果，见[消息契约](../../02-developer-guide/engine-development/mqtt.md)。
 
 `Save()` 的基类流程不调用 `LoadServices()` 或重建显示区，默认 `OnConfigChanged()` 为空；具体设备可覆盖或订阅通知。不能承诺保存后所有运行对象自动重建，也不能统一建议“再重载一次”——重载对旧对象及集合的影响见[运行装配](../../04-api-reference/engine-components/device-service-chain.md#重载、旧对象与集合引用)。事务属性窗口的工作副本与提交边界仍只在[属性契约](../../04-api-reference/ui-components/property-grid.md)维护，不把直接改 Config 的语义套到所有编辑窗口。
 
-设备配置窗口在确认时核对打开时的设备、运行配置对象和配置库。切库、重载、更换配置对象后，原窗口拒绝提交，需从当前设备重新打开。直接保存也验证设备及其配置库。
+设备配置窗口在确认时核对打开时的设备、运行配置对象和配置库。重载或更换配置对象后，原窗口拒绝提交，需从当前设备重新打开。直接保存也验证设备及其配置库。
 
 设备配置审计默认关闭。内部代码 `DeviceConfigurationAudit.Mode` 控制记录方式，界面和配置文件没有此选项。关闭审计不影响设备配置或本机选项保存。没有 `SettingsChanged` 记录不能说明现场没有修改过配置。
 
@@ -79,7 +81,24 @@ related: ["engine.devices","engine.mqtt","engine.rc-registration","ui.property-g
 
 在「设备控制管理」点击设备名称旁的编辑按钮，可以只修改设备名称。操作沿用设备配置权限，在原配置库更新资源名称和配置 JSON 的 `Name`，保留其余字段。保存后更新设备的界面标题，设备连接和运行继续，服务无需重启。
 
-源表、PG、通用传感器和独立滤色轮开启本地模式后，配置窗口隐藏 **SN** 和 **自动连接**。切回服务模式时，这两项恢复显示原值。相机和光谱仪沿用各自的配置界面。
+### 自动连接
+
+相机、独立滤色轮、光谱仪、源表的 **修改配置** 按当前连接模式显示一个开关。切换模式会保留两边各自的值。
+
+| 模式 | 显示的开关 | 生效范围 |
+| --- | --- | --- |
+| 本地 | **自动连接** | 仅保存在本机的设备显示配置 `LocalAutoConnect`。默认关闭。开启后，ColorVision 启动时在设备目录首次就绪后尝试连接一次。 |
+| 服务 | **服务自动连接** | 由设备服务读取原配置。相机、滤色轮、光谱仪用 `IsAutoOpen`，源表用 `IsAutoStart`。创建设备向导也使用此名称。 |
+
+本机不会按上次退出时的连接状态恢复设备。已连接、正在操作或已知被服务占用时跳过自动连接。手动关闭后刷新设备目录不会再次连接。流程节点仍可按需连接。
+
+相机和光谱仪绑定同一只本地滤色轮时，通常只需开启主设备的自动连接。若希望在测量前就看到孔位，也可开启滤色轮的自动连接。已有连接会复用，正在连接时等它确认孔位，无需手动安排顺序。
+
+**切换到本地模式会隐藏服务开关，原来启用的服务自动连接仍然有效。** 如果服务重启后抢占设备，先在服务模式关闭 **服务自动连接**，保存并确认服务已应用、设备已释放，再切回本地模式。
+
+源表和独立滤色轮在本地模式隐藏服务 SN。PG 和通用传感器在本地模式仍隐藏 SN 和自动连接。
+
+### 保存范围
 
 相机、校正和算法的 **修改配置** 使用同一单页布局，字段集中在 **设备与连接**。相机、光谱仪和校正模块同时提供各自的本机设置。设备配置仍保存到原配置库，本机选项继续按设备 Code 保存在 `DisplayConfigManager`。只修改本机选项时，无需写入设备配置库或重启服务。设备面板的界面状态和内部运行值继续由各自的功能管理。
 
@@ -98,7 +117,7 @@ related: ["engine.devices","engine.mqtt","engine.rc-registration","ui.property-g
 
 RC 未连接或无有效令牌时跳过请求。命令发送后通过原连接刷新服务列表。需要确认远端参数生效时，核对设备端的应用结果。
 
-设备右键“重启服务”的 `RefreshCommand` 实际调用 `Save()`，也会尝试把当前 Config 写入数据库，不是只读刷新。不要把设备级与终端级操作视为相同范围。
+手动重启请在 **工作流程** 卡片点击 **重启**，确认后统一重启本机 ColorVision 服务。设备菜单不提供单独重启。保存服务配置后，程序按上述规则自动请求重启对应服务。
 
 终端名称的编辑使用 `TerminalService.Rename()`。提交时验证原终端和配置库，读取当前已保存的 JSON，更新其中的 Name 和资源名称。
 
@@ -109,7 +128,7 @@ RC 未连接或无有效令牌时跳过请求。命令发送后通过原连接�
 | 操作 | 通用实现及限制 |
 | --- | --- |
 | 导出 `.config` | 将当前 Config JSON 写入选定文件；不包含设备树、数据库关系或硬件校准全量备份，分享前检查敏感字段 |
-| 导入 `.config` | 文件选择完成后复核原设备和配置库，再复制到现有 Config 并调用 `Save()`。导入可改变设备 Code 和通信主题，并请求远端重启 |
+| 导入 `.config` | 文件选择完成后复核原设备和配置库，再复制到现有 Config 并调用 `Save()`。导入可改变设备 Code 并请求远端重启，文件中的通信主题和令牌不生效 |
 | 数据基础路径 | 从设备配置顶部的 **配置路径** 打开独立窗口。**应用设置** 将路径保存到本机，并同步到当前设备的 `FileServerCfg.DataBasePath`。保存和重载行为见[文件保存配置](./file-server.md#文件保存配置与输出) |
 | 删除设备 | 确认后复核权限和原配置库，以 ID、Code、Type、Tenant 和 Pid 核对目标。删除该行提交成功后，移出设备树、注销原显示控件并释放设备 |
 | 删除终端 | 在原配置库的同一事务中删除终端和直属资源。提交后移出终端树与直属设备，注销原显示控件并释放运行对象与终端连接 |
@@ -122,7 +141,7 @@ RC 未连接或无有效令牌时跳过请求。命令发送后通过原连接�
 
 ## 定位与验证
 
-保存/创建失败时，分别记录：当前数据库和目标资源 ID/Type/Pid/Code、旧 Value 备份、编辑模式、数据库阶段结果、RC 连接与重启请求、设备端最终状态。只读诊断可以审查代码、脱敏日志与既有记录；不要通过改 Code、清库、重新导入或点击“重启服务”试探。
+保存/创建失败时，分别记录：当前数据库和目标资源 ID/Type/Pid/Code、旧 Value 备份、编辑模式、数据库阶段结果、RC 连接与重启请求、设备端最终状态。只读诊断可以审查代码、脱敏日志与既有记录；不要通过改 Code、清库、重新导入或重启服务试探。
 
 创建、保存与重启需在隔离环境核对旧 JSON 恢复、坏 JSON 保留证据、缺失目标行、RC 离线和后续阶段失败。分别确认数据库已提交、远端已生效和真实设备动作。
 

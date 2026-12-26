@@ -3,8 +3,8 @@ knowledge_id: "algorithms.platform"
 knowledge_type: "topic"
 status: "current"
 summary: "图像编辑器本地算法扩展：Catalog 描述、provider 注册、Invocation 和 Runner 执行；像素预览与应用/取消、几何结果和叠加显示分流，保留所有权与发布门禁；ONNX仅设计。"
-aliases: ["有哪些本地图像算法","为什么算法有源码但菜单没有","ONNX 是否已经支持","Microsoft.ML.OnnxRuntime","AlgorithmRunner","AlgorithmImageBuffer","RetainReadOnly","AlgorithmImageBufferLease","ImageAlgorithmPlatform","ExperimentalAlgorithmProviderGate","AlgorithmsContextMenu","ImageAlgorithmPreviewSession","StartForCatalogPreview","ImageAlgorithmApplier","BasicAdjustmentWindow","WhiteBalanceWindow","ThresholdWindow","算法预览","应用与保存","基础调整","图像反相","白平衡","图像阈值","ConvertBatchImages","OpenBatchImageProcessing","colorvision-batch-image-conversion","批量图片处理","本地算法扩展","StandardAlgorithmCatalog","StandardAlgorithmIds","StandardAlgorithmParameters","IImageAlgorithmProvider"]
-code_paths: ["ColorVision/Copilot/Agent/Tools/Application/CopilotBatchImageSourceResolver.cs","UI/ColorVision.ImageEditor/BatchProcessing","ColorVision/Copilot/Agent/Tools/Application/CopilotConvertBatchImagesTool.Evidence.cs","UI/ColorVision.Algorithms","UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs","UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmInputFactory.cs","UI/ColorVision.ImageEditor/Algorithms/AlgorithmBitmapWriteTarget.cs","UI/ColorVision.ImageEditor/Algorithms/OpenCvImageAlgorithms.cs","UI/ColorVision.ImageEditor/Algorithms/OpenCvAlgorithmProvider.cs","UI/ColorVision.ImageEditor/Algorithms/AlgorithmImageInterop.cs","UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs","UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmParameters.cs","UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPreviewSession.cs","UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmApplier.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/README.md","UI/ColorVision.ImageEditor/EditorTools/Algorithms/AlgorithmsContextMenu.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/AlgorithmParameterInputs.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/BasicAdjustmentWindow.xaml.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/WhiteBalanceWindow.xaml.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/ThresholdWindow.xaml.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/GaussianBlurWindow.xaml.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/MedianBlurWindow.xaml.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/EdgeDetectionWindow.xaml.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/FilterDenoiseWindow.xaml.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/MorphologyWindow.xaml.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/InvertEditorTool.cs","Engine/ColorVision.Engine/Media/CVRawBatchImageLoader.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotConvertBatchImagesTool.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotOpenBatchImageProcessingTool.cs","ColorVision/Copilot/Skills/colorvision-batch-image-conversion","Engine/ColorVision.Engine/FlowProcessing/Algorithms/LocalFlowImageAlgorithmAdapter.cs","UI/ColorVision.ImageEditor/Operations/ImageOperationCoordinator.cs","UI/ColorVision.ImageEditor/Contexts/ImageProcessingContext.cs"]
+aliases: ["有哪些本地图像算法","为什么算法有源码但菜单没有","ONNX 是否已经支持","Microsoft.ML.OnnxRuntime","AlgorithmRunner","AlgorithmImageBuffer","RetainReadOnly","AlgorithmImageBufferLease","ImageAlgorithmPlatform","ExperimentalAlgorithmProviderGate","AlgorithmsContextMenu","ImageAlgorithmPreviewSession","StartForCatalogPreview","ImageAlgorithmApplier","WorkbenchImageProcessing","AnalysisWorkbenchTool","WorkbenchRegion","算法预览","应用与保存","基础调整","图像反相","白平衡","图像阈值","ConvertBatchImages","OpenBatchImageProcessing","colorvision-batch-image-conversion","批量图片处理","本地算法扩展","StandardAlgorithmCatalog","StandardAlgorithmIds","StandardAlgorithmParameters","IImageAlgorithmProvider"]
+code_paths: ["ColorVision/Copilot/Agent/Tools/Application/CopilotBatchImageSourceResolver.cs","UI/ColorVision.ImageEditor/BatchProcessing","ColorVision/Copilot/Agent/Tools/Application/CopilotConvertBatchImagesTool.Evidence.cs","UI/ColorVision.Algorithms","UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs","UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmInputFactory.cs","UI/ColorVision.ImageEditor/Algorithms/AlgorithmBitmapWriteTarget.cs","UI/ColorVision.ImageEditor/Algorithms/OpenCvImageAlgorithms.cs","UI/ColorVision.ImageEditor/Algorithms/OpenCvAlgorithmProvider.cs","UI/ColorVision.ImageEditor/Algorithms/AlgorithmImageInterop.cs","UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs","UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmParameters.cs","UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPreviewSession.cs","UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmApplier.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/README.md","UI/ColorVision.ImageEditor/EditorTools/Algorithms/AlgorithmsContextMenu.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/InvertEditorTool.cs","Engine/ColorVision.Engine/Media/CVRawBatchImageLoader.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotConvertBatchImagesTool.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotOpenBatchImageProcessingTool.cs","ColorVision/Copilot/Skills/colorvision-batch-image-conversion","Engine/ColorVision.Engine/FlowProcessing/Algorithms/LocalFlowImageAlgorithmAdapter.cs","UI/ColorVision.ImageEditor/Operations/ImageOperationCoordinator.cs","UI/ColorVision.ImageEditor/Contexts/ImageProcessingContext.cs","UI/ColorVision.ImageEditor/Tooling/ImageContextMenuComposer.cs","UI/ColorVision.ImageEditor/Algorithms/AlgorithmMenuGroups.cs","UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmAnalysisSession.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchPanel.xaml.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchImageProcessing.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchToneEditor.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchToolEditor.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchCorrectionEditor.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchTool.cs"]
 related: ["algorithms.index","algorithms.onnx","ui.index","ui.image-editor","ui.image-editor-context","engine.results","engine.cv-image-export"]
 ---
 
@@ -38,32 +38,32 @@ related: ["algorithms.index","algorithms.onnx","ui.index","ui.image-editor","ui.
 
 暂缓项的 Descriptor 和实现不删除；重新启用必须分别闭环文档中记录的最坏情况资源上限、数值/测量正确性和生产规模测试，再从这一处默认 provider 注册门禁移除，不能在菜单、Batch、Flow 或其他 Runner 调用方单独开旁路。未完成的改进和验证不因文档整理而自动成为已发布能力。
 
-显示计量通过 `DisplayMetrologyCatalog` 与 `DisplayMetrologyProvider` 注册。菜单复用统一分析会话的取消、换图失效、结果窗口和 overlay 生命周期。多图由专用适配器组织为左右眼对或显式扫描序列，排除在像素输出 Batch/Copilot 白名单之外。Flow capability 仅表示 Runner/API 可调用，生产画布的节点注册按各算法核对。
+显示计量通过 `DisplayMetrologyCatalog` 与 `DisplayMetrologyProvider` 注册。工作台复用统一分析会话的取消和换图失效机制，详情窗口按需打开，关闭详情保留工作台读数和图层。多图由专用适配器组织为左右眼对或显式扫描序列，排除在像素输出 Batch/Copilot 白名单之外。Flow capability 仅表示 Runner/API 可调用，生产画布的节点注册按各算法核对。
 
 ## 当前普通像素算法执行入口
 
-普通像素算法由同一 Catalog、Invocation 和 Runner 提供参数与执行。ImageView 的菜单按 provider 可用性投影，预览由 `ImageAlgorithmPreviewSession` 绑定文档、revision 和 invocation。Batch 图像输出用 `BatchImageAlgorithms` 读取同一份描述及默认值，保留同步 façade 和旧参数兼容。“仅转换格式”和明确给定的 legacy delegate 仍独立。
+打开图像后，画布右键的“算法工作台”和 ImageView 右侧工具栏的“算法分析台”打开同一窗口。基础页提供图像处理、校正和批量处理，高级页提供分析测量，服务页按服务提供方显示算法。图元右键保留专用操作，空画布右键可直接选择“批量处理图像…”并添加输入文件。
+
+普通像素算法由同一 Catalog、Invocation 和 Runner 提供参数与执行。工作台按 provider 可用性投影，预览由 `ImageAlgorithmPreviewSession` 绑定文档、revision 和 invocation。Batch 图像输出用 `BatchImageAlgorithms` 读取同一份描述及默认值，保留同步 façade 和旧参数兼容。“仅转换格式”和明确给定的 legacy delegate 仍独立。
 
 源和 revision 归 `ImageDocument` / `ImageFrameStore`。图像操作协调器管理预览、分析、提交和 overlay。静态伪彩走算法预览，连续帧走 `ImageStreamPresentation`，二者的像素输入与取消语义各自核对。 [源图像帧契约](../../04-api-reference/ui-components/image-frame-lifetime.md) · [编辑器上下文](../../04-api-reference/ui-components/image-editor-context.md)
 
-### ImageEditor 参数窗口、应用与取消
+### ImageEditor 工作台预览、应用与取消
 
-参数窗口通过 `ImageAlgorithmPreviewSession.StartForCatalogPreview` 绑定原图快照。首个有效预览前显示原图，每次运行都以基准图作为输入。同步兼容的 `Start` 会发布独立初始位图，Catalog 预览则须等到实际结果发布才有 `PreviewBitmap`。直接应用的 `Execute()` 是 `async void` 时，外部要等实际应用完成后再读取或导出。
+基础页由 `WorkbenchImageProcessing` 通过 `ImageAlgorithmPreviewSession.StartForCatalogPreview` 绑定当前文档原图。每次运行都从同一基准图取输入。同步兼容的 `Start` 可发布独立初始位图，Catalog 预览要等到实际结果发布才有 `PreviewBitmap`。基础调整拖动时可先显示采样图，应用始终使用完整分辨率结果。
 
-延迟预览在触发时重查文档、revision 和宿主调用权。换图、取消、分析或显示选择可让旧回调失效。原文档仍有效时，用户之后的新输入可以重新取得预览权。预览关闭后仍可明确点击“应用”。
+工作台在预览和应用前检查控件绑定及参数。换图、取消或别的操作接管会使在途工作失效。原文档仍有效时，用户可以再次发起预览或应用。
 
-几何变换、镜头畸变和成像校正从打开参数窗口起绑定原文档、revision 与调用权。参考准备中发生切图或新调用接管时，旧操作返回 `Superseded/commit_superseded` 并释放自有输入。真正有附加输入时才检查 `MultiInput`。
+几何变换、镜头畸变和成像校正可在基础页直接编辑和加载预设。点击“应用”时固定参数、绑定原文档、revision 与调用权，成功后显示已提交的结果。这三项没有实时预览。参考准备中发生切图或新调用接管时，旧操作返回 `Superseded/commit_superseded` 并释放自有输入。真正有附加输入时才检查 `MultiInput`。图像配准只显示测量结果，待配准图像单独选择，源图保持不变。
 
 | 动作 | 当前效果与边界 |
 | --- | --- |
-| 基础调整关闭“预览” | 取消待触发的防抖回调，`ShowOriginal()` 撤销当前预览 claim、请求取消在途计算并恢复当前基准图；会话保留，重新勾选或点击“应用”仍可重新计算 |
-| 点击“应用” | 有可编辑数值文本的窗口先提交并校验绑定，再取消待触发回调；其余窗口直接取消待触发回调。八类参数窗口若当前已完成预览仍对应运行开始时的参数版本（有可编辑文本时还包括文本版本）及当前 invocation，则直接提交该独立位图，不重复执行。该次提交失败时保留窗口及后继操作，不立即重算夺回所有权。未命中复用条件时仍以当前参数执行，成功且期间参数状态未变化才 `Commit()`；基础调整未勾预览时也会执行应用 |
+| 基础调整拖动 | 使用可取消的采样预览，停止输入后再细化。采样图只用于反馈 |
+| 点击“应用” | 同一算法、相同参数且当前调用仍持有已完成的全分辨率预览时直接提交。否则按本次参数运行，通过调用身份和文档版本检查后才提交 |
 | 成功提交 | 替换内存中的 `ViewBitmapSource`、清 `FunctionImage` 并推进一次 source revision；不写图像文件、不代表测量验收或可通过图元撤销恢复 |
-| 点击“取消”或窗口关闭 | 取消/释放该会话；只有仍拥有预览时才恢复宿主当前基准图，不应覆盖已换图、已提交或被其他调用取代的内容 |
+| 点击“取消预览”、按 Esc、切换算法或关闭窗口 | 取消并释放预览会话。只有仍拥有预览时才恢复基准图，避免覆盖换图或后继操作 |
 
-提交须命中本次调用和当前参数。新调用还未发布结果、已失败或已取消时，即使画布仍显示上一次预览，也不允许提交旧位图。计算中改参同样会使本次应用失效，窗口保持可继续编辑。
-
-数值文本通过 `AlgorithmParameterInputs` 在应用前提交和校验。未失焦的新文本也会让计算中的应用过期。绑定失败时保留输入与提示，不执行算法。原生绑定错误仍由 WPF 管理，跟踪器只清理本次操作自己添加的提示。
+`AnalysisWorkbenchTool` 通过当前画布的命令绑定定位工作台。参数化处理、配准与校正命令直接选中对应页。反色等无参数快捷命令仍可直接执行。批处理、外部插件提供的独立编辑器和需要图元身份的复测操作保留各自入口。
 
 关闭预览会使此前准备中的请求过期。已进入 native 的计算可能继续，迟到结果不能发布或恢复到已被后继拥有的视图。
 
@@ -79,7 +79,7 @@ related: ["algorithms.index","algorithms.onnx","ui.index","ui.image-editor","ui.
 
 普通像素算法可用于 ImageView、Batch、本地 Flow 适配器和 Copilot 批量工具。条件启用的 `RemoveMoire` 仅向 ImageView 提供菜单入口，Batch、Flow 和 Copilot 都不开放该项。本地 Flow API 和 Copilot 工具仍受各自的输入范围和准入规则约束，见[执行平面与兼容层](#执行平面与兼容层)。
 
-`ThresholdWindow` 与 schema 2 的 Threshold、双边滤波 `SigmaColor` 使用 0–255 标称刻度。provider 在 8 位保持原值、16 位乘 257、浮点除 255。schema 1 通过显式迁移保留绝对 DN 行为，绝对阈值超过目标格式峰值时返回 `parameter_format_unsupported`。中值滤波在非 8 位格式最多接受 5 的核大小，即使滑块允许更大的值，provider 也会返回该错误。核大小和空间 Sigma 以像素为单位。旧 Batch façade 将偶数核向上归一为奇数，直接 Invocation、Flow 和 Copilot 严格校验。
+基础页及 schema 2 的 Threshold、双边滤波 `SigmaColor` 使用 0–255 标称刻度。provider 在 8 位保持原值、16 位乘 257、浮点除 255。schema 1 通过显式迁移保留绝对 DN 行为，绝对阈值超过目标格式峰值时返回 `parameter_format_unsupported`。中值滤波在非 8 位格式最多接受 5 的核大小，超出范围时 provider 也会返回该错误。核大小和空间 Sigma 以像素为单位。旧 Batch façade 将偶数核向上归一为奇数，直接 Invocation、Flow 和 Copilot 严格校验。
 
 基础调整同时提供原位和独立输出入口。整型中性变换允许跳过色调运算，浮点仍按合同执行标称范围钳制，四通道保留 Alpha。上层 provider 始终交付独立输出，照常核对 Runner 所有权、预览发布和提交。
 
@@ -154,7 +154,7 @@ Copilot 仅能看到显式白名单中同时声明 `Headless | Local | Determini
 
 ### Flow 与发布适配
 
-普通算法的 ImageView 菜单兼容 ID/顺序和图像输出 Batch 顺序由 Descriptor 的中立 `AlgorithmPresentationMetadata` 承载。`AlgorithmCatalogProjection` 先按 `Interactive | Local` 或 `Batch | Headless | Local` 过滤，再投影给 `AlgorithmsContextMenu` 与 `BatchImageAlgorithms`。现有专用预览窗口仍作为 WPF 兼容命令适配器，未知的单输入菜单项使用 Catalog 默认参数的通用编辑/执行回退。Batch 列表保持旧 UI 顺序，`BatchImageAlgorithmDefinition` 的公开构造方法和同步 `Apply(Mat)` façade 保留。ROI 统计和剖面虽声明 Batch capability，但由结构化 `BatchAlgorithmAnalysisProcessor` 执行，不设置 `BatchImageProcessingOrder`，因此不会错误进入只接受主图像 artifact 的 `BatchImageProcessingWindow`。旧菜单 Guid（例如 `InvertImage`、`EdgeDetection`、`Erode`、`BilateralFilter`）继续作为 Catalog alias 解析。Flow 的 `LocalFlowImageAlgorithmAdapter` 只复制并执行进程内 RAW 帧，不取得调用者 `LocalFlowFrameLease` 的所有权；旧远端 `AlgorithmNode` 及其 STN/MQTT 字段没有改写。`ColorVision.Algorithms` 作为独立同名 NuGet 包仅生成 `net10.0` 资产，ImageEditor 的项目引用在打包时成为包依赖，CI 发布顺序固定为先 Algorithms、后 ImageEditor。该中立包不携带 provider/native runtime；`opencv_helper.dll` 的 RemoveMoire provider 在候选选择阶段探测 DLL 可加载性和 `M_RemoveMoire` export，也会解析打包目录 `runtimes/win-x64/native`。验证成功的模块保留到进程结束，避免探针卸载与后续 P/Invoke 之间的竞态；失败由 Runner 返回带拒绝诊断的 `provider_unavailable`。
+普通算法的 ImageView 命令兼容 ID、工作台目录顺序和图像输出 Batch 顺序由 Descriptor 的中立 `AlgorithmPresentationMetadata` 承载。`AlgorithmCatalogProjection` 先按 `Interactive | Local` 或 `Batch | Headless | Local` 过滤，再投影给 `AlgorithmsContextMenu` 与 `BatchImageAlgorithms`。工作台按命令来源和描述符选择内联编辑器，独立预览窗口仍作为 WPF 兼容命令适配器，未知的单输入项使用 Catalog 默认参数的通用编辑/执行回退。Batch 列表保持旧 UI 顺序，`BatchImageAlgorithmDefinition` 的公开构造方法和同步 `Apply(Mat)` façade 保留。ROI 统计和剖面虽声明 Batch capability，但由结构化 `BatchAlgorithmAnalysisProcessor` 执行，不设置 `BatchImageProcessingOrder`，因此不会错误进入只接受主图像 artifact 的 `BatchImageProcessingWindow`。旧菜单 Guid（例如 `InvertImage`、`EdgeDetection`、`Erode`、`BilateralFilter`）继续作为 Catalog alias 解析。Flow 的 `LocalFlowImageAlgorithmAdapter` 只复制并执行进程内 RAW 帧，不取得调用者 `LocalFlowFrameLease` 的所有权；旧远端 `AlgorithmNode` 及其 STN/MQTT 字段没有改写。`ColorVision.Algorithms` 作为独立同名 NuGet 包仅生成 `net10.0` 资产，ImageEditor 的项目引用在打包时成为包依赖，CI 发布顺序固定为先 Algorithms、后 ImageEditor。该中立包不携带 provider/native runtime；`opencv_helper.dll` 的 RemoveMoire provider 在候选选择阶段探测 DLL 可加载性和 `M_RemoveMoire` export，也会解析打包目录 `runtimes/win-x64/native`。验证成功的模块保留到进程结束，避免探针卸载与后续 P/Invoke 之间的竞态；失败由 Runner 返回带拒绝诊断的 `provider_unavailable`。
 
 统一路径继续使用 `ImageFrameStore` 的同一个 revision。ImageView 的 binding 提供可选 `CaptureSourceState`，由 `ImageDocument` 在 UI Dispatcher 同步源引用失效并返回 `(Source, Revision)`，不为取得版本或尺寸先创建 native 像素副本。`ImageAlgorithmInputFactory` 从捕获的 WPF 位图复制私有 canonical snapshot，复制后同时核对源引用与 revision；已提供委托但当前源为空时拒绝输入。旧宿主未提供该委托时保留 `ImageFrameLease` 路径，在复制期间持有租约并核对位图尺寸。native 读者的租约和延迟释放契约不变。
 
@@ -200,7 +200,7 @@ provider 观察取消或失败时释放尚未交付的临时 Mat 与输出 buffe
 
 预览响应验证应区分会话 `Start`、`PreviewAsync` 返回未完成 Task 前的同步准备、provider 执行与结果展示，记录输入尺寸/格式、采样次数和分配口径。独立方法重放与整次 provider 执行是不同测量，不能拼成同一次执行的内部阶段轨迹。用受控 provider 隔离出的同步耗时与分配只能说明该阶段，不能作为完整 UI 响应、算法吞吐或生产现场性能的验收结果。
 
-正常菜单先构造参数窗口并发起首轮计算，再设置 Owner 和调用 `ShowDialog()`，因此首个结果的 `Source` 发布不以 `Loaded` 或 `ContentRendered` 为前提。参数窗口只有控制项，没有图像视口；图像绘制须同时观察原宿主的 `ImageView.ImageShow`。claim 检查与 `Source` 变化只证明请求进入显示发布，不能据此宣布像素已经呈现。
+核对工作台预览时应同时观察原宿主的 `ImageView.ImageShow`。claim 检查与 `Source` 变化只能证明请求进入显示发布。
 
 `Loaded`、有效布局尺寸、`ContentRendered` 和发布后的 `CompositionTarget.Rendering` 帧回调分别提供加载、布局及 WPF 帧事件证据，都不确认 GPU 或屏幕上的像素已呈现。`RenderTargetBitmap` 读回只能证明指定 visual 的离屏栅格结果；离屏、非模态 `Show()` 可以验证真实控件布局与输出，但不等同于正常模态窗口的激活、Owner 禁用及桌面合成行为。隐藏窗口的构造耗时也不能单独代表可见操作的流畅度。
 

@@ -1,5 +1,4 @@
 using ColorVision.Common.MVVM;
-using ColorVision.Common.Utilities;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -17,22 +16,6 @@ namespace ColorVision.ImageEditor.Draw
         public bool IsLocked { get => _IsLocked; set { if (_IsLocked == value) return; _IsLocked = value; OnPropertyChanged(); } }
         private bool _IsLocked;
 
-        [Browsable(false)]
-        public double DefaultFontSize
-        {
-            get => _DefaultFontSize;
-            set
-            {
-                double next = double.IsFinite(value) && value > 0 ? TextRenderCore.NormalizeFontSize(value) : 10;
-                if (_DefaultFontSize.Equals(next))
-                    return;
-
-                _DefaultFontSize = next;
-                OnPropertyChanged();
-            }
-        }
-        private double _DefaultFontSize = 18;
-
         public string DefaultText { get => _DefaultText; set { if (string.Equals(_DefaultText, value, StringComparison.Ordinal)) return; _DefaultText = value; OnPropertyChanged(); } }
         private string _DefaultText = string.Empty;
 
@@ -43,35 +26,14 @@ namespace ColorVision.ImageEditor.Draw
 
     public class TextManager : TextDrawingToolBase, ICompactInspectorProvider, IDisposable
     {
-        private const string DefaultStyleSaveKeyPrefix = "TextManagerDefaultStyleSave_";
-
-        public TextManagerConfig Config
-        {
-            get => _config;
-            set
-            {
-                TextManagerConfig next = value ?? new TextManagerConfig();
-                if (ReferenceEquals(_config, next))
-                {
-                    return;
-                }
-
-                _config.PropertyChanged -= Config_PropertyChanged;
-                _config = next;
-                _config.PropertyChanged += Config_PropertyChanged;
-            }
-        }
-        private TextManagerConfig _config = new TextManagerConfig();
+        public TextManagerConfig Config { get; set => field = value ?? new(); } = new();
         private static DefaultTextStyleConfig DefaultTextStyle => DefaultTextStyleConfig.Current;
-
 
         public TextManager(TextEditingContext context)
             : base(context)
         {
             Order = 8;
             Icon = new TextBlock() { Text = "A" };
-            _config.DefaultFontSize = DefaultTextStyle.FontSize;
-            _config.PropertyChanged += Config_PropertyChanged;
         }
 
         public override bool IsChecked
@@ -114,8 +76,6 @@ namespace ColorVision.ImageEditor.Draw
 
         private void Load()
         {
-            Config.DefaultFontSize = DefaultTextStyle.FontSize;
-            DefaultTextStyle.PropertyChanged += DefaultTextStyle_PropertyChanged;
             DrawCanvas.MouseMove += MouseMove;
             DrawCanvas.PreviewMouseLeftButtonDown += PreviewMouseLeftButtonDown;
             DrawCanvas.PreviewMouseUp += Image_PreviewMouseUp;
@@ -125,7 +85,6 @@ namespace ColorVision.ImageEditor.Draw
 
         private void UnLoad()
         {
-            DefaultTextStyle.PropertyChanged -= DefaultTextStyle_PropertyChanged;
             DrawCanvas.MouseMove -= MouseMove;
             DrawCanvas.PreviewMouseLeftButtonDown -= PreviewMouseLeftButtonDown;
             DrawCanvas.PreviewMouseUp -= Image_PreviewMouseUp;
@@ -167,24 +126,6 @@ namespace ColorVision.ImageEditor.Draw
             }
         }
 
-        private void DefaultTextStyle_PropertyChanged(object? sender, PropertyChangedEventArgs e)
-        {
-            if (e.PropertyName == nameof(DefaultTextStyleConfig.FontSize))
-            {
-                Config.DefaultFontSize = DefaultTextStyle.FontSize;
-            }
-
-            DebounceTimer.AddOrResetTimer(DefaultStyleSaveKeyPrefix, 120, DefaultTextStyleConfig.SaveCurrent);
-        }
-
-        private void Config_PropertyChanged(object? sender, PropertyChangedEventArgs e)
-        {
-            if (e.PropertyName == nameof(TextManagerConfig.DefaultFontSize) && DefaultTextStyle.FontSize != Config.DefaultFontSize)
-            {
-                DefaultTextStyle.FontSize = Config.DefaultFontSize;
-            }
-        }
-
         public IEnumerable<CompactInspectorItem> GetCompactInspectorItems()
         {
             return new CompactInspectorItem[]
@@ -217,7 +158,7 @@ namespace ColorVision.ImageEditor.Draw
             textProperties.Id = did;
             textProperties.Text = Config.DefaultText;
             textProperties.Position = MouseDownP;
-            double fontSize = TextRenderCore.NormalizeFontSize(Config.DefaultFontSize);
+            double fontSize = TextRenderCore.NormalizeFontSize(DefaultTextStyle.FontSize);
             double zoomRatio = Math.Abs(Zoombox.ContentMatrix.M11);
             if (!double.IsFinite(zoomRatio) || zoomRatio <= 0)
                 zoomRatio = 1;
@@ -305,7 +246,6 @@ namespace ColorVision.ImageEditor.Draw
                 CancelPendingCreation();
             }
 
-            _config.PropertyChanged -= Config_PropertyChanged;
             GC.SuppressFinalize(this);
         }
     }

@@ -1,10 +1,8 @@
 ﻿using LocalizedText = global::ColorVision.Engine.EngineLocalization;
 #pragma warning disable CA1720,CA1822,CA1863,CS4014,CS8602
 using ColorVision.Common.MVVM;
-using ColorVision.Database;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.Editor;
-using ColorVision.Engine.FlowProcessing.Integration;
 using ColorVision.Engine.FlowProcessing.PostProcess;
 using ColorVision.Engine.Services.RC;
 using ColorVision.Engine.Templates;
@@ -164,7 +162,7 @@ namespace ColorVision.Engine.FlowProcessing
         {
         }
 
-        internal ViewFlow(FlowEngineManager flowEngineManager, bool isStandalone, Func<MySqlConnectedEndpoint?>? getBatchEndpoint = null)
+        internal ViewFlow(FlowEngineManager flowEngineManager, bool isStandalone)
         {
             _isStandalone = isStandalone;
             FlowEngineManager = flowEngineManager;
@@ -187,7 +185,7 @@ namespace ColorVision.Engine.FlowProcessing
             _nodeContextMenuService = new FlowNodeContextMenuService(STNodeEditorMain, _executionNavigator);
             EditorCanvas.NodeContextMenus = _nodeContextMenuService;
             _layoutService = new FlowGraphLayoutService(STNodeEditorMain);
-            _executionSession = new FlowExecutionSession(flowEngineManager, this, getBatchEndpoint);
+            _executionSession = new FlowExecutionSession(flowEngineManager, this);
 
             AutoSizeCommand = new RelayCommand(a => _layoutService.FitToViewport(), _ => !EditorCanvas.IsListView);
             RefreshCommand = new RelayCommand(_ => RefreshDocument(confirmReplacement: false));
@@ -271,7 +269,7 @@ namespace ColorVision.Engine.FlowProcessing
                 if (!ConfirmDocumentReplacement() || !CanEditFlow)
                     return;
 
-                var templateFlow = FlowEngineManager.CreateFlowTemplate();
+                var templateFlow = new TemplateFlow();
                 templateFlow.Load();
                 int oldCount = templateFlow.Count;
                 templateFlow.OpenCreate();
@@ -291,10 +289,10 @@ namespace ColorVision.Engine.FlowProcessing
         private void ExecuteNewFlowCommand()
         {
             if (!CanEditFlow) return;
-            FlowNewCommandRouter.Execute(
-                _isStandalone,
-                NewDocument,
-                NewFlow);
+            if (_isStandalone)
+                NewDocument();
+            else
+                NewFlow();
         }
 
         public void DeleteFlow()
@@ -315,7 +313,7 @@ namespace ColorVision.Engine.FlowProcessing
             if (!confirmDelete(flowParam.Name) || !CanEditFlow)
                 return Task.CompletedTask;
 
-            var templateFlow = FlowEngineManager.CreateFlowTemplate();
+            var templateFlow = new TemplateFlow();
             templateFlow.Load();
             var target = templateFlow.FindSavedTemplate(id, flowKey);
             if (target != null) templateFlow.DeleteTemplate(target);
@@ -334,7 +332,7 @@ namespace ColorVision.Engine.FlowProcessing
             int id = flowParam.Id;
             string? flowKey = flowParam.FlowKey;
 
-            var templateFlow = FlowEngineManager.CreateFlowTemplate();
+            var templateFlow = new TemplateFlow();
             templateFlow.Load();
             var target = templateFlow.FindSavedTemplate(id, flowKey);
             if (target != null) TemplateFlow.ExportTemplate(target);
@@ -343,7 +341,7 @@ namespace ColorVision.Engine.FlowProcessing
         public void ImportFlow()
         {
             if (!CanEditFlow) return;
-            var templateFlow = FlowEngineManager.CreateFlowTemplate();
+            var templateFlow = new TemplateFlow();
             templateFlow.Load();
             if (!templateFlow.Import() || !CanEditFlow)
                 return;
@@ -404,7 +402,7 @@ namespace ColorVision.Engine.FlowProcessing
                         MessageBox.Show(Application.Current.GetActiveWindow(), LocalizedText.Get("请等待当前流程加载或执行完成后再保存。"), "ColorVision");
                         return false;
                     }
-                    return SaveNewFlow(FlowEngineManager.CreateFlowTemplate());
+                    return SaveNewFlow(new TemplateFlow());
                 }
 
                 byte[] canvasData = STNodeEditorMain.GetCanvasData();
@@ -812,15 +810,15 @@ namespace ColorVision.Engine.FlowProcessing
             if (!FlowValidator.Validate(STNodeEditorMain))
                 return false;
 
-            byte[] canvasData = STNodeEditorMain.GetCanvasData();
-            if (canvasData == null || canvasData.Length == 0)
-            {
-                MessageBox.Show(Application.Current.GetActiveWindow(), Properties.Resources.Flow_GetCanvasDataFailed);
-                return false;
-            }
-
             try
             {
+                byte[] canvasData = STNodeEditorMain.GetCanvasData();
+                if (canvasData == null || canvasData.Length == 0)
+                {
+                    MessageBox.Show(Application.Current.GetActiveWindow(), Properties.Resources.Flow_GetCanvasDataFailed);
+                    return false;
+                }
+
                 if (_saveStandaloneFlowParam && _standaloneFlowParam != null)
                 {
                     string previousData =
@@ -978,12 +976,10 @@ namespace ColorVision.Engine.FlowProcessing
                 {
                     InitializeRuntimeSelection();
                     DockViewManager.GetInstance().ActiveViewChanged += OnActiveViewChanged;
-                    FlowEngineManager.Copilot.PublishContext();
                 };
                 this.Unloaded += (s, e) =>
                 {
                     DockViewManager.GetInstance().ActiveViewChanged -= OnActiveViewChanged;
-                    CopilotLiveContextRegistry.Clear(CopilotFlowAgentExtension.SourceId);
                 };
             }
             else
@@ -1025,7 +1021,6 @@ namespace ColorVision.Engine.FlowProcessing
         {
             if (activeView == this)
             {
-                FlowEngineManager.Copilot.PublishContext();
                 EditorCanvas.RefreshNodePropertyPanel();
                 return;
             }
@@ -1034,7 +1029,6 @@ namespace ColorVision.Engine.FlowProcessing
             // If activeView is null it means focus moved to a non-view control.
             if (activeView != null && activeView != this)
             {
-                CopilotLiveContextRegistry.Clear(CopilotFlowAgentExtension.SourceId);
                 EditorCanvas.HideNodePropertyPanel();
             }
         }
@@ -1201,22 +1195,6 @@ namespace ColorVision.Engine.FlowProcessing
             window.Show();
         }
 
-    }
-
-    internal static class FlowNewCommandRouter
-    {
-        public static void Execute(
-            bool isStandalone,
-            Action newDocument,
-            Action newFlow)
-        {
-            ArgumentNullException.ThrowIfNull(newDocument);
-            ArgumentNullException.ThrowIfNull(newFlow);
-            if (isStandalone)
-                newDocument();
-            else
-                newFlow();
-        }
     }
 
     internal static class FlowDocumentReplacementGuard

@@ -8,7 +8,6 @@ using System.Numerics;
 
 namespace ColorVision.UI.Tests;
 
-[Collection(AuthorizationStateTestGroup.CollectionName)]
 public sealed class CalibrationBinaryDocumentTests : IDisposable
 {
     private readonly Authorization previousAuthorization = Authorization.Instance;

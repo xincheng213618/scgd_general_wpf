@@ -113,7 +113,7 @@ namespace ProjectARVRPro.Process.POI
             AppendPlainText(paragraph, output.ToString(), foreground, fontSize);
         }
 
-        private string GetOutputName()
+        internal string GetOutputName()
         {
             return string.IsNullOrWhiteSpace(Config.Name) ? "POI" : Config.Name.Trim();
         }

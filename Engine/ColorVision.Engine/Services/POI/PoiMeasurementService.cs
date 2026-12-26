@@ -216,7 +216,8 @@ namespace ColorVision.Engine.Services.POI
             => CalculateCore(cieData, cieByteLength, width, height, bitsPerChannel, channels, points, false);
 
         internal static PoiMeasurementResult[] CalculateCalibratedRaw(
-            IntPtr rawData, long rawByteLength, ColorCalibrationSnapshot snapshot, IReadOnlyList<PoiMeasurementPoint> points)
+            IntPtr rawData, long rawByteLength, ColorCalibrationSnapshot snapshot, IReadOnlyList<PoiMeasurementPoint> points,
+            bool preserveNonPositiveValues = false)
         {
             ArgumentNullException.ThrowIfNull(snapshot);
             ArgumentNullException.ThrowIfNull(points);
@@ -229,6 +230,7 @@ namespace ColorVision.Engine.Services.POI
             PoiRequestV1[] requests = CreateRequests(points, snapshot.Width, snapshot.Height);
             PoiResultV1[] results = new PoiResultV1[points.Count];
             PoiOptionsV2 options = PoiOptionsV2.Create();
+            if (preserveNonPositiveValues) options.Flags = PoiOptionsFlagsV2.PreserveNonPositiveValues;
             RawColorTransformV1 transform = snapshot.ToNative();
             int result = OpenCVMediaHelper.M_CalculateRawPoiBatchV1(snapshot.Width, snapshot.Height, snapshot.RawBpp,
                 rawData, checked((ulong)rawByteLength), in transform, requests, checked((uint)requests.Length), in options, results);

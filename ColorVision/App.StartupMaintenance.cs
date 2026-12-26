@@ -46,7 +46,8 @@ public partial class App : IUpdateShutdownHost
         if (MainWindow is not MainWindow { IsLoaded: true } main) return; // Startup recovery or an associated package.
         _updateDialog = restoringSnapshot
             ? Windows.OfType<ApplicationSnapshotsWindow>().SingleOrDefault(window => window.IsBusy)
-            : Windows.OfType<StartupRecoveryWindow>().SingleOrDefault(window => !window.CanContinueStartup);
+            : (Window?)Windows.OfType<ApplicationSnapshotsWindow>().SingleOrDefault(window => window.IsRestoringVersion)
+                ?? Windows.OfType<StartupRecoveryWindow>().SingleOrDefault(window => !window.CanContinueStartup);
         bool prepared = _updateDialog != null && _preparedRecovery != null
             && _preparedRecovery.TryGetTarget(out Window? previous) && ReferenceEquals(previous, _updateDialog);
         _preparedRecovery = null;

@@ -31,7 +31,7 @@ public sealed class FlowTemplateCover : Grid
         Loaded += (_, _) =>
         {
             owner = Window.GetWindow(this) as TemplateBrowserWindow;
-            if (owner != null) RestoreCachedCover(owner.CoverService, FlowTemplateCoverStyle.Current);
+            if (owner != null) RestoreCachedCover(FlowTemplateCoverStyle.Current);
             owner?.RegisterCover(this);
         };
         Unloaded += (_, _) => { owner?.UnregisterCover(this); owner = null; };
@@ -50,14 +50,14 @@ public sealed class FlowTemplateCover : Grid
         ToolTip = null;
         placeholder.Text = LocalizedText.Get("正在加载预览…");
         placeholder.Visibility = Visibility.Visible;
-        if (owner != null) RestoreCachedCover(owner.CoverService, FlowTemplateCoverStyle.Current);
+        if (owner != null) RestoreCachedCover(FlowTemplateCoverStyle.Current);
         owner?.RegisterCover(this);
     }
 
-    private bool RestoreCachedCover(FlowTemplateCoverService service, FlowTemplateCoverStyle style)
+    private bool RestoreCachedCover(FlowTemplateCoverStyle style)
     {
         SetPreviewColors(style);
-        if (Flow == null || !service.TryGetCached(Flow.DataBase64, out var result, style)) return false;
+        if (Flow == null || !FlowTemplateCoverService.Shared.TryGetCached(Flow.DataBase64, out var result, style)) return false;
         Cancel();
         completedData = Flow.DataBase64;
         completedStyle = style.CacheKey;
@@ -85,7 +85,7 @@ public sealed class FlowTemplateCover : Grid
         requestedStyle = null;
     }
 
-    internal async void Refresh(FrameworkElement viewport, FlowTemplateCoverService service)
+    internal async void Refresh(FrameworkElement viewport)
     {
         if (!IsLoaded || !IsVisible || Flow == null || !viewport.IsAncestorOf(this)) { Cancel(); return; }
         Rect bounds = TransformToAncestor(viewport).TransformBounds(new Rect(RenderSize));
@@ -94,7 +94,7 @@ public sealed class FlowTemplateCover : Grid
         var style = FlowTemplateCoverStyle.Current;
         string styleKey = style.CacheKey;
         if ((data == completedData && styleKey == completedStyle) || (data == requestedData && styleKey == requestedStyle)) return;
-        if (RestoreCachedCover(service, style)) return;
+        if (RestoreCachedCover(style)) return;
         Cancel();
         var request = new CancellationTokenSource();
         pending = request;
@@ -106,7 +106,7 @@ public sealed class FlowTemplateCover : Grid
         ToolTip = null;
         try
         {
-            var result = await service.LoadAsync(data, request.Token, style);
+            var result = await FlowTemplateCoverService.Shared.LoadAsync(data, request.Token, style);
             if (!ReferenceEquals(pending, request) || Flow.DataBase64 != data) return;
             completedData = data;
             completedStyle = styleKey;

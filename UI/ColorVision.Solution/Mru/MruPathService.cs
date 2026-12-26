@@ -10,7 +10,6 @@ namespace ColorVision.Solution.Mru
         private static readonly ILog Log = LogManager.GetLogger(typeof(MruPathService));
         private readonly object _sync = new();
         private readonly IMruPathStore _store;
-        private readonly Func<DateTimeOffset> _utcNow;
         private readonly int _capacity;
         private IReadOnlyList<MruPathEntry> _items = Array.Empty<MruPathEntry>();
 
@@ -25,16 +24,12 @@ namespace ColorVision.Solution.Mru
 
         public event EventHandler? Changed;
 
-        internal MruPathService(
-            IMruPathStore store,
-            int capacity = DefaultCapacity,
-            Func<DateTimeOffset>? utcNow = null)
+        internal MruPathService(IMruPathStore store, int capacity = DefaultCapacity)
         {
             ArgumentNullException.ThrowIfNull(store);
             ArgumentOutOfRangeException.ThrowIfLessThan(capacity, 1);
             _store = store;
             _capacity = capacity;
-            _utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
             try
             {
                 _items = Normalize(store.Load());
@@ -80,7 +75,7 @@ namespace ColorVision.Solution.Mru
                     || aliases.Contains(entry.Path));
                 entries.Add(new MruPathEntry(
                     normalizedPath,
-                    _utcNow(),
+                    DateTimeOffset.UtcNow,
                     existing?.IsPinned ?? false));
                 return true;
             });

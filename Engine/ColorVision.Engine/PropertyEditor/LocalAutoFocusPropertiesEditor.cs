@@ -34,7 +34,8 @@ public sealed class LocalAutoFocusPropertiesEditor : IPropertyEditor
             var device = LocalFlowFocus.FindCamera(node.DeviceCode);
             var display = device?.DisplayConfig ?? new DisplayCameraConfig { AutoFocusTemplateIndex = -1 };
             var motor = device?.PhyCamera?.Config.MotorConfig ?? device?.Config.MotorConfig ?? new MotorConfig();
-            var editor = new LocalAutoFocusConfigurationWindow(display, motor, nodeJson: node.AutoFocusJson, legacyName: node.LegacyFocusName)
+            var editor = new LocalAutoFocusConfigurationWindow(display, motor, nodeJson: node.AutoFocusJson, legacyName: node.LegacyFocusName,
+                cameraId: device?.LocalCameraSession.OpenedCameraId ?? device?.Config.CameraID)
                 { Owner = Window.GetWindow(panel) };
             if (editor.ShowDialog() != true) return;
             node.LegacyFocusName = null;

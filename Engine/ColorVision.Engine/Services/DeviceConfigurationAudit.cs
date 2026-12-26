@@ -1,3 +1,4 @@
+using ColorVision.Common.Utilities;
 using ColorVision.Engine.Services.Devices;
 using ColorVision.UI;
 using log4net;
@@ -146,7 +147,7 @@ internal sealed class DeviceConfigurationAudit(object displayConfig, IReadOnlyLi
 
     private static JToken ForLog(string name, JToken? value, DeviceConfigurationAuditMode mode) =>
         mode == DeviceConfigurationAuditMode.Redacted &&
-            (CopilotBusinessContextBuilder.IsSensitivePropertyName(name)
+            (SensitivePropertyNames.IsSensitive(name)
                 || value?.Type is not (null or JTokenType.Null or JTokenType.Boolean or JTokenType.Integer or JTokenType.Float))
             ? new JValue("[REDACTED]")
             : value?.DeepClone() ?? JValue.CreateNull();

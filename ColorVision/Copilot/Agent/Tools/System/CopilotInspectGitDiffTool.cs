@@ -42,17 +42,7 @@ namespace ColorVision.Copilot
                 },
                 ["additionalProperties"] = false,
             }));
-        private readonly CopilotGitDiffInspectionService _service;
-
-        public CopilotInspectGitDiffTool()
-            : this(new CopilotGitDiffInspectionService())
-        {
-        }
-
-        internal CopilotInspectGitDiffTool(CopilotGitDiffInspectionService service)
-        {
-            _service = service ?? throw new ArgumentNullException(nameof(service));
-        }
+        private readonly CopilotGitDiffInspectionService _service = new();
 
         public string Name => "InspectGitDiff";
 
@@ -77,7 +67,7 @@ namespace ColorVision.Copilot
         public bool IsAvailable(CopilotAgentRequest request) => request != null
             && request.Mode != CopilotAgentMode.Chat
             && OperatingSystem.IsWindows()
-            && (request.SearchRootPaths.Any() || request.WritableLocalRootPaths.Any())
+            && (request.SearchRootPaths.Count > 0 || request.WritableLocalRootPaths.Count > 0)
             && CopilotToolIntentPolicy.NeedsGitDiffInspection(request);
 
         public Task<CopilotToolResult> ExecuteAsync(

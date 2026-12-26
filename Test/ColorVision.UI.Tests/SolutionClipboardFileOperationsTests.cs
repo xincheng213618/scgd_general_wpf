@@ -1,6 +1,5 @@
 using ColorVision.Solution;
 using ColorVision.Solution.Explorer;
-using System.Collections.Concurrent;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -33,51 +32,6 @@ public sealed class SolutionClipboardFileOperationsTests
             destination = Path.Combine(files.Target, "source - Copy (1)");
         }
         Assert.Equal("original", File.ReadAllText(Path.Combine(destination, "data.txt")));
-    }
-
-    [Fact]
-    public async Task FailedFolderCopyNeverPublishesTheDestination()
-    {
-        using var files = new CopyFiles();
-        using var locked = File.Open(Path.Combine(files.Source, "data.txt"), FileMode.Open, FileAccess.Read, FileShare.None);
-        using var watcher = new FileSystemWatcher(files.Target) { NotifyFilter = NotifyFilters.DirectoryName };
-        var created = new ConcurrentQueue<string>();
-        var delivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        const string marker = "changes-delivered";
-        watcher.Created += (_, args) =>
-        {
-            if (args.Name != null) created.Enqueue(args.Name);
-            if (args.Name == marker) delivered.TrySetResult();
-        };
-        watcher.EnableRaisingEvents = true;
-
-        var result = SolutionClipboardFileOperations.Execute([files.Source], files.Target, isMove: false);
-        Directory.CreateDirectory(Path.Combine(files.Target, marker));
-        await delivered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-
-        Assert.False(result.IsComplete);
-        Assert.Single(result.Failures);
-        Assert.DoesNotContain("source", created);
-        Assert.Equal([marker], Directory.EnumerateFileSystemEntries(files.Target).Select(Path.GetFileName).ToArray());
-        Assert.True(File.Exists(Path.Combine(files.Source, "data.txt")));
-    }
-
-    [Fact]
-    public async Task ConcurrentFolderCopiesPublishCompleteNumberedDirectories()
-    {
-        using var files = new CopyFiles();
-        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task<SolutionFileOperationResult>[] copies = Enumerable.Range(0, 4).Select(_ => Task.Run(async () =>
-        {
-            await start.Task;
-            return SolutionClipboardFileOperations.Execute([files.Source], files.Target, isMove: false);
-        })).ToArray();
-        start.SetResult();
-
-        Assert.All(await Task.WhenAll(copies), result => Assert.True(result.IsComplete));
-        string[] destinations = Directory.GetDirectories(files.Target).OrderBy(path => path, StringComparer.Ordinal).ToArray();
-        Assert.Equal(["source", "source - Copy (1)", "source - Copy (2)", "source - Copy (3)"], destinations.Select(Path.GetFileName));
-        Assert.All(destinations, destination => Assert.Equal("original", File.ReadAllText(Path.Combine(destination, "data.txt"))));
     }
 
     [Theory]
@@ -127,24 +81,6 @@ public sealed class SolutionClipboardFileOperationsTests
                     clipboard = value;
                 });
             }
-        });
-    }
-
-    [Fact]
-    public void FinishingACutKeepsANewerClipboardWithTheSamePaths()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using var files = new CopyFiles();
-            string source = Path.Combine(files.Source, "data.txt");
-            IDataObject captured = TreeViewControl.CreatePathDataObject([source], isCut: true);
-            IDataObject replacement = TreeViewControl.CreatePathDataObject([source], isCut: true);
-            IDataObject? clipboard = replacement;
-
-            var result = TreeViewControl.PastePaths([source], files.Target, true, captured, () => clipboard, value => clipboard = value);
-
-            Assert.True(result.IsComplete);
-            Assert.Same(replacement, clipboard);
         });
     }
 

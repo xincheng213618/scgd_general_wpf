@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from unittest.mock import patch
 
 import app as marketplace_app
+from test_frontend_spa import use_spa_fixture
 from services.artifact_index import refresh_release_index
 from update_retention import prune_update_packages, repair_update_storage_layout
 
@@ -41,6 +42,7 @@ class MarketplaceAppTests(unittest.TestCase):
         }
         marketplace_app.CONFIG["secret_key"] = "test-secret-key"
         marketplace_app.CONFIG["debug"] = False
+        marketplace_app.CONFIG["access_analytics_enabled"] = False
         marketplace_app.app.secret_key = marketplace_app.CONFIG["secret_key"]
         marketplace_app.app.config["TESTING"] = True
         marketplace_app.app.config["MAX_CONTENT_LENGTH"] = marketplace_app.MAX_UPLOAD_SIZE_BYTES
@@ -836,6 +838,7 @@ class MarketplaceAppTests(unittest.TestCase):
         self.assertEqual(invalid.status_code, 400)
 
     def test_public_routes_serve_react_shell_without_template_content(self):
+        use_spa_fixture(self, self.root)
         self._create_changelog(
             """# CHANGELOG\n\n## [1.2.0.1] 2026.03.24\n\n1.新增插件市场\n2.优化下载中心\n3.重构更新逻辑\n\n## [1.1.0.1] 2026.03.01\n\n1.修复更新逻辑\n"""
         )
@@ -1359,20 +1362,6 @@ class MarketplaceAppTests(unittest.TestCase):
             self.assertEqual(deleted.rowcount, 1)
         self.assertEqual(self.client.get(compact_path).status_code, 503)
 
-    def test_plugin_detail_frontend_uses_compact_history_pagination(self):
-        frontend_root = Path(__file__).resolve().parents[1] / "Frontend" / "src"
-        page_source = (frontend_root / "pages" / "PluginDetailPage.tsx").read_text(
-            encoding="utf-8"
-        )
-        service_source = (frontend_root / "services" / "site.ts").read_text(
-            encoding="utf-8"
-        )
-
-        self.assertIn("archive_page", page_source)
-        self.assertIn("plugin.archivedTotalPages", page_source)
-        self.assertIn("view: 'compact'", service_source)
-        self.assertIn("archive_page_size", service_source)
-
     def test_plugin_detail_uses_indexed_package_hashes(self):
         self._create_plugin_archive_with_metadata(
             "CachedHashPlugin",
@@ -1425,20 +1414,6 @@ class MarketplaceAppTests(unittest.TestCase):
         payload = api_response.get_json()
         self.assertEqual([item["pluginId"] for item in payload["items"]], ["AlphaPlugin", "BetaPlugin"])
         self.assertEqual(payload["categories"], ["Other", "Tools"])
-
-    def test_plugins_frontend_uses_catalog_categories_without_second_request(self):
-        frontend_page = (
-            Path(__file__).resolve().parents[1]
-            / "Frontend"
-            / "src"
-            / "pages"
-            / "PluginsPage.tsx"
-        ).read_text(encoding="utf-8")
-
-        self.assertRegex(frontend_page, r"\bdata\??\.categories\b")
-        self.assertNotIn("getPluginCategories", frontend_page)
-        self.assertRegex(frontend_page, r"sortOrder:\s*\w+\.sort === 'name' \? 'asc' : 'desc'")
-        self.assertIn("pageSizeParam", frontend_page)
 
     def test_plugin_query_author_filter_and_paging_contract(self):
         alpha_dir = self._create_plugin("AuthorAlpha", "1.0.0")

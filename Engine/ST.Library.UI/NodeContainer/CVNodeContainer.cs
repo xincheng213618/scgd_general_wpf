@@ -105,8 +105,7 @@ public class CVNodeContainer : IDisposable
 	public void SaveCanvas(string fileName)
 	{
 		ObjectDisposedException.ThrowIf(_disposed, this);
-		using FileStream stream = new FileStream(fileName, FileMode.Create, FileAccess.Write);
-		SaveCanvas(stream);
+		STNodeCanvasWriter.WriteFile(fileName, SaveCanvas);
 	}
 
 	public void SaveCanvas(Stream stream)

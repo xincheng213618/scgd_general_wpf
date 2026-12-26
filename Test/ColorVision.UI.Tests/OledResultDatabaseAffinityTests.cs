@@ -18,7 +18,7 @@ namespace ColorVision.UI.Tests;
 public sealed class OledResultDatabaseAffinityTests
 {
     [Fact]
-    public void TaggedOledResultUsesItsOriginalDetailsAndImageAfterAReconnect()
+    public void TaggedOledResultCanRetryLoadingDetailsAndImage()
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-oled-result-");
         try
@@ -27,23 +27,12 @@ public sealed class OledResultDatabaseAffinityTests
             {
                 const int resultId = 17;
                 string originalDbPath = Path.Combine(directory.FullName, "original.db");
-                string replacementDbPath = Path.Combine(directory.FullName, "replacement.db");
                 string originalImage = Path.Combine(directory.FullName, "original.tif");
-                string replacementImage = Path.Combine(directory.FullName, "replacement.tif");
                 Seed(originalDbPath, resultId, originalImage);
-                Seed(replacementDbPath, resultId, replacementImage);
 
-                MySqlConnectedEndpoint? active = null;
                 bool originalAvailable = false;
-                int replacementOpens = 0;
-                var original = new MySqlConnectedEndpoint(candidate => ReferenceEquals(candidate, active), () =>
+                var original = new MySqlConnectedEndpoint(_ => true, () =>
                     originalAvailable ? Open(originalDbPath) : throw new IOException("Original fixture database is unavailable."));
-                var replacement = new MySqlConnectedEndpoint(candidate => ReferenceEquals(candidate, active), () =>
-                {
-                    replacementOpens++;
-                    return Open(replacementDbPath);
-                });
-                active = original;
                 var master = new AlgResultMasterModel
                 {
                     Id = resultId, ImgFileType = ViewResultAlgType.OLED_FindDotsArrayMem, DatabaseEndpoint = original,
@@ -51,7 +40,6 @@ public sealed class OledResultDatabaseAffinityTests
                 var result = new ViewResultAlg(master, "oled-fixture");
                 var handler = new ResultOLED_RebuildPixelsMem();
                 var context = new ViewResultContext();
-                active = replacement;
 
                 Assert.True(handler.CanHandle1(result));
                 Assert.Throws<IOException>(() => handler.Load(context, result));
@@ -64,7 +52,6 @@ public sealed class OledResultDatabaseAffinityTests
                 Assert.Equal(originalImage, detail.FileUrl);
                 Assert.Equal(originalImage, result.FilePath);
                 Assert.Equal(originalImage, master.ImgFile);
-                Assert.Equal(0, replacementOpens);
             });
         }
         finally
@@ -80,7 +67,7 @@ public sealed class OledResultDatabaseAffinityTests
     [InlineData("source")]
     [InlineData("unsupported-detail")]
     [InlineData("none")]
-    public void DotsArrayOutFilePreviewUsesOnlyFilesRecordedForItsResultAfterReconnect(string available)
+    public void DotsArrayOutFilePreviewUsesOnlyFilesRecordedForItsResult(string available)
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-oled-preview-");
         try
@@ -89,39 +76,21 @@ public sealed class OledResultDatabaseAffinityTests
             {
                 const int resultId = 17;
                 string originalDb = Path.Combine(directory.FullName, "original.db");
-                string replacementDb = Path.Combine(directory.FullName, "replacement.db");
                 string detailFile = Path.Combine(directory.FullName, available == "unsupported-detail" ? "original.csv" : "original.png");
                 string resultFile = Path.Combine(directory.FullName, "recorded-result.png");
                 string sourceFile = Path.Combine(directory.FullName, "recorded-source.png");
-                string replacementFile = Path.Combine(directory.FullName, "replacement.png");
                 if (available is "detail" or "unsupported-detail") File.WriteAllText(detailFile, "synthetic detail");
                 if (available is "detail" or "result" or "unsupported-detail") File.WriteAllText(resultFile, "synthetic result");
                 if (available != "none") File.WriteAllText(sourceFile, "synthetic source");
-                File.WriteAllText(replacementFile, "synthetic replacement");
                 Seed(originalDb, resultId, detailFile);
-                Seed(replacementDb, resultId, replacementFile);
 
-                MySqlConnectedEndpoint? active = null;
-                int originalOpens = 0;
-                int replacementOpens = 0;
-                var original = new MySqlConnectedEndpoint(candidate => ReferenceEquals(candidate, active), () =>
-                {
-                    originalOpens++;
-                    return Open(originalDb);
-                });
-                var replacement = new MySqlConnectedEndpoint(candidate => ReferenceEquals(candidate, active), () =>
-                {
-                    replacementOpens++;
-                    return Open(replacementDb);
-                });
-                active = original;
+                var original = new MySqlConnectedEndpoint(_ => true, () => Open(originalDb));
                 var master = new AlgResultMasterModel
                 {
                     Id = resultId, ImgFileType = ViewResultAlgType.OLED_FindDotsArrayOutFile, DatabaseEndpoint = original,
                     ImgFile = sourceFile, ResultImagFile = resultFile,
                 };
                 var result = new ViewResultAlg(master, "oled-fixture");
-                active = replacement;
 
                 var resources = Application.Current.Resources.MergedDictionaries;
                 var dictionaries = ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase)
@@ -143,8 +112,6 @@ public sealed class OledResultDatabaseAffinityTests
                     handler.Load(context, result);
                     handler.Handle(context, result);
 
-                    Assert.Equal(1, originalOpens);
-                    Assert.Equal(0, replacementOpens);
                     Assert.Equal(detailFile, Assert.IsType<AlgResultPoiCieFileModel>(Assert.Single(result.ViewResults)).FileUrl);
                     Assert.Equal(sourceFile, result.FilePath);
                     Assert.Equal(sourceFile, master.ImgFile);

@@ -90,10 +90,10 @@ namespace ColorVision.Copilot
             "README", " bug", "注释", "变量", "编译", "comment", "variable", "compile",
         };
 
-        // Records and flow nodes change through their own tools, not workspace patches.
+        // A request about an application object alone does not identify a workspace file.
         private static readonly string[] NonFileEditTargetMarkers =
         {
-            "流程", "节点", "记录", "flow", "node", "record",
+            "流程", "节点", "记录", "flow", "node", "record", ".stn",
         };
 
         private static readonly string[] WorkspaceEditExplanationMarkers =
@@ -297,59 +297,10 @@ namespace ColorVision.Copilot
             "and then", "then", "also", "finally", "as well as", "after fixing", "after that",
         };
 
-        private static readonly string[] FlowGraphMarkers =
-        {
-            "流程图", "工作流程", "流程节点", "流程里", "流程中", "节点连线", "相机节点", "算法节点", ".stn",
-            "flow graph", "flow editor", "workflow", "flow node", "camera node", "algorithm node",
-        };
-
-        // With a flow open, naming a node ("把 POI 节点删了") refers to that flow.
-        private static readonly string[] FlowNodeReferenceMarkers = { "节点", "node" };
-
-        private static readonly string[] CurrentSurfaceReferenceMarkers =
-        {
-            "当前", "这个", "这两个", "这几个", "这些", "这里", "选中", "活动", "刚才",
-            "current", "this", "here", "selected", "active",
-        };
-
-        private static readonly string[] CurrentSurfaceProblemMarkers =
-        {
-            "失败", "错误", "异常", "超时",
-            "failed", "failure", "error", "exception", "timeout",
-        };
-
-        private static readonly string[] DefinitionQuestionMarkers =
-        {
-            "是什么", "什么是", "介绍", "原理", "概念",
-            "what is", "what are", "explain", "concept",
-        };
-
-        private static readonly string[] SavedTemplateContextMarkers =
-        {
-            "[ColorVision saved template reference]", "已保存模板", "保存模板", "saved template", "template code:",
-        };
-
-        private static readonly string[] TemplateTypeContextMarkers =
-        {
-            "[ColorVision template type reference]", "模板类型", "template type reference",
-        };
-
-        private static readonly string[] FlowMutationMarkers =
-        {
-            "添加", "新增", "创建", "插入", "连接", "修改", "设置", "移动", "删除", "删掉", "删了", "移除",
-            "add node", "create node", "insert node", "connect node", "set node", "update node", "move node", "delete node", "remove node",
-        };
-
         private static readonly string[] MutationExplanationMarkers =
         {
             "如何", "怎么", "怎样", "是什么", "为什么", "介绍", "解释", "原理", "教程",
             "how to", "how do", "what is", "why", "explain", "tutorial",
-        };
-
-        private static readonly string[] FlowStatisticsMarkers =
-        {
-            "流程统计", "流程执行数", "流程执行次数", "执行了多少次流程", "多少次流程", "流程运行数", "流程完成率", "流程成功率", "流程平均耗时", "今天流程", "昨天流程",
-            "flow statistics", "flow count", "flow completion rate", "flow success rate", "flow average duration",
         };
 
         private static readonly string[] DatabaseMarkers =

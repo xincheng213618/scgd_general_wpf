@@ -122,7 +122,7 @@ internal sealed class FlowAnalysisDataSource
         if (recordIds == null)
         {
             records = GetByRun(batchId, serialNumber, readClient);
-            messages = GetMessagesByRun(batchId, serialNumber, readClient);
+            messages = ReadFromClient<FlowNodeMessage>(readClient, q => SelectRunMessages(q, batchId, serialNumber));
         }
         else if (recordIds.Length > 0)
         {
@@ -216,9 +216,6 @@ internal sealed class FlowAnalysisDataSource
         return read(db);
     }
 
-    internal List<FlowNodeMessage> GetMessagesByRun(int batchId, string? serialNumber, SqlSugarClient? readClient = null) => Read<FlowNodeMessage>(
-        q => SelectRunMessages(q, batchId, serialNumber),
-        () => FlowNodeRecordDataBaseHelper.GetMessagesByRun(batchId, serialNumber), readClient);
     private static ISugarQueryable<FlowNodeMessage> SelectRunMessages(ISugarQueryable<FlowNodeMessage> query, int batchId, string? serialNumber) =>
         query.Where(x => x.BatchId == batchId).WhereIF(!string.IsNullOrWhiteSpace(serialNumber), x => x.SerialNumber == serialNumber).OrderBy(x => x.SendTime);
     internal List<FlowNodeMessage> GetHistoryMessagesByNodeId(string nodeId, IEnumerable<int> batchIds, SqlSugarClient? readClient = null)
@@ -265,9 +262,8 @@ internal sealed class FlowAnalysisDataSource
         int[] batchIds = runs.Select(run => run.NodeBatchId).Where(id => id.HasValue).Select(id => id!.Value).Distinct().ToArray();
         string[] legacySerials = runs.Where(item => !item.NodeBatchId.HasValue && !string.IsNullOrWhiteSpace(item.SerialNumber))
             .Select(item => item.SerialNumber!).Distinct(StringComparer.Ordinal).ToArray();
-        List<FlowNodeRecord> records = Read<FlowNodeRecord>(
-            q => FlowNodeRecordDataBaseHelper.SelectNodeRecordsForRuns(q, record.NodeId, batchIds, legacySerials),
-            () => FlowNodeRecordDataBaseHelper.GetNodeRecordsForRuns(record.NodeId, batchIds, legacySerials), readClient);
+        List<FlowNodeRecord> records = ReadFromClient<FlowNodeRecord>(readClient,
+            q => FlowNodeRecordDataBaseHelper.SelectNodeRecordsForRuns(q, record.NodeId, batchIds, legacySerials));
         records.AddRange(session.Records.Where(item => item.NodeId == record.NodeId));
         FlowNodeRecord[] selectedRecords = FlowNodeComparisonHistory.SelectRunRecords(record.NodeId, runs, records);
         var (scopedPairs, ownedRecordIds) = GetHistoryOwnershipScope(selectedRecords, runs, readClient);

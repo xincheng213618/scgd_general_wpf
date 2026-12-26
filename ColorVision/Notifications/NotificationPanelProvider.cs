@@ -1,24 +1,49 @@
 using ColorVision.Common.MVVM;
+using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Solution.Workspace;
 using ColorVision.UI;
 using ColorVision.UI.Menus;
+using System;
 using System.Collections.Generic;
-using System.Windows.Automation;
+using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 
 namespace ColorVision.Notifications;
 
 public sealed class NotificationPanelProvider : IDockPanelProvider, IStatusBarProvider
 {
     private const string PanelId = "NotificationPanel";
+    // Dock and status providers are discovered separately. Keep state across host rebuilds.
+    private static readonly Lazy<NotificationCenter> Center = new(() =>
+    {
+        var center = new NotificationCenter(PhyCameraManager.GetInstance().PhyCameras, ConfigHandler.GetInstance());
+        center.PropertyChanged += (_, e) =>
+        {
+            // Reading the last unread message must not close a panel that still has items.
+            if (e.PropertyName == nameof(NotificationCenter.Items) && center.Items.Count == 0
+                && WorkspaceManager.LayoutManager is { } layout && layout.IsPanelVisible(PanelId))
+                layout.TogglePanel(PanelId);
+        };
+        Application.Current.Exit += (_, _) => center.Dispose();
+        return center;
+    });
 
     public int Order => 220;
 
     public void RegisterPanels()
     {
-        WorkspaceManager.LayoutManager?.RegisterPanel(
-            PanelId, () => new NotificationPanel(), NotificationText.Title, PanelPosition.Right, isDefaultVisible: false);
+        if (WorkspaceManager.LayoutManager is not { } layout) return;
+        var center = Center.Value;
+
+        // Register after layout restore so a saved open, floating or auto-hidden panel is ignored.
+        // This runs once at startup, independently of later bell rebuilds and reminder refreshes.
+        WorkspaceManager.DealyLoad.Add(() =>
+        {
+            layout.RegisterPanel(PanelId, () => new NotificationPanel { DataContext = center },
+                NotificationText.Title, PanelPosition.Right, isDefaultVisible: false);
+            if (center.UnreadCount > 0)
+                layout.ShowPanel(PanelId);
+        });
     }
 
     public IEnumerable<StatusBarMeta> GetStatusBarIconMetadata()
@@ -36,22 +61,14 @@ public sealed class NotificationPanelProvider : IDockPanelProvider, IStatusBarPr
 
     private static Button CreateBellButton()
     {
-        var button = new Button
+        return new NotificationBell
         {
-            Content = "\uEA8F", // Segoe Ringer glyph
-            FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-            FontSize = 13,
-            Width = 28,
-            Height = 28,
-            Background = Brushes.Transparent,
-            BorderBrush = Brushes.Transparent,
-            Focusable = true,
-            ToolTip = NotificationText.Title,
-            Command = new RelayCommand(_ => WorkspaceManager.LayoutManager?.ShowPanel(PanelId)),
+            DataContext = Center.Value,
+            Command = new RelayCommand(_ =>
+            {
+                Center.Value.Refresh();
+                WorkspaceManager.LayoutManager?.ShowPanel(PanelId);
+            }),
         };
-        button.SetResourceReference(Button.StyleProperty, "PanelIconButtonStyle");
-        button.SetResourceReference(Button.ForegroundProperty, "CV.Text.WorkspaceMuted");
-        AutomationProperties.SetName(button, NotificationText.Title);
-        return button;
     }
 }

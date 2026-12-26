@@ -17,7 +17,10 @@ test('account navigation keeps sessions, feedback devices and personal feedback 
 test('configuration admins and temporary passwords only get supported sections', () => {
   const admin = { authenticated: true, is_config_admin: true, is_admin: true }
   const temporary = { authenticated: true, must_change_password: true }
-  assert.deepEqual(visibleAccountSections(admin), ['profile', 'activity', 'permissions'])
+  assert.deepEqual(visibleAccountSections(admin), ['profile', 'security', 'activity', 'permissions'])
+  assert.equal(resolveAccountSection(admin, 'security', ''), 'security')
+  assert.equal(resolveAccountSection({ authenticated: true }, 'security', ''), 'security')
+  assert.equal(resolveAccountSection(temporary, 'security', ''), 'password')
   assert.equal(resolveAccountSection(admin, 'devices', ''), 'profile')
   assert.equal(resolveAccountSection(temporary, 'devices', ''), 'password')
   assert.equal(resolveAccountSection(temporary, 'sessions', ''), 'sessions')

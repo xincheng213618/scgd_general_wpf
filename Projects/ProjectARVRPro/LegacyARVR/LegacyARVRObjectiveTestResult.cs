@@ -1,6 +1,9 @@
 #pragma warning disable CA1707,CA1805,CA1847,CS8603,CS8604
 using ColorVision.Common.MVVM;
+using ProjectARVRPro.Process.Distortion;
+using ProjectARVRPro.Process.KeyedResults;
 using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
+using ProjectARVRPro.Process.OpticCenter;
 using System.IO;
 using System.Text;
 
@@ -200,8 +203,11 @@ namespace ProjectARVRPro.LegacyARVR
             legacy.ChessboardContrast = Convert(src.ChessboardTestResult?.ChessboardContrast);
 
             // Distortion
-            legacy.HorizontalTVDistortion = Convert(src.DistortionTestResult?.HorizontalTVDistortion);
-            legacy.VerticalTVDistortion = Convert(src.DistortionTestResult?.VerticalTVDistortion);
+            var distortion = src.DistortionTestResult;
+            if (distortion == null)
+                KeyedTestResultDictionary.TryGetValue(src.DistortionTestResults, DistortionProcessConfig.DefaultKey, out distortion);
+            legacy.HorizontalTVDistortion = Convert(distortion?.HorizontalTVDistortion);
+            legacy.VerticalTVDistortion = Convert(distortion?.VerticalTVDistortion);
 
             // MTF_H: 优先从DynamicTestResults["MTFH"]取，取不到为null
             legacy.MTF_H_Center_0F = Convert(FindDynamic(src, "MTFH", "MTF_H_Center_0F"));
@@ -226,9 +232,12 @@ namespace ProjectARVRPro.LegacyARVR
             legacy.MTF_V_LeftDown_0_8F = Convert(FindDynamic(src, "MTFV", "MTF_V_LeftDown_0_8F"));
 
             // OpticCenter → XTilt, YTilt, Rotation
-            legacy.XTilt = Convert(src.OpticCenterTestResult?.OptCenterXTilt ?? src.OpticCenterTestResult?.OptCenterXTilt);
-            legacy.YTilt = Convert(src.OpticCenterTestResult?.OptCenterYTilt ?? src.OpticCenterTestResult?.OptCenterYTilt);
-            legacy.Rotation = Convert(src.OpticCenterTestResult?.OptCenterRotation ?? src.OpticCenterTestResult?.OptCenterRotation);
+            var center = src.OpticCenterTestResult;
+            if (center == null)
+                KeyedTestResultDictionary.TryGetValue(src.OpticCenterTestResults, OpticCenterProcessConfig.DefaultKey, out center);
+            legacy.XTilt = Convert(center?.OptCenterXTilt);
+            legacy.YTilt = Convert(center?.OptCenterYTilt);
+            legacy.Rotation = Convert(center?.OptCenterRotation);
 
             // Ghost: 新版无此数据
             // CenterCorrelatedColorTemperature: 新版无此数据
@@ -243,8 +252,8 @@ namespace ProjectARVRPro.LegacyARVR
             legacy.FlowChessboardTestReslut = src.ChessboardTestResult != null;
             legacy.FlowMTFHTestReslut = src.DynamicTestResults?.ContainsKey("MTFH") == true;
             legacy.FlowMTFVTestReslut = src.DynamicTestResults?.ContainsKey("MTFV") == true;
-            legacy.FlowDistortionTestReslut = src.DistortionTestResult != null;
-            legacy.FlowOpticCenterTestReslut = src.OpticCenterTestResult != null;
+            legacy.FlowDistortionTestReslut = distortion != null;
+            legacy.FlowOpticCenterTestReslut = center != null;
 
             return legacy;
         }

@@ -58,22 +58,7 @@ namespace Spectrum.Calibration
             BtnRemoveGroup.IsEnabled = group != null && _workingConfig.Groups.Count > 1;
             BtnSave.IsEnabled = group != null;
 
-            var positions = new List<FilterWheelPosition> { new(-1, LocalizedText.Get("无关联")) };
-            for (int position = 0; position <= 4; position++)
-            {
-                string? name = _manager.FilterWheelConfig.GetHoleName(position);
-                positions.Add(new(position, string.IsNullOrWhiteSpace(name) ? position.ToString() : $"{position}: {name}"));
-            }
-
-            int selectedPosition = group?.FilterWheelPosition ?? -1;
-            if (selectedPosition is < -1 or > 4)
-                positions.Add(new(selectedPosition, string.Format(LocalizedText.Get("CalibrationGroup_UnmappedPosition"), selectedPosition)));
-
-            _updatingSelection = true;
-            ComboBoxFilterWheelPosition.ItemsSource = positions;
-            ComboBoxFilterWheelPosition.SelectedValue = selectedPosition;
-            ComboBoxFilterWheelPosition.IsEnabled = group != null;
-            _updatingSelection = false;
+            UpdateWheelChoices(group);
 
             if (group != null)
             {
@@ -88,7 +73,36 @@ namespace Spectrum.Calibration
             }
         }
 
-        private sealed record FilterWheelPosition(int Position, string Label);
+        private void UpdateWheelChoices(CalibrationGroup? group)
+        {
+            var wheel = _manager.FilterWheelConfig;
+            var wheels = new List<KeyValuePair<Guid, string>>
+            {
+                new(Guid.Empty, LocalizedText.Get("无关联")),
+                new(wheel.Id, wheel.Name)
+            };
+            Guid selected = group?.FilterWheelId ?? (group is { FilterWheelPosition: >= 0 } ? wheel.Id : Guid.Empty);
+            if (selected != Guid.Empty && selected != wheel.Id)
+                wheels.Add(new(selected, LocalizedText.Get("其他滤色轮（未配置）")));
+
+            _updatingSelection = true;
+            ComboBoxFilterWheel.ItemsSource = wheels;
+            ComboBoxFilterWheel.SelectedValue = selected;
+            ComboBoxFilterWheel.IsEnabled = group != null;
+            ComboBoxFilterWheelPosition.ItemsSource = wheel.MappedPositions;
+            ComboBoxFilterWheelPosition.SelectedValue = selected == wheel.Id ? group?.FilterWheelPosition : null;
+            ComboBoxFilterWheelPosition.IsEnabled = selected == wheel.Id;
+            _updatingSelection = false;
+        }
+
+        private void ComboBoxFilterWheel_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_updatingSelection || SelectedGroup is not { } group || ComboBoxFilterWheel.SelectedValue is not Guid id) return;
+            group.FilterWheelId = id == Guid.Empty ? null : id;
+            group.FilterWheelPosition = -1;
+            UpdateWheelChoices(group);
+            MarkUnsaved();
+        }
 
         private void MarkUnsaved()
         {
@@ -292,6 +306,7 @@ namespace Spectrum.Calibration
             if (_updatingSelection || SelectedGroup is not { } group) return;
             if (ComboBoxFilterWheelPosition.SelectedValue is not int position || group.FilterWheelPosition == position) return;
 
+            group.FilterWheelId = _manager.FilterWheelConfig.Id;
             group.FilterWheelPosition = position;
             MarkUnsaved();
         }
@@ -339,7 +354,19 @@ namespace Spectrum.Calibration
             if (_workingConfig.ActiveGroup == null)
                 return new SpectrumCalibrationApplyResult(false, LocalizedText.Get("CalibrationGroup_SelectGroup"));
 
-            return await _manager.Calibration.ApplyAsync(_workingConfig, _connection).ConfigureAwait(false);
+            var wheel = _manager.FilterWheelConfig;
+            foreach (var group in _workingConfig.Groups)
+            {
+                if (!group.MatchesWheel(wheel) || (group.FilterWheelId == null && group.FilterWheelPosition == -1)) continue;
+                // An old, inactive group can refer to a removed slot. Leave it intact
+                // until it is edited, without blocking a different group's save.
+                if (group != _workingConfig.ActiveGroup && group.FilterWheelPosition >= 0 && !wheel.IsMappedPosition(group.FilterWheelPosition)) continue;
+                if (!wheel.IsMappedPosition(group.FilterWheelPosition))
+                    return new(false, string.Format(LocalizedText.Get("CalibrationGroup_SelectMappedPosition"), group.GroupName));
+                group.FilterWheelId = wheel.Id;
+            }
+
+            return await _manager.Calibration.ApplyAsync(_workingConfig, _connection, switchWheel: true).ConfigureAwait(false);
         }
 
         protected override void OnClosing(CancelEventArgs e)

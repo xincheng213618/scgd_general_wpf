@@ -4,12 +4,14 @@ using ColorVision.Common.Utilities;
 using ColorVision.Recovery;
 using ColorVision.Themes;
 using ColorVision.UI;
+using ColorVision.UI.Desktop.Download;
 using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
@@ -20,7 +22,17 @@ namespace ColorVision.Update
     public partial class ApplicationSnapshotsWindow : Window, INotifyPropertyChanged
     {
         private readonly ApplicationSnapshotService _snapshotService = ApplicationSnapshotService.Instance;
+        private readonly CancellationTokenSource _closed = new();
         private ApplicationSnapshotInfo? _selectedSnapshot;
+
+        internal bool ShowDownloadedVersions
+        {
+            get => DownloadsTab.IsChecked == true;
+            set => (value ? DownloadsTab : SnapshotsTab).IsChecked = true;
+        }
+
+        internal bool IsRestoringVersion { get; private set; }
+
         private bool _isBusy;
         private string _statusText = string.Empty;
 
@@ -40,7 +52,7 @@ namespace ColorVision.Update
 
         public string ProgramDirectory => AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
-        public string CurrentVersion => ApplicationSnapshotService.GetCurrentVersionText();
+        public string CurrentVersion => AutoUpdater.CurrentVersion?.ToString() ?? ApplicationSnapshotService.GetCurrentVersionText();
 
         public bool CreateSnapshotBeforeUpdate
         {
@@ -96,6 +108,7 @@ namespace ColorVision.Update
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(CanRunCommand));
                 OnPropertyChanged(nameof(CanUseSelected));
+                UpdateRestoreButton();
             }
         }
 
@@ -122,6 +135,11 @@ namespace ColorVision.Update
             InitializeComponent();
             this.ApplyCaption();
             Loaded += ApplicationSnapshotsWindow_Loaded;
+            Closing += (_, args) =>
+            {
+                if (IsRestoringVersion && !ApplicationUpdateOperation.IsCommitted)
+                    args.Cancel = true;
+            };
             Closed += ApplicationSnapshotsWindow_Closed;
             _snapshotService.SnapshotCreated += SnapshotService_SnapshotCreated;
         }
@@ -129,12 +147,87 @@ namespace ColorVision.Update
         private async void ApplicationSnapshotsWindow_Loaded(object sender, RoutedEventArgs e)
         {
             Loaded -= ApplicationSnapshotsWindow_Loaded;
+            await LoadSelectedTabAsync();
+        }
+
+        private async void HistoryTab_Checked(object sender, RoutedEventArgs e)
+        {
+            if (IsLoaded)
+                await LoadSelectedTabAsync();
+        }
+
+        private async Task LoadSelectedTabAsync()
+        {
+            if (ShowDownloadedVersions)
+            {
+                await RefreshDownloadsAsync();
+                return;
+            }
+
             await RunBusyAsync("正在加载快照...", async () =>
             {
                 await RefreshSnapshotsAsync().ConfigureAwait(true);
                 StatusText = LocalizedText.Get("快照已加载");
             }).ConfigureAwait(true);
         }
+
+        private async void RefreshDownloads_Click(object sender, RoutedEventArgs e) => await RefreshDownloadsAsync();
+
+        private Task RefreshDownloadsAsync() => RunBusyAsync(LocalizedText.Get("正在检查已下载版本…"), async () =>
+        {
+            Version? previous = (DownloadedGrid.SelectedItem as DownloadedApplicationVersion)?.Version;
+            DownloadedGrid.ItemsSource = null;
+            EmptyDownloads.Visibility = Visibility.Collapsed;
+            CancellationToken token = _closed.Token;
+            var packages = await Task.Run(() => ApplicationVersionHistory.Find(AutoUpdater.CurrentVersion ?? new Version(),
+                Aria2cDownloadManager.GetCompletedApplicationPackages(), token), token);
+            token.ThrowIfCancellationRequested();
+            DownloadedGrid.ItemsSource = packages;
+            DownloadedGrid.SelectedItem = packages.FirstOrDefault(item => item.Version == previous) ?? packages.FirstOrDefault();
+            EmptyDownloads.Visibility = packages.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            StatusText = LocalizedText.Format($"可回退 {packages.Count} 个版本");
+        });
+
+        private void DownloadedGrid_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e) => UpdateRestoreButton();
+
+        private void UpdateRestoreButton()
+        {
+            if (RestoreVersionButton == null) return;
+            var selected = DownloadedGrid.SelectedItem as DownloadedApplicationVersion;
+            RestoreVersionButton.IsEnabled = !IsBusy && selected != null;
+            RestoreVersionButton.Content = selected == null ? LocalizedText.Get("回退版本") : LocalizedText.Format($"回退到 {selected.Version}");
+        }
+
+        private async void RestoreVersion_Click(object sender, RoutedEventArgs e)
+        {
+            if (IsBusy || DownloadedGrid.SelectedItem is not DownloadedApplicationVersion selected
+                || AutoUpdater.CurrentVersion is not { } current || !TryValidateRuntimeOperation())
+                return;
+
+            if (!ManualUpdateConfirmation.ConfirmApplication(current, selected.Version, selected.FilePath, selected.IsIncremental, this))
+                return;
+
+            await RestoreConfirmedAsync(LocalizedText.Get("正在校验并准备回退…"), async () =>
+            {
+                IsRestoringVersion = true;
+                try
+                {
+                    CancellationToken token = _closed.Token;
+                    bool started = await Task.Run(() => ApplicationVersionHistory.RestoreAsync(selected, current,
+                        Aria2cDownloadManager.GetCompletedApplicationPackages, StartDownloadedVersion, token), token);
+                    if (!started) StatusText = LocalizedText.Get("未启动回退，当前版本保持不变。");
+                }
+                finally
+                {
+                    IsRestoringVersion = false;
+                }
+            });
+        }
+
+        private static bool StartDownloadedVersion(DownloadedApplicationVersion package) => package.IsIncremental
+            ? AutoUpdater.TryStartIncrementalApplicationUpdate([package.FilePath], null, restartApplication: true,
+                allowElevationFallback: true, showErrors: true, expectedHostVersion: package.Version)
+            : AutoUpdater.TryRestartApplication(package.FilePath, showError: true);
 
         private async void CreateSnapshot_Click(object sender, RoutedEventArgs e)
         {
@@ -200,7 +293,10 @@ namespace ColorVision.Update
                 snapshot => _snapshotService.RestoreSnapshotAsync(snapshot)).ConfigureAwait(true);
         }
 
-        internal Task RestoreConfirmedSnapshotAsync(ApplicationSnapshotInfo snapshot, Func<ApplicationSnapshotInfo, Task> restore)
+        internal Task RestoreConfirmedSnapshotAsync(ApplicationSnapshotInfo snapshot, Func<ApplicationSnapshotInfo, Task> restore) =>
+            RestoreConfirmedAsync(LocalizedText.Get("正在准备还原..."), () => restore(snapshot));
+
+        internal Task RestoreConfirmedAsync(string status, Func<Task> restore)
         {
             if (IsBusy || !TryValidateRuntimeOperation())
                 return Task.CompletedTask;
@@ -223,7 +319,7 @@ namespace ColorVision.Update
                     return Task.CompletedTask;
             }
 
-            return RunBusyAsync("正在准备还原...", () => restore(snapshot));
+            return RunBusyAsync(status, restore);
         }
 
         private bool TryValidateRuntimeOperation()
@@ -334,7 +430,7 @@ namespace ColorVision.Update
         {
             _ = Dispatcher.BeginInvoke(new Action(() =>
             {
-                if (!IsLoaded)
+                if (!IsLoaded || ShowDownloadedVersions)
                     return;
 
                 AddOrReplaceAndRevealSnapshot(snapshot);
@@ -344,6 +440,8 @@ namespace ColorVision.Update
 
         private void ApplicationSnapshotsWindow_Closed(object? sender, EventArgs e)
         {
+            _closed.Cancel();
+            _closed.Dispose();
             _snapshotService.SnapshotCreated -= SnapshotService_SnapshotCreated;
         }
 
@@ -360,6 +458,7 @@ namespace ColorVision.Update
             }
             catch (Exception ex)
             {
+                if (_closed.IsCancellationRequested) return;
                 StatusText = ex.Message;
                 MessageBox.Show(this, ex.Message, "ColorVision", MessageBoxButton.OK, MessageBoxImage.Warning);
             }

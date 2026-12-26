@@ -1,10 +1,11 @@
+using ColorVision.Database;
+using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.Messages;
 using ColorVision.SocketProtocol;
 using ColorVision.UI;
 using ColorVision.UI.Desktop.TimedButtons;
 using System.IO;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 
 // Several production registries reflect over newly loaded assemblies while holding process-wide locks.
@@ -31,10 +32,10 @@ internal static class TestEnvironment
         TimedButtonOperationStatsSqliteRepository.DirectoryPath = Environments.DirStateDesktop;
         TimedButtonOperationStatsSqliteRepository.DbPath = Path.Combine(Environments.DirStateDesktop, "TimedButtonOperationStats.db");
 
-        var handler = new ConfigHandler { IsAutoSave = false };
+        var handler = ConfigHandler.GetInstance(Path.Combine(HostDirectory, "TestConfig"));
+        handler.IsAutoSave = false;
         SetConfig(handler);
-        // Timed button telemetry and other older code also call the concrete singleton.
-        typeof(ConfigHandler).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, handler);
+        SysResourceDao.Instance = new SysResourceDao(new LocalTemplateStore(Path.Combine(HostDirectory, "DeviceResources.db")));
     }
 
     internal static void SetConfig(IConfigService configuration)

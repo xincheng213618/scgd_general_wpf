@@ -463,7 +463,11 @@ bool computeEsf(const cv::Mat& mat,
     const int npix = mat.cols;
     if (nbin <= 0) nbin = DEFAULT_FACTOR;
 
-    const int nn = static_cast<int>(std::floor(npix * nbin));
+    // The ESF and OpenCV DFT use signed int indices, including the slope padding.
+    constexpr int maxIndex = (std::numeric_limits<int>::max)();
+    if (npix > (maxIndex - 150) / nbin)
+        throw std::overflow_error("SFR profile exceeds OpenCV dimensions.");
+    const int nn = npix * nbin;
     if (nn <= 0) {
         workspace.esf.clear();
         return false;
@@ -473,7 +477,10 @@ bool computeEsf(const cv::Mat& mat,
     int offset = 0;
     if (std::abs(slope) > 1e-8) {
         double invslope = 1.0 / slope;
-        offset = static_cast<int>(std::round(nbin * (0.0 - (nlin - 1) / invslope)));
+        const double shift = std::round(nbin * (0.0 - (nlin - 1) / invslope));
+        if (!std::isfinite(shift) || std::abs(shift) > maxIndex - nn - 150)
+            throw std::overflow_error("Padded SFR profile exceeds OpenCV dimensions.");
+        offset = static_cast<int>(shift);
     }
     int del = std::abs(offset);
     if (offset > 0) offset = 0;
@@ -486,9 +493,12 @@ bool computeEsf(const cv::Mat& mat,
     for (int m = 0; m < nlin; ++m) {
         const double rowOffset = polyvalScalar(static_cast<double>(m), fitme) - fitme[0];
         const double* row = a.ptr<double>(m);
-        int rawLing = static_cast<int>(std::ceil(-rowOffset * static_cast<double>(nbin))) + 1 - offset;
+        const double shift = std::ceil(-rowOffset * static_cast<double>(nbin));
+        if (!std::isfinite(shift) || std::abs(shift) > maxIndex)
+            throw std::overflow_error("SFR row offset exceeds index range.");
+        std::int64_t rawLing = static_cast<std::int64_t>(shift) + 1 - offset;
         for (int n = 0; n < npix; ++n) {
-            int ling = std::clamp(rawLing, 0, bwidth - 1);
+            const auto ling = static_cast<size_t>(std::clamp<std::int64_t>(rawLing, 0, bwidth - 1));
             bins[ling].count += 1.0;
             bins[ling].sum += row[n];
             rawLing += nbin;
@@ -975,7 +985,7 @@ double decodeFullRangeIntegerChannel(const cv::Mat& source, int channel, double 
         const Sample* input = source.ptr<Sample>(y);
         double* output = signal.ptr<double>(y);
         for (int x = 0; x < source.cols; ++x) {
-            const double sample = input[x * channels + channel];
+            const double sample = input[static_cast<size_t>(x) * channels + channel];
             output[x] = (sample - black) / white;
             clipped += sample == 0.0 || sample == white;
         }
@@ -1096,8 +1106,6 @@ std::vector<SfrChannelAnalysis> analyzeSlantedEdge(const cv::Mat& image, const S
         throw std::invalid_argument("Expected gray, BGR or BGRA pixels.");
     if (image.depth() != CV_8U && image.depth() != CV_16U && image.depth() != CV_32F && image.depth() != CV_64F)
         throw std::invalid_argument("Expected unsigned 8/16 bit or float pixels.");
-    if (image.total() > 16'000'000 || image.cols > 8192 || image.rows > 8192)
-        throw std::invalid_argument("ROI exceeds the analysis budget; select a single edge ROI.");
     if (options.encoding != "unknown" && options.encoding != "linear" && options.encoding != "srgb" && options.encoding != "power")
         throw std::invalid_argument("Unsupported input encoding.");
     const double white = options.whiteLevel == 0.0 ? (image.depth() == CV_8U ? 255.0 : image.depth() == CV_16U ? 65535.0 : 1.0) : options.whiteLevel;

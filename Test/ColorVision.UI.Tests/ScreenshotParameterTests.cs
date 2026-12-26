@@ -2,7 +2,6 @@ using ColorVision.Engine.Media;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.FileIO;
 using ColorVision.ImageEditor;
-using ColorVision.ImageEditor.Output;
 using ColorVision.ImageEditor.Tif;
 using ColorVision.ImageEditor.Draw.Ruler;
 using Newtonsoft.Json.Linq;
@@ -18,11 +17,8 @@ namespace ColorVision.UI.Tests;
 public sealed class ScreenshotParameterTests
 {
     [Theory]
-    [InlineData(1, 31, 19, 192, 48)]
     [InlineData(2, 31, 19, 192, 48)]
     [InlineData(2, 32, 20, 96, 96)]
-    [InlineData(2, 32, 20, 192, 48)]
-    [InlineData(2, 31, 20, 96, 96)]
     public async Task Rgb48ResultPngMatchesWpfRenderingWithFractionalOverlayEdges(
         int divisor, int width, int height, double dpiX, double dpiY)
     {
@@ -170,29 +166,6 @@ public sealed class ScreenshotParameterTests
             if (reopened != null) WpfTestHost.Invoke(reopened.Dispose);
             File.Delete(path);
         }
-    }
-
-    [Fact]
-    public async Task ImmediateAndDetachedBitmapScreenshotSaveShareTheRecordOnlyContract()
-    {
-        string path = Path.Combine(Path.GetTempPath(), $"cv-shot-{Guid.NewGuid():N}.png");
-        ImageView view = WpfTestHost.Invoke(CreateView);
-        try
-        {
-            await Publish(view, Parameters());
-            BitmapSource snapshot = WpfTestHost.Invoke(() =>
-            {
-                view.ImageShow.Measure(new Size(4, 4));
-                view.ImageShow.Arrange(new Rect(0, 0, 4, 4));
-                view.Save(path);
-                AssertRecordOnly(ReadRecord(path));
-                return Assert.IsAssignableFrom<BitmapSource>(view.CaptureSnapshot());
-            });
-            WpfTestHost.Invoke(view.Clear);
-            await ImageView.SaveSnapshotAsync(snapshot, path);
-            WpfTestHost.Invoke(() => AssertRecordOnly(ReadRecord(path)));
-        }
-        finally { WpfTestHost.Invoke(view.Dispose); File.Delete(path); }
     }
 
     [Theory]

@@ -3,6 +3,7 @@ using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Black;
 using ProjectARVRPro.Process.Chessboard;
 using ProjectARVRPro.Process.Distortion;
+using ProjectARVRPro.Process.Ghost;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
 using ProjectARVRPro.Process.MTF.MTF07.MTFH;
@@ -40,6 +41,10 @@ namespace ProjectARVRPro
         /// <summary>按画面输出的黑场点位和可选 FOFO 对比度。</summary>
         [DisplayName("黑场测试")]
         public Dictionary<string, BlackTestResult> BlackTestResults { get; set; } = new Dictionary<string, BlackTestResult>();
+
+        /// <summary>五点重影间距，默认竖线画面为 LineGhostV，横线画面为 LineGhostH。</summary>
+        [DisplayName("五点重影间距")]
+        public Dictionary<string, LineGhostTestResult> LineGhostTestResults { get; set; } = new Dictionary<string, LineGhostTestResult>();
 
         /// <summary>按配置名称输出的视场角测试结果。</summary>
         [DisplayName("视场角测试")]
@@ -89,9 +94,15 @@ namespace ProjectARVRPro
         [DisplayName("Distortion")]
         public DistortionTestResult DistortionTestResult { get; set; }
 
+        /// <summary>按输出 Key 分组的畸变实测项。默认画面为 Distortion。</summary>
+        public Dictionary<string, DistortionTestResult> DistortionTestResults { get; set; } = new Dictionary<string, DistortionTestResult>();
+
         /// <summary>光学中心测试结果，包含图像中心/光学中心偏移、倾斜和旋转。</summary>
         [DisplayName("Optical_Center")]
         public OpticCenterTestResult OpticCenterTestResult { get; set; }
+
+        /// <summary>按输出 Key 分组的光学中心和图像中心三轴角度。</summary>
+        public Dictionary<string, OpticCenterTestResult> OpticCenterTestResults { get; set; } = new Dictionary<string, OpticCenterTestResult>();
 
         /// <summary>
         /// 动态测试结果字典。Key 为测试画面名称，Value 为该画面下的测试项集合；用于后续扩展 MTF 等动态项目。

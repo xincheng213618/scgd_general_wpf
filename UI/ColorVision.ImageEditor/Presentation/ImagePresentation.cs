@@ -33,6 +33,8 @@ public sealed class ImagePresentation
         private bool _restoreRequested;
         private bool _disposed;
 
+        public bool KeepCurrentDisplay { get; init; }
+
         public SourceRestoreDeferral(ImagePresentation owner, ImageSource source, long revision)
         {
             _owner = owner;
@@ -57,7 +59,7 @@ public sealed class ImagePresentation
             {
                 Interlocked.Increment(ref _owner._generation);
                 _owner.FunctionImage = null;
-                _restoreRequested = true;
+                _restoreRequested = !KeepCurrentDisplay;
             }
             return true;
         }
@@ -130,7 +132,12 @@ public sealed class ImagePresentation
         PublishCore(displaySource, functionImage);
     }
 
-    public void RestoreSource() => Publish(_source(), null);
+    public void RestoreSource()
+    {
+        // Resetting the previous file's display effects also requests its composite pixels.
+        if (_sourceRestoreDeferral is { KeepCurrentDisplay: true } hold && hold.TryDeferRestore()) return;
+        Publish(_source(), null);
+    }
 
     internal void PublishFrame(ImageSource? displaySource, ImageSource? functionImage, BitmapSource? renderProxy)
     {
@@ -143,6 +150,14 @@ public sealed class ImagePresentation
     {
         _canvas.Dispatcher.VerifyAccess();
         return new SourceRestoreDeferral(this, source, expectedRevision);
+    }
+
+    // File metadata is retired before the new pixels arrive. Keep the displayed channel through that one invalidation.
+    internal IDisposable? PreserveDisplayForFileOpen()
+    {
+        _canvas.Dispatcher.VerifyAccess();
+        if (_source() is not { } source || DisplaySource == null || ReferenceEquals(DisplaySource, source)) return null;
+        return new SourceRestoreDeferral(this, source, _revision() + 1) { KeepCurrentDisplay = true };
     }
 
     // Invalidating an old preview is housekeeping, not a new display choice. A frame

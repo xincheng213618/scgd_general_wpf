@@ -17,7 +17,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
         private readonly AutoResetEvent _frameReady = new(false);
         private readonly TaskCompletionSource _retirement = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly Action<CameraFocusFrameResult> _resultHandler;
-        private readonly Func<HImage, CameraFocusFrameRequest, CameraFocusFrameResult> _frameProcessor;
         private readonly Task _workerTask;
 
         private HImage? _pendingFrame;
@@ -31,18 +30,9 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
         internal Task Retirement => _retirement.Task;
 
         public CameraFocusFrameProcessor(Action<CameraFocusFrameResult> resultHandler)
-            : this(resultHandler, ProcessFrame)
-        {
-        }
-
-        internal CameraFocusFrameProcessor(
-            Action<CameraFocusFrameResult> resultHandler,
-            Func<HImage, CameraFocusFrameRequest, CameraFocusFrameResult> frameProcessor)
         {
             ArgumentNullException.ThrowIfNull(resultHandler);
-            ArgumentNullException.ThrowIfNull(frameProcessor);
             _resultHandler = resultHandler;
-            _frameProcessor = frameProcessor;
             _workerTask = Task.Factory.StartNew(
                 WorkerLoop,
                 CancellationToken.None,
@@ -142,7 +132,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
                 CameraFocusFrameResult result;
                 try
                 {
-                    result = _frameProcessor(workingFrame, request);
+                    result = ProcessFrame(workingFrame, request);
                 }
                 catch (Exception ex)
                 {

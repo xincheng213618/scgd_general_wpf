@@ -77,6 +77,25 @@ namespace ColorVision.ImageEditor
 
         /// <summary>False for a drawable canvas without source pixels; pixel dimensions are then zero.</summary>
         public bool HasPixels => PixelWidth > 0 && PixelHeight > 0;
+
+        // Project both edges before rounding. A drag to the last pixel at fractional scale can otherwise
+        // become just wider than the image when the start and width are converted separately.
+        internal Int32Rect PixelBounds(Rect rect)
+        {
+            if (rect.IsEmpty || rect.Width <= 0 || rect.Height <= 0 || !ShapeGeometry.IsFinite(rect)) return default;
+            static double Edge(double coordinate, double dpi)
+            {
+                double value = coordinate * dpi / 96;
+                double integer = Math.Round(value);
+                return Math.Abs(value - integer) <= 1e-9 ? integer : value;
+            }
+            checked
+            {
+                int x = (int)Math.Floor(Edge(rect.Left, DpiX)), y = (int)Math.Floor(Edge(rect.Top, DpiY));
+                int right = (int)Math.Ceiling(Edge(rect.Right, DpiX)), bottom = (int)Math.Ceiling(Edge(rect.Bottom, DpiY));
+                return new Int32Rect(x, y, right - x, bottom - y);
+            }
+        }
     }
 
     /// <summary>
@@ -101,6 +120,7 @@ namespace ColorVision.ImageEditor
         private readonly Zoombox _zoombox;
         private readonly TaskCompletionSource<SelectResult> _tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly SelectShapeType _shapeType;
+        private readonly bool _openPath;
         private readonly ImageProcessingContext? _processingContext;
         private ImageSelectionScope? _sourceScope;
         private bool _started;
@@ -122,12 +142,13 @@ namespace ColorVision.ImageEditor
         /// </summary>
         private bool IsMultiClickMode => _shapeType == SelectShapeType.Polygon || _shapeType == SelectShapeType.Quadrilateral;
 
-        public TransientRoiSelectionSession(DrawEditorContext drawContext, SelectShapeType shapeType)
+        public TransientRoiSelectionSession(DrawEditorContext drawContext, SelectShapeType shapeType, bool openPath = false)
         {
             _drawContext = drawContext;
             _drawCanvas = drawContext.DrawCanvas;
             _zoombox = drawContext.Zoombox;
             _shapeType = shapeType;
+            _openPath = shapeType == SelectShapeType.Polygon && openPath;
             _processingContext = drawContext.ProcessingContext;
         }
 
@@ -426,7 +447,7 @@ namespace ColorVision.ImageEditor
         {
             if (_polygonPoints == null
                 || (_shapeType == SelectShapeType.Quadrilateral && _polygonPoints.Count != 4)
-                || !IsValidPolygon(_polygonPoints))
+                || !(_openPath ? IsValidPolyline(_polygonPoints) : IsValidPolygon(_polygonPoints)))
             {
                 return false;
             }
@@ -459,6 +480,16 @@ namespace ColorVision.ImageEditor
                 && IsFinite(result.Rect.Height)
                 && result.Rect.Width > 1
                 && result.Rect.Height > 1;
+
+        // A path samples line segments. It can have two points or be collinear and has no enclosed area.
+        internal static bool IsValidPolyline(IReadOnlyList<Point> points)
+        {
+            if (points == null || points.Count < 2) return false;
+            for (int i = 0; i < points.Count; i++)
+                if (!IsFinite(points[i].X) || !IsFinite(points[i].Y) || (i > 0 && points[i] == points[i - 1]))
+                    return false;
+            return true;
+        }
 
         internal static bool IsValidPolygon(IReadOnlyList<Point> points)
         {

@@ -20,7 +20,6 @@ namespace ColorVision.Windowing
     /// </summary>
     public sealed class CompactTitleBarChrome : IDisposable
     {
-        private static readonly Version MinimumSupportedWindowsVersion = new(10, 0, 22000);
         private static readonly DependencyPropertyDescriptor BackgroundDescriptor =
             CreateBackgroundDescriptor();
         private static readonly DependencyPropertyDescriptor FullScreenDescriptor =
@@ -28,9 +27,6 @@ namespace ColorVision.Windowing
 
         internal static bool IsSupportedOperatingSystem =>
             OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
-
-        internal static bool IsSupportedOperatingSystemVersion(Version version) =>
-            version >= MinimumSupportedWindowsVersion;
 
         private readonly Window window;
         private readonly FrameworkElement titleBar;

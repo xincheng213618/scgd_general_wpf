@@ -151,14 +151,4 @@ public sealed class AlgorithmRuntime
 
     public bool CanAttemptExecution(AlgorithmDescriptor descriptor, AlgorithmHostCapabilities requiredCapabilities)
         => ProviderRegistry.CanAttemptExecution(descriptor, requiredCapabilities);
-
-    /// <summary>
-    /// Creates a catalog view that deliberately retains this runtime's providers, scheduler,
-    /// migrators and invocation coordinator. Prefer constructing a complete runtime when adding
-    /// custom providers.
-    /// </summary>
-    public AlgorithmRuntime WithCatalog(IAlgorithmCatalog catalog)
-        => ReferenceEquals(catalog, Catalog)
-            ? this
-            : new AlgorithmRuntime(catalog, ProviderRegistry, Scheduler, ParameterMigrators, InvocationCoordinator);
 }

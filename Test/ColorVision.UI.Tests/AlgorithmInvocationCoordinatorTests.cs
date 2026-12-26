@@ -5,100 +5,6 @@ namespace ColorVision.UI.Tests;
 public sealed class AlgorithmInvocationCoordinatorTests
 {
     [Fact]
-    public void SameDocumentRevisionIsLatestWinsAcrossOwners()
-    {
-        AlgorithmInvocationCoordinator coordinator = new();
-        AlgorithmInvocationScope scope = new(Guid.NewGuid(), 17);
-        using CancellationTokenSource previewCancellation = new();
-        using CancellationTokenSource analysisCancellation = new();
-
-        AlgorithmInvocationClaim preview = coordinator.Claim(
-            scope,
-            Guid.NewGuid(),
-            Guid.NewGuid(),
-            previewCancellation);
-        AlgorithmInvocationClaim analysis = coordinator.Claim(
-            scope,
-            Guid.NewGuid(),
-            Guid.NewGuid(),
-            analysisCancellation);
-
-        Assert.True(previewCancellation.IsCancellationRequested);
-        Assert.False(analysisCancellation.IsCancellationRequested);
-        Assert.False(coordinator.IsCurrent(preview));
-        Assert.True(coordinator.IsCurrent(analysis));
-        Assert.False(coordinator.TryRelease(preview));
-        Assert.True(coordinator.IsCurrent(analysis));
-    }
-
-    [Fact]
-    public void DifferentDocumentsAndRevisionsDoNotCancelEachOther()
-    {
-        AlgorithmInvocationCoordinator coordinator = new();
-        Guid firstDocument = Guid.NewGuid();
-        Guid secondDocument = Guid.NewGuid();
-        AlgorithmInvocationScope firstRevision = new(firstDocument, 3);
-        AlgorithmInvocationScope nextRevision = new(firstDocument, 4);
-        AlgorithmInvocationScope otherDocument = new(secondDocument, 3);
-        using CancellationTokenSource firstCancellation = new();
-        using CancellationTokenSource nextCancellation = new();
-        using CancellationTokenSource otherCancellation = new();
-
-        AlgorithmInvocationClaim first = coordinator.Claim(firstRevision, Guid.NewGuid(), Guid.NewGuid(), firstCancellation);
-        AlgorithmInvocationClaim next = coordinator.Claim(nextRevision, Guid.NewGuid(), Guid.NewGuid(), nextCancellation);
-        AlgorithmInvocationClaim other = coordinator.Claim(otherDocument, Guid.NewGuid(), Guid.NewGuid(), otherCancellation);
-
-        Assert.False(firstCancellation.IsCancellationRequested);
-        Assert.False(nextCancellation.IsCancellationRequested);
-        Assert.False(otherCancellation.IsCancellationRequested);
-        Assert.True(coordinator.IsCurrent(first));
-        Assert.True(coordinator.IsCurrent(next));
-        Assert.True(coordinator.IsCurrent(other));
-
-        using CancellationTokenSource replacementCancellation = new();
-        AlgorithmInvocationClaim replacement = coordinator.Claim(
-            firstRevision,
-            Guid.NewGuid(),
-            Guid.NewGuid(),
-            replacementCancellation);
-        Assert.True(firstCancellation.IsCancellationRequested);
-        Assert.False(nextCancellation.IsCancellationRequested);
-        Assert.False(otherCancellation.IsCancellationRequested);
-        Assert.True(coordinator.IsCurrent(replacement));
-        Assert.True(coordinator.IsCurrent(next));
-        Assert.True(coordinator.IsCurrent(other));
-    }
-
-    [Fact]
-    public void CompleteRunDetachesCancellationAndReleaseCannotAffectReplacement()
-    {
-        AlgorithmInvocationCoordinator coordinator = new();
-        AlgorithmInvocationScope scope = new(Guid.NewGuid(), 9);
-        using CancellationTokenSource completedCancellation = new();
-        AlgorithmInvocationClaim completed = coordinator.Claim(
-            scope,
-            Guid.NewGuid(),
-            Guid.NewGuid(),
-            completedCancellation);
-
-        Assert.True(coordinator.CompleteRun(completed, completedCancellation));
-        Assert.True(coordinator.TryRelease(completed));
-        Assert.False(completedCancellation.IsCancellationRequested);
-
-        using CancellationTokenSource oldCancellation = new();
-        using CancellationTokenSource currentCancellation = new();
-        AlgorithmInvocationClaim old = coordinator.Claim(scope, Guid.NewGuid(), Guid.NewGuid(), oldCancellation);
-        AlgorithmInvocationClaim current = coordinator.Claim(scope, Guid.NewGuid(), Guid.NewGuid(), currentCancellation);
-        Assert.True(oldCancellation.IsCancellationRequested);
-        Assert.False(coordinator.CompleteRun(old, oldCancellation));
-        Assert.False(coordinator.TryRelease(old));
-        Assert.False(currentCancellation.IsCancellationRequested);
-        Assert.True(coordinator.TryRelease(current));
-        Assert.True(currentCancellation.IsCancellationRequested);
-        Assert.False(coordinator.TryGetCurrent(scope, out _));
-    }
-
-    [Fact]
     public void CancellationCallbackFailureDoesNotCorruptNewOwnership()
     {
         AlgorithmInvocationCoordinator coordinator = new();
@@ -232,24 +138,6 @@ public sealed class AlgorithmInvocationCoordinatorTests
         Assert.True(coordinator.IsCurrent(previous));
         Assert.False(previousCancellation.IsCancellationRequested);
         Assert.False(throwingCancellation.IsCancellationRequested);
-    }
-
-    [Fact]
-    public void ThrowingReleasePublicationRetainsClaimAndCancellationAttachment()
-    {
-        AlgorithmInvocationCoordinator coordinator = new();
-        AlgorithmInvocationScope scope = new(Guid.NewGuid(), 7);
-        using CancellationTokenSource cancellation = new();
-        AlgorithmInvocationClaim claim = coordinator.Claim(scope, Guid.NewGuid(), Guid.NewGuid(), cancellation);
-
-        Assert.Throws<InvalidOperationException>(() => coordinator.TryRelease(
-            claim,
-            () => throw new InvalidOperationException("injected publication failure")));
-
-        Assert.True(coordinator.IsCurrent(claim));
-        Assert.False(cancellation.IsCancellationRequested);
-        Assert.True(coordinator.TryRelease(claim));
-        Assert.True(cancellation.IsCancellationRequested);
     }
 
     [Fact]

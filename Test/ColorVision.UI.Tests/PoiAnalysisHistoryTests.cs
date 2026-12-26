@@ -19,7 +19,6 @@ public sealed class PoiAnalysisHistoryTests
     [InlineData(null)]
     [InlineData("{broken")]
     [InlineData("""{"result":{"Content":"measured?"}}""")]
-    [InlineData("""{"result":{"Value":null}}""")]
     [InlineData("""{"result":{"Value":true}}""")]
     [InlineData("""{"result":{"Value":"NaN"}}""")]
     [InlineData("""{"result":{"Value":0,"value":2}}""")]

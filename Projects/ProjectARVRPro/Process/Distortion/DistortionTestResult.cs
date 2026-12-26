@@ -1,12 +1,34 @@
 using ColorVision.Common.MVVM;
 using Newtonsoft.Json;
-using System.Windows; // PoiPointResultModel
+using System.Windows;
 
 namespace ProjectARVRPro.Process.Distortion
 {
-    public class DistortionViewTestResult: DistortionTestResult
+    public class DistortionViewTestResult : DistortionTestResult
     {
-        public List<Point> Points { get; set; } = new List<Point>();
+        public List<Point> Points { get; set; } = [];
+
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public int GridRows { get; set; }
+
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public int GridColumns { get; set; }
+
+        // Coordinates and grid dimensions belong to the step snapshot, not the customer payload.
+        internal DistortionTestResult ToObjectiveResult() => new()
+        {
+            HorizontalTVDistortion = HorizontalTVDistortion,
+            VerticalTVDistortion = VerticalTVDistortion,
+            OpticDistortion = OpticDistortion,
+            DistortionTop = DistortionTop,
+            DistortionBottom = DistortionBottom,
+            DistortionLeft = DistortionLeft,
+            DistortionRight = DistortionRight,
+            KeystoneHoriz = KeystoneHoriz,
+            KeystoneVert = KeystoneVert,
+            MaximumTiltDegrees = MaximumTiltDegrees,
+            MaximumEdgeLengthDifferencePercent = MaximumEdgeLengthDifferencePercent
+        };
     }
 
     public class DistortionTestResult : ViewModelBase

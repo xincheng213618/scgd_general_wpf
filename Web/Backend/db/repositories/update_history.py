@@ -6,6 +6,7 @@ import json
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing
+from datetime import datetime, timezone
 from heapq import merge
 from time import time
 
@@ -138,13 +139,14 @@ class SqliteUpdateHistoryRepository:
             for part in sorted(submission.components, key=lambda part: (part.component_type, part.component_id))
         ]
         payload = json.dumps(components, ensure_ascii=False, separators=(",", ":"))
+        received_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f0Z")
         with closing(self._connection_factory()) as db, db:
             inserted = db.execute(
                 """INSERT INTO update_install_history
-                       (device_id, operation_id, machine_name, completed_at, components_json, report_ip)
-                   VALUES (?, ?, ?, ?, ?, ?)
+                       (device_id, operation_id, machine_name, completed_at, received_at, components_json, report_ip)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(device_id, operation_id) DO NOTHING""",
-                (device_id, submission.operation_id, submission.machine_name, submission.completed_at, payload, report_ip),
+                (device_id, submission.operation_id, submission.machine_name, submission.completed_at, received_at, payload, report_ip),
             )
             if inserted.rowcount:
                 report_location = lookup_update_ip_location(report_ip) if report_ip else None
@@ -160,7 +162,7 @@ class SqliteUpdateHistoryRepository:
                    WHERE device_id = ? AND operation_id = ?""",
                 (device_id, submission.operation_id),
             ).fetchone()
-            # Retrying from another network must preserve the first report source IP.
+            # A retry must preserve the first receipt time and IP, even from another network.
             if tuple(previous) != (submission.completed_at, payload):
                 raise UpdateHistoryConflict()
 

@@ -22,8 +22,8 @@ export function publicAuthEntryLabel(publicRegistrationEnabled: boolean): string
 
 export function authEntryDescription(publicRegistrationEnabled: boolean): string {
   return publicRegistrationEnabled
-    ? '注册账号当前与管理员拥有相同功能权限，后续可在权限管理中调整。'
-    : '使用管理员创建的 ColorVision 账号安全登录。'
+    ? '登录或注册账号后，可用功能由账号权限决定。'
+    : '请使用管理员创建的 ColorVision 账号登录。'
 }
 
 export function shouldShowRegistrationDisabledNotice(
@@ -56,6 +56,7 @@ export function authenticatedEntryRedirect(
   requestedNext: string | null,
 ): string {
   if (session.must_change_password) return '/account?password_change=required'
+  if (!requestedNext && session.can_access_admin && canOpenAdminRoute(session, '/admin')) return '/admin'
   const target = isSafeInternalTarget(requestedNext) ? requestedNext : '/account'
   const targetPath = target.split(/[?#]/, 1)[0]
   if (targetPath === '/login') return '/account'

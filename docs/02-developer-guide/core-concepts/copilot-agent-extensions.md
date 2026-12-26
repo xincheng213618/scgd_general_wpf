@@ -3,8 +3,8 @@ knowledge_id: "copilot.extensions"
 knowledge_type: "topic"
 status: "current"
 summary: "业务模块动态上下文、外部 MCP client 和 Hook 如何进入统一宿主权限与生命周期。"
-aliases: ["业务模块如何接入 Copilot","外部 MCP 如何授权","Hook 能否绕过审批","图像上下文包含像素吗","模板JSON上下文是否完整","CopilotAgentExtensionRegistry","ICopilotModuleTool","EditTemplateJson","AskCopilotAboutImage","ICopilotModuleToolExecutionHook","ICopilotModuleToolPermissionRequestHook","异步Hook"]
-code_paths: ["UI/ColorVision.Common/Interfaces/Copilot/CopilotAgentExtensionRegistry.cs","UI/ColorVision.Common/Interfaces/Copilot/CopilotModuleToolExecutionHook.cs","Engine/ColorVision.Engine/Services/ServiceManager.cs","Engine/ColorVision.Engine/Services/CopilotDeviceContextProvider.cs","Engine/ColorVision.Engine/FlowProcessing/Integration/CopilotFlowContextProvider.cs","ColorVision/Copilot/Agent/CopilotMcpToolProvider.cs","ColorVision/Copilot/Agent/CopilotToolExecution.Hooks.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowEngineManager.cs","Engine/ColorVision.Engine/FlowProcessing/Integration/FlowCopilotService.cs","Engine/ColorVision.Engine/Services/DeviceService.cs","Engine/ColorVision.Engine/Templates/Jsons/EditTemplateJson.xaml.cs","UI/ColorVision.ImageEditor/EditorTools/AppCommand/ZoomEditorToolContextMenu.cs","UI/ColorVision.Common/Interfaces/Copilot/CopilotBusinessContextBuilder.cs","ColorVision/Copilot/Agent/CopilotMcpToolAdapter.cs","Engine/ColorVision.Engine/Services/CopilotDeviceContextFactory.cs","Engine/ColorVision.Engine/Dao/MeasureBatchPage.xaml.cs","Engine/ColorVision.Engine/Dao/CopilotLoadedBatchResultsReader.cs","Engine/ColorVision.Engine/Dao/CopilotMeasurementResultContextProvider.cs"]
+aliases: ["业务模块如何接入 Copilot","外部 MCP 如何授权","Hook 能否绕过审批","图像上下文包含像素吗","CopilotAgentExtensionRegistry","ICopilotModuleTool","AskCopilotAboutImage","ICopilotModuleToolExecutionHook","ICopilotModuleToolPermissionRequestHook","异步Hook","Copilot 业务工具退役与恢复"]
+code_paths: ["UI/ColorVision.Common/Interfaces/Copilot/CopilotAgentExtensionRegistry.cs","UI/ColorVision.Common/Interfaces/Copilot/CopilotModuleToolExecutionHook.cs","ColorVision/Copilot/Agent/CopilotMcpToolProvider.cs","ColorVision/Copilot/Agent/CopilotToolExecution.Hooks.cs","UI/ColorVision.ImageEditor/EditorTools/AppCommand/ZoomEditorToolContextMenu.cs","UI/ColorVision.Common/Interfaces/Copilot/CopilotBusinessContextBuilder.cs","ColorVision/Copilot/Agent/CopilotMcpToolAdapter.cs","UI/ColorVision.Scheduler/CopilotSchedulerContextProvider.cs","UI/ColorVision.Common/Interfaces/Copilot/CopilotBusinessContextCoordinator.cs"]
 related: ["copilot.runtime","copilot.mcp-server","platform.extensibility","copilot.session-tools","copilot.tool-contracts"]
 ---
 
@@ -14,21 +14,17 @@ Copilot 通过进程内模块注册读取业务上下文、接收窄范围工具
 
 ## 业务模块 Agent 扩展
 
-Flow、设备、模板、图像和其他业务项目不能反向引用主程序中的 `ICopilotTool`。需要把模块状态或窄业务动作交给 Agent 时，在 UI 公共契约层使用 `CopilotAgentExtensionRegistry.Shared.Register`，并持有返回的 `IDisposable`。注册项包含稳定 `SourceId`、显示名、版本，以及 `ContextProviders`、`Tools`、`ToolExecutionHooks` 三类集合；至少提供一项上下文、工具或 Hook。页面、编辑器或插件卸载时释放句柄，相关注册和 Capability Catalog 来源随之撤销。注册表拒绝空扩展、重复来源、跨模块重复工具名、非法 Schema 和无界超时，桥接层还会报告与内置工具名冲突的能力并拒绝激活。
+扩展模块不能反向引用主程序中的 `ICopilotTool`。需要把模块状态或窄业务动作交给 Agent 时，在 UI 公共契约层使用 `CopilotAgentExtensionRegistry.Shared.Register`，并持有返回的 `IDisposable`。注册项包含稳定 `SourceId`、显示名、版本，以及 `ContextProviders`、`Tools`、`ToolExecutionHooks` 三类集合；至少提供一项上下文、工具或 Hook。页面、编辑器或插件卸载时释放句柄，相关注册和 Capability Catalog 来源随之撤销。注册表拒绝空扩展、重复来源、跨模块重复工具名、非法 Schema 和无界超时，桥接层还会报告与内置工具名冲突的能力并拒绝激活。
 
 `ICopilotModuleTool` 是面向业务程序集的窄契约，不暴露模型 Profile、审批对象、会话 checkpoint 或完整 Agent 内部状态。模块只接收当前模式、用户目标、结构化参数、已采集上下文、搜索根和活动文档。只读模块工具映射成 `ReadOnly + Idempotent + SharedRead`；任何声明为 `Write` 的模块工具都由宿主强制映射成 `High risk + Always approval + NonIdempotent + Exclusive`，未收到 Agent Framework 对本次精确函数调用的原生批准时适配器直接拒绝，模块不能自行降低风险等级。
 
-模块工具必须提供稳定名称、短说明和对象类型 JSON Schema。`SourceVersion`、工具类型、说明、安全元数据和 Schema 共同进入 Capability Catalog 指纹；模块升级、注销或语义改变会让旧 checkpoint 重新规划。动态上下文在 Agent 任务真正开始时从当前注册快照采集，适合窗口和编辑对象生命周期，不需要重建 Copilot 面板。`EditTemplateJson`、`FlowEngineManager`、`ServiceManager`、检测结果页面与任务调度器已完成实际接入：模板编辑器 Loaded 时注册当前模板 JSON 上下文提供者，Unloaded 时注销；Flow 和设备服务单例各自只注册一次提供者，但在每次相关请求开始时通过 UI Dispatcher 重新读取当前对象，不复用旧快照。Flow 上下文只在 Diagnose、明确 Flow 意图或 Flow 仍是当前软件表面时采集，运行消息只保留最近 6,000 字符并统一脱敏。结果页面和调度器窗口使用公共的 `CopilotDynamicContextCoordinator<TSnapshot>` 管理会话：同一模块只注册一个来源，多个窗口或 Page 之间跟随最近激活实例，异步采集完成前若页面已经切换则丢弃旧快照。纯页面来源在最后一个页面关闭后自动注销；调度器保留一个管理器级会话，使用户不打开任务窗口也能通过明确调度意图查询最新聚合状态，窗口会话只在激活时覆盖为当前任务或历史页。
+模块工具必须提供稳定名称、短说明和对象类型 JSON Schema。`SourceVersion`、工具类型、说明、安全元数据和 Schema 共同进入 Capability Catalog 指纹；模块升级、注销或语义改变会让旧 checkpoint 重新规划。动态上下文在 Agent 任务真正开始时从当前注册快照采集，适合窗口和编辑对象生命周期，不需要重建 Copilot 面板。
 
-设备扩展会跟踪主显示区当前选中的设备，也会跟随服务管理窗口中的设备选择；用户点名唯一设备时优先读取该对象。单设备上下文包含显式心跳观测、独立的 MQTT 缓存操作状态和最多 60 个简单配置字段；未观测的心跳为 Unknown，不因默认 false、时间戳或缓存操作状态推为离线／在线。底层 CLR 字段名先完成 `SN`、token、license 等脱敏，再使用本地化显示名；设备名称、代码、主题、摘要和日志仍经过第二层内联脱敏。未锁定单设备时先统计全部已知在线／已知离线／未知设备，再提供最多 60 项设备总览，不注入配置。设备重载、删除或切换显示面后旧对象不再被采集。当前阶段没有注册设备控制工具，原有 Live Context 继续负责 UI 位置摘要和用户显式附件，两者职责不同。
+当前保留通用 Copilot、图像编辑器和调度器上下文。Engine、插件和客户项目没有接入流程、设备、模板或批次结果上下文。Agent 和内置 MCP 已退役相应的专用查询、编辑和诊断工具。[〔1〕](#业务集成退役与恢复)
 
-测量结果自动上下文继续跟随当前页面，提供汇总与选中项，固定 `SourceId=measurement-results`；有效详情页快照还从已有 registration token 一次取得完整 `source_ref`／`expected_source_instance_id` 对，便于直接调用正式 `InspectLoadedBatchResults`。历史列表、legacy 或无效／半对快照不提供该绑定；采集不会 Ensure 或重绑旧 rows。没有完整绑定时从全部已注册详情页目录发现，不以当前选择或批次 ID 猜关联。正式来源通过弱引用登记，单次 UI 投影前后复核注册集合、批次模型和结果对象集合；页面卸载、关闭或批次模型改变后旧来源不能转向新数据，历史附件引用也须由工具重验。工具不为查询创建页面、回查数据库或触发结果 handler。
-
-业务菜单可以显式附加一次快照：流程右键“问 AI 分析当前流程”由 `FlowEngineManager.AskCopilotFlowCommand` 调用 `FlowCopilotService.AskAboutCurrentFlow()`，附带当前流程、选中或活动节点、节点参数及最近运行/失败证据；设备右键“问 Copilot”由 `DeviceService.AskCopilotCommand` 采集该设备的诊断上下文。两者经 `CopilotBusinessContextCoordinator.DispatchDiagnosis` 发起诊断请求，附加上下文本身不执行流程或控制设备。
+调度器通过 `CopilotDynamicContextCoordinator<TSnapshot>` 管理实例。管理器保留聚合会话，活动窗口补充当前任务或历史选择。窗口切换时丢弃旧会话尚未返回的快照。
 
 图像右键“问 AI 分析当前图像”由 `ZoomEditorToolContextMenu` 采集 `ImageViewConfig` 属性、ROI/选区和标注摘要，再由 `CopilotBusinessContextBuilder.BuildImageContextItem` 构造结构化文本。该入口不附加图像像素，不能据此声称已观察像素或完成图像算法检测；这也不限制[运行时的显式图片附件](./copilot-agent-runtime.md)。
-
-`EditTemplateJson` 的 Copilot 操作附加编辑器模式、模板/Schema 身份、JSON 语法状态和相对加载快照的修改状态。`BuildCopilotSnapshotContextItem()` 只保留当前 JSON 的前 16,000 字符并标记截断，不保证完整参数可供补丁计算。`JSON validation` 由 `JsonHelper.IsValidJson` 得出，不是 Schema 或业务参数验证；`Unsaved changes` 仅比较当前 JSON 与加载参数时 `_loadedJsonSnapshot` 的 `Trim()` 后文本，不查询数据库确认是否已保存。补丁的来源匹配和不自动保存边界见[模板 JSON 预览与应用](./copilot-agent-tool-contracts.md#模板-json-预览与应用)。本页已有 MCP/Hook 测试不证明这些菜单、WPF 编辑器快照或图像上下文的端到端行为。
 
 `/context` 本地诊断会列出当前模块扩展来源、版本、上下文提供者数量、工具已激活/声明数量以及最多八个冲突或发布问题；输出有数量和单行长度上限，不调用模型，也不写入会话历史。模块工具名与内置工具冲突时，诊断会保留来源和原因，实际工具不会进入 Agent 工具面。
 
@@ -81,7 +77,23 @@ Hook 应保留真实工具结果，避免将回调完成当作业务成功；不
 
 ## 实现与验证入口
 
-- `CopilotAgentExtensionRegistry`：注册、同名冲突、来源版本及释放；业务实现入口为 `FlowCopilotService`、`CopilotDeviceContextProvider`、`EditTemplateJson`，结果与调度上下文详见[任务与内置工具](./copilot-agent-session-and-tools.md)。
+- `CopilotAgentExtensionRegistry` 管理注册、同名冲突、来源版本和释放。调度上下文见 [任务与内置工具](./copilot-agent-session-and-tools.md)。
 - `CopilotToolExecution.Hooks.cs`：同步控制、后台通知与结果发布。
 
 验收扩展时核对实际注册来源、作用域、工具返回及外部服务行为。
+
+## 业务集成退役与恢复
+
+〔1〕退役前的实现保存在本仓库提交 `9d35779301f03917293b7d4f056595eac48fbb04`。第一条命令定位移除业务集成的提交，后两条查看退役前的工具、审批和 MCP 接口约定。
+
+```powershell
+git log --diff-filter=D --oneline -- Engine/ColorVision.Engine/FlowProcessing/Integration/FlowCopilotService.cs
+git show 9d35779301:docs/02-developer-guide/core-concepts/copilot-agent-tool-contracts.md
+git show 9d35779301:docs/02-developer-guide/core-concepts/colorvision-mcp.md
+```
+
+恢复单项能力时，先按当前设备、编辑器和页面的生命周期核对旧实现，避免整目录回退覆盖后续业务改动。
+
+- 业务入口和快照位于旧版 `Engine/ColorVision.Engine` 的 `FlowProcessing/Integration`、`Services/FlowDiagnostics`、`Services`、`Templates/Jsons`、`Dao` 和 `UI/ColorVision.Common/Interfaces/Copilot`。项目结果曾有公共快照类型，恢复前要核实具体项目是否有提供者。
+- 宿主注册和执行见旧版 `ColorVision/Copilot` 下的 `Agent/CopilotSharedCapabilityCatalog.cs`、`Capabilities` 和 `Mcp`。如需恢复内置技能，同时核对 `Skills` 目录、`Scripts/shared_files.json` 和 `SDK/ColorVision.PluginKit/scripts/shared_files.json`。
+- 从同一提交选取相关测试，核对 Agent 和 MCP 的能力清单、脱敏、过期引用、审批与实际界面。

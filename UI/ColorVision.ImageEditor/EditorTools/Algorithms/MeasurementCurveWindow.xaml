@@ -1,0 +1,31 @@
+<Window x:Class="ColorVision.ImageEditor.EditorTools.Algorithms.MeasurementCurveWindow" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:display="clr-namespace:ColorVision.ImageEditor"
+        xmlns:scott="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
+        Width="920" Height="610" MinWidth="600" MinHeight="410" WindowStartupLocation="CenterOwner">
+    <Grid Margin="18,16,18,12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <DockPanel>
+            <TextBlock x:Name="ValueLabel" DockPanel.Dock="Right" FontSize="20" FontWeight="SemiBold"
+                       Foreground="{DynamicResource PrimaryBrush}" Margin="12,0,0,0"/>
+            <TextBlock x:Name="Heading" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+        <TextBlock x:Name="Detail" Grid.Row="1" Margin="0,6,0,8" TextWrapping="Wrap" Opacity="0.85"/>
+        <DockPanel Grid.Row="2" Margin="0,0,0,10">
+            <ComboBox x:Name="Selector" DockPanel.Dock="Left" VerticalAlignment="Center" MinWidth="160" Margin="0,0,12,0"/>
+            <Button DockPanel.Dock="Right" Content="{display:DisplayText Key='重置视图'}" Padding="12,5" Click="ResetView"/>
+            <WrapPanel x:Name="Legend" VerticalAlignment="Center"/>
+        </DockPanel>
+        <scott:WpfPlot x:Name="Chart" Grid.Row="3" Visibility="Hidden" MouseMove="ReadSample" MouseLeave="ClearSample"/>
+        <TextBlock x:Name="Status" Grid.Row="3" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        <TextBlock x:Name="CursorText" Grid.Row="4" Margin="0,10,0,0" MinHeight="22" TextWrapping="Wrap" HorizontalAlignment="Center"/>
+    </Grid>
+</Window>

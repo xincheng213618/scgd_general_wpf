@@ -75,10 +75,8 @@ namespace ColorVision.ImageEditor
         public ObservableCollection<IDVContextMenu> ContextMenuProviders { get; set; } = new ObservableCollection<IDVContextMenu>();
 
         public IEditorToolFactory(ImageView imageView, EditorContext context)
-            : this(imageView, context, AssemblyService.Instance ?? AssemblyHandler.Instance) { }
-
-        internal IEditorToolFactory(ImageView imageView, EditorContext context, IAssemblyService assemblyService)
         {
+            var assemblyService = AssemblyService.Instance ?? AssemblyHandler.Instance;
             _toolbarComposer = new EditorToolbarComposer(imageView.GetRegionToolBar, context.DrawCanvas);
             _context = context;
             LoadExtensions(ContextMenuProviders, allowDefault: true, menu: true);

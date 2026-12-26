@@ -2870,7 +2870,7 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 中心 X(px) 的本地化字符串。
+        ///   查找类似 圆心 X (px) 的本地化字符串。
         /// </summary>
         public static string LabelCenterXPx {
             get {
@@ -2879,7 +2879,7 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 中心 Y(px) 的本地化字符串。
+        ///   查找类似 圆心 Y (px) 的本地化字符串。
         /// </summary>
         public static string LabelCenterYPx {
             get {
@@ -2933,7 +2933,7 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 曝光(ms) 的本地化字符串。
+        ///   查找类似 曝光 (ms) 的本地化字符串。
         /// </summary>
         public static string LabelExposureMs {
             get {
@@ -3014,7 +3014,7 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 Pixel 类型 的本地化字符串。
+        ///   查找类似 像素格式 的本地化字符串。
         /// </summary>
         public static string LabelPixelType {
             get {
@@ -3104,7 +3104,7 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 尺寸系数(mm/px) 的本地化字符串。
+        ///   查找类似 尺寸系数 (mm/px) 的本地化字符串。
         /// </summary>
         public static string LabelSizeCoeff {
             get {
@@ -3855,6 +3855,294 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
+        ///   查找类似 添加 的本地化字符串。
+        /// </summary>
+        public static string MvsAdd {
+            get {
+                return ResourceManager.GetString("MvsAdd", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 测试区域直径 的本地化字符串。
+        /// </summary>
+        public static string MvsAreaDiameters {
+            get {
+                return ResourceManager.GetString("MvsAreaDiameters", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 圆心与比例 的本地化字符串。
+        /// </summary>
+        public static string MvsCalibration {
+            get {
+                return ResourceManager.GetString("MvsCalibration", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 已连接 的本地化字符串。
+        /// </summary>
+        public static string MvsConnected {
+            get {
+                return ResourceManager.GetString("MvsConnected", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 检查相机连接后，点击设备列表旁的刷新按钮。 的本地化字符串。
+        /// </summary>
+        public static string MvsConnectHint {
+            get {
+                return ResourceManager.GetString("MvsConnectHint", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 设备选项 的本地化字符串。
+        /// </summary>
+        public static string MvsDeviceOptions {
+            get {
+                return ResourceManager.GetString("MvsDeviceOptions", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 直径 的本地化字符串。
+        /// </summary>
+        public static string MvsDiameter {
+            get {
+                return ResourceManager.GetString("MvsDiameter", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 未连接 的本地化字符串。
+        /// </summary>
+        public static string MvsDisconnected {
+            get {
+                return ResourceManager.GetString("MvsDisconnected", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 MVS 驱动不可用 的本地化字符串。
+        /// </summary>
+        public static string MvsDriverError {
+            get {
+                return ResourceManager.GetString("MvsDriverError", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 请检查海康 MVS 驱动，安装后重新查找设备。 的本地化字符串。
+        /// </summary>
+        public static string MvsDriverHint {
+            get {
+                return ResourceManager.GetString("MvsDriverHint", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 曝光时间须大于 0 且不超过 {0:G} ms。 的本地化字符串。
+        /// </summary>
+        public static string MvsExposureInvalid {
+            get {
+                return ResourceManager.GetString("MvsExposureInvalid", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 检查连接后刷新设备，或在设置中取消 CS200 筛选。 的本地化字符串。
+        /// </summary>
+        public static string MvsFilterHint {
+            get {
+                return ResourceManager.GetString("MvsFilterHint", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 收起相机控制面板 的本地化字符串。
+        /// </summary>
+        public static string MvsHideControls {
+            get {
+                return ResourceManager.GetString("MvsHideControls", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 图像数 的本地化字符串。
+        /// </summary>
+        public static string MvsImageCount {
+            get {
+                return ResourceManager.GetString("MvsImageCount", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 请输入有效数值。 的本地化字符串。
+        /// </summary>
+        public static string MvsInvalidNumber {
+            get {
+                return ResourceManager.GetString("MvsInvalidNumber", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 新增直径 的本地化字符串。
+        /// </summary>
+        public static string MvsNewDiameter {
+            get {
+                return ResourceManager.GetString("MvsNewDiameter", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 未发现 CS200 相机 的本地化字符串。
+        /// </summary>
+        public static string MvsNoCs200 {
+            get {
+                return ResourceManager.GetString("MvsNoCs200", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 未发现相机 的本地化字符串。
+        /// </summary>
+        public static string MvsNoDevice {
+            get {
+                return ResourceManager.GetString("MvsNoDevice", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 添加直径后可显示测试区域 的本地化字符串。
+        /// </summary>
+        public static string MvsNoDiameters {
+            get {
+                return ResourceManager.GetString("MvsNoDiameters", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 打开设备并开始采集，即可查看实时画面。 的本地化字符串。
+        /// </summary>
+        public static string MvsOpenHint {
+            get {
+                return ResourceManager.GetString("MvsOpenHint", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 打开本地图像 的本地化字符串。
+        /// </summary>
+        public static string MvsOpenImage {
+            get {
+                return ResourceManager.GetString("MvsOpenImage", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 直径 {0:0.##} px   ·   圆心 ({1:G}, {2:G}) 的本地化字符串。
+        /// </summary>
+        public static string MvsOverlayInfo {
+            get {
+                return ResourceManager.GetString("MvsOverlayInfo", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 采集参数 的本地化字符串。
+        /// </summary>
+        public static string MvsParameters {
+            get {
+                return ResourceManager.GetString("MvsParameters", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 像素格式在下次打开设备时生效。 的本地化字符串。
+        /// </summary>
+        public static string MvsPixelHint {
+            get {
+                return ResourceManager.GetString("MvsPixelHint", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 相机预览 的本地化字符串。
+        /// </summary>
+        public static string MvsPreview {
+            get {
+                return ResourceManager.GetString("MvsPreview", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 删除 {0:G} mm 的本地化字符串。
+        /// </summary>
+        public static string MvsRemoveDiameter {
+            get {
+                return ResourceManager.GetString("MvsRemoveDiameter", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 尺寸系数须为非负数。 的本地化字符串。
+        /// </summary>
+        public static string MvsScaleInvalid {
+            get {
+                return ResourceManager.GetString("MvsScaleInvalid", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 展开相机控制面板 的本地化字符串。
+        /// </summary>
+        public static string MvsShowControls {
+            get {
+                return ResourceManager.GetString("MvsShowControls", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 设备已连接，点击“开始采集”查看实时画面。 的本地化字符串。
+        /// </summary>
+        public static string MvsStartHint {
+            get {
+                return ResourceManager.GetString("MvsStartHint", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 正在停止 的本地化字符串。
+        /// </summary>
+        public static string MvsStopping {
+            get {
+                return ResourceManager.GetString("MvsStopping", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 采集中 的本地化字符串。
+        /// </summary>
+        public static string MvsStreaming {
+            get {
+                return ResourceManager.GetString("MvsStreaming", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 正在等待相机返回图像… 的本地化字符串。
+        /// </summary>
+        public static string MvsWaiting {
+            get {
+                return ResourceManager.GetString("MvsWaiting", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 未打开 的本地化字符串。
         /// </summary>
         public static string NotOpened {
@@ -4431,7 +4719,7 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 请输入大于 0 的测试区域尺寸。 的本地化字符串。
+        ///   查找类似 请输入大于 0 的直径，最多保留 4 位小数。 的本地化字符串。
         /// </summary>
         public static string TestAreaSizeMustBePositive {
             get {
@@ -4548,7 +4836,7 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 当前型号参数会直接作用到当前测试区域叠加。 的本地化字符串。
+        ///   查找类似 选择直径或修改当前型号的标定参数后，预览会立即更新。 的本地化字符串。
         /// </summary>
         public static string TipCurrentModelApplies {
             get {
@@ -4962,7 +5250,7 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 MVS相机视图 的本地化字符串。
+        ///   查找类似 MVS 观察相机 的本地化字符串。
         /// </summary>
         public static string TitleMvsCameraView {
             get {

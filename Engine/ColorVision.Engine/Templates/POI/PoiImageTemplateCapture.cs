@@ -1,7 +1,6 @@
 using ColorVision.Common.Utilities;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Draw;
-using Newtonsoft.Json;
 using System;
 using System.IO;
 using System.Linq;
@@ -12,8 +11,7 @@ internal static class PoiImageTemplateCapture
 {
     internal static PoiParam Capture(ImageView view, PoiParam? selected)
     {
-        var snapshot = selected == null ? new PoiParam { Id = -1 }
-            : JsonConvert.DeserializeObject<PoiParam>(JsonConvert.SerializeObject(selected))!;
+        var snapshot = selected?.CreateEditorSnapshot() ?? new PoiParam { Id = -1 };
         if (ImageUtils.TryGetImageSize(view.ImageShow.Source, out int width, out int height))
         {
             snapshot.Width = width;
@@ -21,14 +19,24 @@ internal static class PoiImageTemplateCapture
             snapshot.PoiConfig.BackgroundFilePath = File.Exists(view.Config.FilePath) ? view.Config.FilePath : string.Empty;
         }
         if (snapshot.Width <= 0 || snapshot.Height <= 0) throw new InvalidOperationException("请先打开图像，再保存 POI 模板。");
-        if (snapshot.PoiPoints.Any(x => x.PointType is PoiShape.Polygon or PoiShape.Quadrilateral))
+        var originalPoints = selected?.PoiPoints ?? [];
+        if (originalPoints.Any(x => x.PointType is PoiShape.Polygon or PoiShape.Quadrilateral))
             throw new InvalidOperationException("此模板包含当前图像工具栏不能完整保存的形状，请通过 POI 管理编辑。");
 
-        var originalPoints = snapshot.PoiPoints;
-        snapshot.PoiPoints = [];
         var imageBounds = new System.Windows.Rect(0, 0, snapshot.Width, snapshot.Height);
         foreach (var visual in view.EditorContext.DrawingVisualLists)
         {
+            if (visual is PoiGridVisual grid)
+            {
+                foreach (var detail in grid.GetDetails())
+                {
+                    if (!imageBounds.Contains(new System.Windows.Rect(detail.PixX - detail.PixWidth / 2,
+                        detail.PixY - detail.PixHeight / 2, detail.PixWidth, detail.PixHeight)))
+                        throw new InvalidOperationException(EngineLocalization.Format($"点阵中的 {detail.Name} 超出图像范围，请调整布点区域后重新生成。"));
+                    snapshot.PoiPoints.Add(detail);
+                }
+                continue;
+            }
             var properties = visual.BaseAttribute;
             PoiPoint? point = null;
             if (properties is RectangleProperties rectangle)
@@ -72,7 +80,7 @@ internal static class PoiImageTemplateCapture
         for (int index = 0; index < originalPoints.Count; index++)
         {
             PoiPoint point = originalPoints[index];
-            if (point.IsUnsetLuminousAreaCorner) snapshot.PoiPoints.Insert(Math.Min(index, snapshot.PoiPoints.Count), point);
+            if (point.IsUnsetLuminousAreaCorner) snapshot.PoiPoints.Insert(Math.Min(index, snapshot.PoiPoints.Count), point.Copy());
         }
         for (int index = 0; index < snapshot.PoiPoints.Count; index++) snapshot.PoiPoints[index].Id = index + 1;
 

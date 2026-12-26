@@ -1,4 +1,5 @@
 using ColorVision.Engine.Services.Devices.Spectrum;
+using cvColorVision;
 
 namespace Spectrum;
 
@@ -58,7 +59,7 @@ public partial class SpectrometerManager
                 throw new InvalidOperationException(DisplayText.Format($"快门指令 {command} 未确认。{shutter.LastErrorMessage}"));
             restoreRequired = command != light;
             EnsureCurrent();
-            int status = CaptureRaw(handle, time, average, samples, out int count);
+            int status = Spectrometer.CaptureRawSamples(handle, time, average, samples, out int count);
             EnsureCurrent();
             if (status != 1)
                 throw new InvalidOperationException(DisplayText.Format($"快门检测采样失败，错误码 {status}。"));
@@ -80,7 +81,7 @@ public partial class SpectrometerManager
             if (withWheel)
             {
                 port = await wheel.ReadPositionAsync().ConfigureAwait(false);
-                if (port is < 0 or > 4)
+                if (!wheel.Config.IsValidPosition(port.Value))
                     throw new InvalidOperationException(DisplayText.Get("无法读取滤色轮当前孔位，请检查连接。"));
             }
             a = await MeasurePeakAsync("a", 1).ConfigureAwait(false);

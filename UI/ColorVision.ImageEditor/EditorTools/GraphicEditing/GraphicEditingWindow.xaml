@@ -8,7 +8,7 @@
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance local:GraphicEditingConfig}"
        
-        Title="GraphicEditingWindow" Background="{StaticResource GlobalBackground}" Height="600" Width="300" Initialized="Window_Initialized">
+        Title="GraphicEditingWindow" Background="{DynamicResource GlobalBackground}" Height="600" Width="300" Initialized="Window_Initialized">
     <Window.Resources>
         <Style TargetType="{x:Type TextBox}" BasedOn="{StaticResource TextBox.Small}">
             <Setter Property="BorderThickness" Value="0,0,0,1" />

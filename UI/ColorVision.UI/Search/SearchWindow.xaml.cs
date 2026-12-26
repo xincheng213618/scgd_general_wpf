@@ -9,18 +9,9 @@ public partial class SearchWindow : Window
 {
     private bool _isClosing;
 
-    public SearchWindow() : this(null) { }
-
-    internal SearchWindow(SearchControl? content)
+    public SearchWindow()
     {
         InitializeComponent();
-        if (content != null)
-        {
-            UnregisterName(nameof(CommandSearchControl));
-            CommandSearchControl = content;
-            RegisterName(nameof(CommandSearchControl), content);
-            Content = content;
-        }
         Title = SearchPaletteText.Title;
         this.ApplyCaption();
         CommandSearchControl.Closed += SearchControl_Closed;

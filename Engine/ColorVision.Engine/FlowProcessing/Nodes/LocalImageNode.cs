@@ -31,7 +31,6 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
     {
         private const int LocalImageMasterResultType = 100;
         private const int LocalImageTotalTime = 0;
-        private const int DefaultNdPort = -1;
         private const int DefaultResultCode = 0;
         private const string DefaultResult = "ok";
 
@@ -121,11 +120,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             {
                 BatchId = batchId,
                 ZIndex = ZIndex,
-                NDPort = DefaultNdPort,
                 Params = ResolveParamsJson(fileUrl),
-                SmuDataId = null,
-                IResult = null,
-                VResult = null,
                 RawFile = Path.GetFileName(fileUrl),
                 FileUrl = fileUrl,
                 FileType = ResolveFileType(fileUrl),
@@ -173,7 +168,6 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 Bpp = bpp,
                 Gain = 0,
                 IsHDR = false,
-                NDPort = DefaultNdPort,
                 ExpTime = new[] { 80, 80, 80 },
                 AvgCount = 1,
                 FlipMode = -99,

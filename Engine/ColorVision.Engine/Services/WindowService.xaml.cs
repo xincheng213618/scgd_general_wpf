@@ -3,7 +3,6 @@ using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.Terminal;
 using ColorVision.Themes;
 using ColorVision.UI;
-using ColorVision.UI.Authorizations;
 using ColorVision.UI.Menus;
 using System;
 using System.Collections.Generic;
@@ -31,13 +30,16 @@ namespace ColorVision.Engine.Services
     /// </summary>
     public partial class WindowService : Window
     {
-        private string? _copilotContextSourceId;
         private List<(ServiceObjectBase Service, string Configuration)>? _initialConfiguration;
 
         public WindowService()
         {
             InitializeComponent();
-            PropertyEditorHelper.ConfigureCommandPanel(StackPanelShow, nameof(DeviceSpectrum.OpenPhysicalSpectrumManagerCommand), dense: true);
+            PropertyEditorHelper.ConfigureCommandCards(DeviceContent, (Style)DeviceContent.FindResource("DeviceActionCard"),
+                nameof(ServiceObjectBase.DeleteCommand), nameof(DeviceSpectrum.OpenPhysicalSpectrumManagerCommand),
+                nameof(DeviceSpectrum.ApplyCalibrationGroupCommand), nameof(DeviceSpectrum.GetSpectrSerialNumberCommand),
+                nameof(DeviceSpectrum.SelfAdaptionInitDarkCommand), nameof(DeviceSpectrum.SelfAdaptionInitDarkSettingCommand),
+                nameof(DeviceSpectrum.EmissionSP100SettingCommand));
             this.ApplyCaption();
         }
 
@@ -46,10 +48,7 @@ namespace ColorVision.Engine.Services
             var services = ServiceManager.GetInstance();
             DevicesList.ItemsSource = services.DeviceServices;
             _initialConfiguration = CaptureConfiguration(services.TypeServices);
-            ConfigurationSourceSelector.SelectedValue = WorkstationConfigurationSettings.Instance.Source;
-            ConfigurationSourceSelector.IsEnabled = AccessControl.Evaluate("device.configure", PermissionMode.Administrator).Allowed;
-            ConfigurationSourceSelector.SelectionChanged += ConfigurationSourceChanged;
-            string active = WorkstationConfiguration.ActiveSource == WorkstationConfigurationSource.Local
+            string active = WorkstationConfiguration.UseLocal
                 ? EngineLocalization.Get("WorkstationSourceLocal") : "MySQL";
             ActiveConfigurationSource.Text = string.Format(System.Globalization.CultureInfo.CurrentCulture,
                 EngineLocalization.Get("WorkstationSourceActive"), active);
@@ -61,48 +60,14 @@ namespace ColorVision.Engine.Services
                 DevicesList.SelectedIndex = 0;
         }
 
-        private void ConfigurationSourceChanged(object sender, SelectionChangedEventArgs e)
-        {
-            var settings = WorkstationConfigurationSettings.Instance;
-            if (ConfigurationSourceSelector.SelectedValue is not WorkstationConfigurationSource source || settings.Source == source) return;
-
-            string error;
-            if (!AccessControl.Evaluate("device.configure", PermissionMode.Administrator).Allowed)
-                error = EngineLocalization.Get("当前权限不足，无法保存设备配置。");
-            else if (ConfigHandler.GetInstance().TrySaveAndPublish(new WorkstationConfigurationSettings { Source = source },
-                () => settings.Source = source, out error) == ConfigSavePublicationStatus.PersistedAndPublished)
-                return;
-
-            ConfigurationSourceSelector.SelectedValue = settings.Source;
-            MessageBox.Show(this, error, Title, MessageBoxButton.OK, MessageBoxImage.Error);
-        }
-
         private void DevicesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             var device = DevicesList.SelectedItem as DeviceService;
-            StackPanelShow.Children.Clear();
             DetailHeader.DataContext = device;
             DetailHeader.Visibility = device == null ? Visibility.Collapsed : Visibility.Visible;
             DetailSubtitle.Text = device?.Code ?? string.Empty;
             DetailSubtitle.Visibility = string.IsNullOrEmpty(DetailSubtitle.Text) ? Visibility.Collapsed : Visibility.Visible;
-            if (device != null)
-            {
-                StackPanelShow.Children.Add(device.GetDeviceInfo());
-                PublishCopilotDeviceContext(device);
-            }
-            else
-            {
-                ClearCopilotDeviceContext();
-            }
-        }
-
-        protected override void OnActivated(EventArgs e)
-        {
-            base.OnActivated(e);
-            if (DevicesList.SelectedItem is DeviceService device)
-                PublishCopilotDeviceContext(device);
-            else
-                ClearCopilotDeviceContext();
+            DeviceContent.Content = device?.GetDeviceInfo();
         }
 
         private void ConfigureDataPath_Click(object sender, RoutedEventArgs e)
@@ -115,35 +80,6 @@ namespace ColorVision.Engine.Services
             };
             dialog.ShowDialog();
             if (dialog.HasApplied && pathOnlyChange) _initialConfiguration = CaptureConfiguration(services.TypeServices);
-        }
-
-        protected override void OnClosed(EventArgs e)
-        {
-            ClearCopilotDeviceContext();
-            ServiceManager.GetInstance().PublishCurrentCopilotDisplayContext();
-            base.OnClosed(e);
-        }
-
-        private void PublishCopilotDeviceContext(DeviceService device)
-        {
-            try
-            {
-                var bundle = device.CaptureCopilotContext();
-                CopilotBusinessContextCoordinator.Publish(bundle);
-                _copilotContextSourceId = bundle.SourceId;
-            }
-            catch
-            {
-                ClearCopilotDeviceContext();
-            }
-        }
-
-        private void ClearCopilotDeviceContext()
-        {
-            var sourceId = _copilotContextSourceId;
-            _copilotContextSourceId = null;
-            if (!string.IsNullOrWhiteSpace(sourceId))
-                CopilotLiveContextRegistry.Clear(sourceId);
         }
 
         // Compare only configuration and resource identity, never heartbeat/selection/runtime status.

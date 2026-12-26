@@ -6,7 +6,6 @@ using HelixToolkit.Wpf.SharpDX;
 using log4net;
 using SharpDX.Direct3D11;
 using System;
-using System.Diagnostics;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,9 +19,6 @@ using Color = System.Windows.Media.Color;
 
 namespace ColorVision.ImageEditor.EditorTools.ThreeD
 {
-    internal readonly record struct HeightMapDxBuildMetrics(int DetailVertices, int DetailTriangles,
-        int InteractionVertices, int InteractionTriangles, double BuildMilliseconds);
-
     internal readonly record struct HeightMapHit(Point3D Position, int SampleX, int SampleY, byte Gray);
 
     /// <summary>
@@ -61,7 +57,6 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
         public int InteractionMaxHeight { get; set; } = 512;
         public Rect3D Bounds => detailGeometry == null || detailGeometry.Indices.Length == 0 ? Rect3D.Empty : new Rect3D(0, 0,
             minimumGray * heightScale, WorldWidth, WorldHeight, (maximumGray - minimumGray) * heightScale);
-        public HeightMapDxBuildMetrics LastBuildMetrics { get; private set; }
         public HeightMapDxGeometry ExportGeometry => detailGeometry ?? throw new InvalidOperationException("No height field is loaded.");
         public byte[]? ExportLut => currentLut;
 
@@ -101,7 +96,7 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
         private MeshGeometryModel3D CreateModel() => new() { Material = material, Transform = heightTransform,
             CullMode = CullMode.None, IsHitTestVisible = false, IsRendering = false };
 
-        public async Task<HeightMapDxBuildMetrics> LoadAsync(HeightMapSample sample, double worldWidth,
+        public async Task LoadAsync(HeightMapSample sample, double worldWidth,
             double worldHeight, CancellationToken cancellationToken)
         {
             ObjectDisposedException.ThrowIf(isDisposed, this);
@@ -115,7 +110,6 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
             int lowHeight = Math.Clamp(InteractionMaxHeight, 2, 1024);
             var result = await Task.Run(() =>
             {
-                var clock = Stopwatch.StartNew();
                 var high = HeightMapDxGeometry.Build(sample, worldWidth, worldHeight, cancellationToken);
                 HeightMapSample reduced = HeightMapDxGeometry.Reduce(sample, lowWidth, lowHeight, cancellationToken);
                 var low = reduced.Width == sample.Width && reduced.Height == sample.Height ? high
@@ -126,8 +120,7 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
                 DxMesh highMesh = high.CreateMesh();
                 DxMesh? lowMesh = ReferenceEquals(high, low) ? null : low.CreateMesh();
                 cancellationToken.ThrowIfCancellationRequested();
-                return (High: high, Low: low, HighMesh: highMesh, LowMesh: lowMesh,
-                    Milliseconds: clock.Elapsed.TotalMilliseconds, Min: min > max ? 0 : min, Max: max);
+                return (High: high, Low: low, HighMesh: highMesh, LowMesh: lowMesh, Min: min > max ? 0 : min, Max: max);
             }, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (isDisposed || version != loadVersion) throw new OperationCanceledException("A newer height field replaced this load.", cancellationToken);
@@ -140,9 +133,6 @@ namespace ColorVision.ImageEditor.EditorTools.ThreeD
             detailModel.Geometry = result.HighMesh;
             interactionModel.Geometry = result.LowMesh;
             SetInteracting(isInteracting);
-            LastBuildMetrics = new HeightMapDxBuildMetrics(detailGeometry.Positions.Length, detailGeometry.Indices.Length / 3,
-                interactionGeometry.Positions.Length, interactionGeometry.Indices.Length / 3, result.Milliseconds);
-            return LastBuildMetrics;
         }
 
         public void SetInteracting(bool interacting)

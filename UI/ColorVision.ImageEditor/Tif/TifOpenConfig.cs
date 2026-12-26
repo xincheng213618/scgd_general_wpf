@@ -1,52 +1,13 @@
-﻿using ColorVision.Common.MVVM;
+using ColorVision.Common.MVVM;
 using ColorVision.ImageEditor.Properties;
 using ColorVision.UI;
 
 namespace ColorVision.ImageEditor.Tif
 {
-    public class TifOpenConfig : ViewModelBase, IConfig
+    [ConfigSection("Tiff")]
+    public class TifOpenConfig : ViewModelBase
     {
-        private static readonly object SyncLock = new();
-        private static TifOpenConfig? _current;
-
-        public static TifOpenConfig Current
-        {
-            get
-            {
-                if (ConfigService.Instance != null)
-                {
-                    try
-                    {
-                        TifOpenConfig configBacked = ConfigService.Instance.GetRequiredService<TifOpenConfig>();
-                        lock (SyncLock)
-                        {
-                            _current = configBacked;
-                            return _current;
-                        }
-                    }
-                    catch
-                    {
-                    }
-                }
-
-                lock (SyncLock)
-                {
-                    _current ??= new TifOpenConfig();
-                    return _current;
-                }
-            }
-        }
-
-        public static void SaveCurrent()
-        {
-            try
-            {
-                ConfigService.Instance?.Save<TifOpenConfig>();
-            }
-            catch
-            {
-            }
-        }
+        public static TifOpenConfig Current => ImageViewPreferences.GetGlobal<TifOpenConfig>();
 
         [LocalizedDisplayName(typeof(Resources), nameof(Properties.Resources.TifOpenConfig_ConvertToGray16_DisplayName))]
         [LocalizedDescription(typeof(Resources), nameof(Properties.Resources.TifOpenConfig_ConvertToGray16_Description))]

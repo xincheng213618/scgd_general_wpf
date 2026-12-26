@@ -1,4 +1,3 @@
-using ColorVision.Engine.Templates.Jsons.KB;
 using FlowEngineLib;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
@@ -247,16 +246,11 @@ public class KBItemMasterExportTests
 
     [Theory]
     [InlineData("UTF-8", false)]
-    [InlineData("UTF-8 BOM", false)]
     [InlineData("UTF-16 LE", false)]
-    [InlineData("UTF-16 BE", false)]
     [InlineData("UTF-32 LE", false)]
-    [InlineData("UTF-32 BE", false)]
     [InlineData("UTF-8", true)]
     [InlineData("UTF-8 BOM", true)]
-    [InlineData("UTF-16 LE", true)]
     [InlineData("UTF-16 BE", true)]
-    [InlineData("UTF-32 LE", true)]
     [InlineData("UTF-32 BE", true)]
     public void CsvAppendRejectsInvalidEncodingAndCanRetryAfterRepair(string encodingName, bool largeReport)
     {

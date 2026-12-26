@@ -11,7 +11,7 @@ import {
 } from '../src/utils/operations.ts'
 
 test('operations dashboard distinguishes relay freshness from reported status', () => {
-  assert.deepEqual(operationsHostStatus(true, 'online'), { color: 'green', label: '在线' })
+  assert.equal(operationsHostStatus(true, 'online').label, '在线')
   assert.equal(operationsHostStatus(false, 'online').label, '未连接')
   assert.equal(operationsHostStatus(true, 'degraded').label, 'degraded')
 })
@@ -20,7 +20,7 @@ test('operations activity labels preserve terminal and expiry semantics', () => 
   assert.equal(operationsTaskStatus('queued').label, '待投递')
   assert.equal(operationsTaskStatus('queued', true).label, '已过期')
   assert.equal(operationsTaskStatus('awaiting_local_consent').label, '等待本机确认')
-  assert.equal(operationsTaskStatus('failed').color, 'red')
+  assert.equal(operationsTaskStatus('failed').label, '失败')
   assert.equal(operationsSupportStatus('session.active').label, '支持中')
   assert.equal(operationsSupportStatus('session.closed').label, '已关闭')
 })

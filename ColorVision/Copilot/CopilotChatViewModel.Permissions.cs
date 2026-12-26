@@ -142,11 +142,11 @@ namespace ColorVision.Copilot
                 var cancellation = BeginAuxiliaryOperation();
                 try
                 {
-                    var approvalResult = await _approvalCoordinator.ApproveAsync(
+                    var message = await _approvalCoordinator.ApproveAsync(
                         action,
                         approvalScope,
                         cancellation.Token);
-                    SetPendingActionFeedback(approvalResult.Message);
+                    SetPendingActionFeedback(message);
                 }
                 finally
                 {
@@ -155,11 +155,11 @@ namespace ColorVision.Copilot
             }
             else
             {
-                var approvalResult = await _approvalCoordinator.ApproveAsync(
+                var message = await _approvalCoordinator.ApproveAsync(
                     action,
                     approvalScope,
                     CancellationToken.None);
-                SetPendingActionFeedback(approvalResult.Message);
+                SetPendingActionFeedback(message);
             }
             RefreshPendingActions();
         }
@@ -431,8 +431,7 @@ namespace ColorVision.Copilot
                 return;
             }
 
-            var result = _approvalCoordinator.ApplyTransition(e.Transition);
-            if (result.StateChanged)
+            if (_approvalCoordinator.ApplyTransition(e.Transition))
                 PersistState();
         }
 
@@ -445,8 +444,8 @@ namespace ColorVision.Copilot
                 return;
             }
 
-            var result = _approvalCoordinator.Reject(action, CaptureApprovalScope());
-            SetPendingActionFeedback($"{action!.ActionId}: {result.Message}");
+            var message = _approvalCoordinator.Reject(action, CaptureApprovalScope());
+            SetPendingActionFeedback($"{action!.ActionId}: {message}");
             RefreshPendingActions();
         }
 

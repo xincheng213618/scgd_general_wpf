@@ -37,15 +37,20 @@ namespace ProjectARVRPro
         /// </summary>
         public string Unit { get; set; } = string.Empty;
 
+        public bool ExclusiveLowerLimit { get; set; }
+        public bool ExclusiveUpperLimit { get; set; }
+        public bool MeasurementUnavailable { get; set; }
+
         /// <summary>
-        /// 单项判定结果。true 表示 Value 在启用的上下限范围内，false 表示超限。
+        /// 缺测或超限时返回 false，启用严格限值时等于该限值也不通过。
         /// </summary>
         public bool TestResult
         {
             get
             {
-                bool isAboveLowLimit = LowLimit == 0 || Value >= LowLimit;
-                bool isBelowUpLimit = UpLimit == 0 || Value <= UpLimit;
+                if (MeasurementUnavailable || double.IsNaN(Value) || double.IsInfinity(Value)) return false;
+                bool isAboveLowLimit = ExclusiveLowerLimit ? Value > LowLimit : LowLimit == 0 || Value >= LowLimit;
+                bool isBelowUpLimit = UpLimit == 0 || (ExclusiveUpperLimit ? Value < UpLimit : Value <= UpLimit);
                 return isAboveLowLimit && isBelowUpLimit;
             }
         }

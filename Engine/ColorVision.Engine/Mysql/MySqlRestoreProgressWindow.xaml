@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:display="clr-namespace:ColorVision.Engine"
         Title="{display:EngineLang Key='SQL 恢复详情'}" Height="560" Width="820" MinHeight="440" MinWidth="680"
-        Background="{DynamicResource GlobalBackground}" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
     <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>

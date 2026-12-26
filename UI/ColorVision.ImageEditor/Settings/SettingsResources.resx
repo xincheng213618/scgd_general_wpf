@@ -18,13 +18,11 @@
   <data name="GlobalDisplay" xml:space="preserve"><value>显示与性能</value></data>
   <data name="NewItems" xml:space="preserve"><value>默认显示与标注</value></data>
   <data name="FileOpening" xml:space="preserve"><value>文件打开</value></data>
-  <data name="Realtime" xml:space="preserve"><value>实时图像</value></data>
   <data name="Diagnostics" xml:space="preserve"><value>扩展与诊断</value></data>
   <data name="CurrentOnly" xml:space="preserve"><value>修改立即生效，仅影响此视图。</value></data>
   <data name="DefaultHint" xml:space="preserve"><value>作为后续创建对象的初值，已打开的视图保持当前设置。</value></data>
   <data name="GlobalHint" xml:space="preserve"><value>影响所有适用视图，修改后保存到应用配置。</value></data>
   <data name="FileHint" xml:space="preserve"><value>下次打开文件时读取，当前图像不会重新加载。</value></data>
-  <data name="RealtimeHint" xml:space="preserve"><value>影响支持该设置的实时相机入口。</value></data>
   <data name="ProfileHint" xml:space="preserve"><value>调整只影响此视图；保存到档案后供该来源后续使用。</value></data>
   <data name="ExternalHint" xml:space="preserve"><value>持久化由外部宿主管理。</value></data>
   <data name="InfoHint" xml:space="preserve"><value>拍摄和校正信息来自图像记录，时间按本地时区显示。来源文件用于追溯，实际系数请查看色度校正参数。</value></data>
@@ -65,7 +63,7 @@
   <data name="FileSize" xml:space="preserve"><value>文件大小</value></data>
   <data name="FilePath" xml:space="preserve"><value>完整路径</value></data>
   <data name="Technical" xml:space="preserve"><value>技术详情</value></data>
-  <data name="PseudoHint" xml:space="preserve"><value>配色与自动范围偏好保留在此视图。切换图像后重新计算范围，伪彩效果需重新启用。</value></data>
+  <data name="PseudoHint" xml:space="preserve"><value>同一窗口配置共享配色，未指定配置时仅在当前视图生效。自动范围开关仅在本视图有效。切换图像后范围重置，需重新启用伪彩色。</value></data>
   <data name="PseudoAutoRange" xml:space="preserve"><value>自动范围</value></data>
   <data name="PseudoAutoRangeDescription" xml:space="preserve"><value>开启为自动范围，按当前图层的像素最小值和最大值初始化。关闭为手动范围。</value></data>
   <data name="FilterBasics" xml:space="preserve"><value>基础显示</value></data>
@@ -118,10 +116,10 @@
   <data name="FontStretch" xml:space="preserve"><value>字体宽度</value></data>
   <data name="FlowDirection" xml:space="preserve"><value>文本方向</value></data>
   <data name="ReferenceLine" xml:space="preserve"><value>参考线</value></data>
-  <data name="ReferenceLineSaveGlobal" xml:space="preserve"><value>保存到：全局</value></data>
+  <data name="ViewOnly" xml:space="preserve"><value>仅在当前视图生效，关闭视图后不保留。</value></data>
+  <data name="WindowProfile" xml:space="preserve"><value>保存到当前窗口配置，使用相同配置的视图同步更新。</value></data>
+  <data name="ShaderHint" xml:space="preserve"><value>相同窗口配置共享滤镜参数，未指定配置时仅影响当前视图。启用开关独立。</value></data>
   <data name="ReferenceLineSaveProfile" xml:space="preserve"><value>保存到：{0}</value></data>
-  <data name="ReferenceLineRestoreGlobal" xml:space="preserve"><value>恢复全局参考线</value></data>
-  <data name="ReferenceLineRestoreGlobalConfirm" xml:space="preserve"><value>清除当前档案的参考线参数，恢复使用全局设置？</value></data>
   <data name="ReferenceLineInvalidGeometry" xml:space="preserve"><value>参考线坐标、角度、线宽和映射尺寸必须为有限数值。线宽必须大于或等于零。</value></data>
   <data name="FilterMode_Rgb" xml:space="preserve"><value>RGB</value></data>
   <data name="FilterMode_Red" xml:space="preserve"><value>红色</value></data>

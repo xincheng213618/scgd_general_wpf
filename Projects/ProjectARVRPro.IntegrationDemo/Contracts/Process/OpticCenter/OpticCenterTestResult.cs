@@ -21,5 +21,9 @@ namespace ProjectARVRPro.Process.OpticCenter
         public ObjectiveTestItem OptCenterXTilt { get; set; }
         /// <summary>光学中心 Y 方向倾斜或偏移角，单位 degree。</summary>
         public ObjectiveTestItem OptCenterYTilt { get; set; }
+        /// <summary>十字中心全图横坐标（px），无有效中心时省略。</summary>
+        public ObjectiveTestItem OptCenterX { get; set; }
+        /// <summary>十字中心全图纵坐标（px），无有效中心时省略。</summary>
+        public ObjectiveTestItem OptCenterY { get; set; }
     }
 }

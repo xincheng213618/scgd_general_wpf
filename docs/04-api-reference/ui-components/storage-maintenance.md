@@ -32,7 +32,7 @@ related: ["ui.settings", "ui.configuration", "operations.logs", "delivery.update
 | 相机图像 `Engine.CameraImages`、算法图像 `Engine.AlgorithmImages` | 已加载对应设备的 `DataBasePath/<Code>/Data` 专用目录 | 独立业务文件清理类别，保留最近 30 天且默认不勾选；流程、相机预览/采集、算法忙碌期间保护，不将整个数据根目录纳入扫描 |
 | 预处理目录 `Engine.PreProcessFiles` | 已配置 `FolderSizePreProcessor` 的 `FolderPaths`、扩展名和是否递归选择 | 独立类别，保留最近 30 天且默认不勾选；目录覆盖到相机资源时仍保护资源文件。自定义 `IStorageUsageContributor` 提供的路径只参与占用统计，不自动获得清理权限 |
 
-加载 ProjectARVRPro 后，“现场数据副本”由该包的 `OfflineFileMaintenanceProvider` 注册，默认不勾选，保留 7 天。其范围和应用会话保护见[现场数据离线查看](../projects/project-arvr-pro.md)。未知来源的临时解压目录不会仅凭名称自动纳入清理。
+加载 ProjectARVRPro 后，`OfflineFileMaintenanceProvider` 为遗留的“现场数据副本”注册文件清理，默认不勾选，保留 7 天。正常关窗回收、使用中保护及“清理副本”见[现场数据离线查看](../projects/project-arvr-pro.md)。未知来源的临时解压目录不会仅凭名称自动纳入清理。
 
 “崩溃转储”由 `UI/ColorVision.UI.Desktop/Diagnostics/CrashDumpFileMaintenanceProvider.cs` 注册，读取当前程序的 WER 保存目录，只匹配该程序命名的 `.dmp`，共享目录中其他程序的转储不纳入清理。“服务日志”由 `Engine/ColorVision.Engine/Services/ServiceLogFileMaintenanceProvider.cs` 注册，读取 x64、开发、注册中心及存档服务的实际 `log` 目录，同时提供 `%ProgramData%\ColorVision\ServiceHost` 位置；保留各日志子目录最新文件、当天修改的日志及 `ColorVisionServiceHost.log` 当前记录。两类默认保留 30 天且不勾选，复用确认清单与文件身份复核，不启停服务或自动提权。反馈打包中断留下的 `ColorVision_ProcessDump_*.dmp/.txt` 由工作临时文件白名单管理，反馈窗口仍打开时保留。
 

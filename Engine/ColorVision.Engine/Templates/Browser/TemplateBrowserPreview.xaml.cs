@@ -20,7 +20,8 @@ public partial class TemplateBrowserPreview : UserControl
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(TemplateBrowserPreview));
     private CancellationTokenSource? pending;
-    internal Func<FlowIdentity, string?, FlowTemplateUsage?> ReadUsage { get; set; } = (identity, hash) =>
+
+    private static FlowTemplateUsage? ReadUsage(FlowIdentity identity, string? hash) =>
         FlowTemplateUsageReader.Read(ConfigService.Instance.GetRequiredService<FlowNodeRecordConfig>().SqliteDbPath, identity, hash);
 
     public TemplateBrowserPreview()
@@ -43,7 +44,7 @@ public partial class TemplateBrowserPreview : UserControl
         PreviewStatus.Text = EngineLocalization.Get("TemplateBrowserSelectPreview");
     }
 
-    internal async Task ShowAsync(TemplateBase? item, FlowTemplateCoverService covers)
+    internal async Task ShowAsync(TemplateBase? item)
     {
         Cancel();
         if (item == null) return;
@@ -71,7 +72,7 @@ public partial class TemplateBrowserPreview : UserControl
                         var style = FlowTemplateCoverStyle.Current;
                         var canvasColor = style.Theme.Canvas;
                         ImageBorder.Background = new SolidColorBrush(Color.FromArgb(canvasColor.A, canvasColor.R, canvasColor.G, canvasColor.B));
-                        image = await covers.LoadAsync(data, request.Token, style);
+                        image = await FlowTemplateCoverService.Shared.LoadAsync(data, request.Token, style);
                         if (!string.IsNullOrEmpty(data))
                         {
                             var summary = await Task.Run(() => new FlowCanvasCatalogBuilder().Build(Convert.FromBase64String(data)), request.Token);

@@ -15,8 +15,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private readonly Action<FlowNodeRecord> _openNode;
         private readonly Action<FlowNodeRecord> _compareNode;
         private readonly Action<FlowNodeRecord> _locateNode;
-        private readonly Action _openMessages;
-        private readonly Action _clearCurrentFlow;
+        private readonly Action<int?> _openMessages;
+        private FlowNodeMessage? _firstIssue;
         private bool _isTimelineRendered;
 
         internal FlowExecutionOverviewPage(
@@ -24,8 +24,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             Action<FlowNodeRecord> openNode,
             Action<FlowNodeRecord> compareNode,
             Action<FlowNodeRecord> locateNode,
-            Action openMessages,
-            Action clearCurrentFlow,
+            Action<int?> openMessages,
             bool canLocate)
         {
             _session = session ?? throw new ArgumentNullException(nameof(session));
@@ -33,28 +32,15 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             _compareNode = compareNode ?? throw new ArgumentNullException(nameof(compareNode));
             _locateNode = locateNode ?? throw new ArgumentNullException(nameof(locateNode));
             _openMessages = openMessages ?? throw new ArgumentNullException(nameof(openMessages));
-            _clearCurrentFlow =
-                clearCurrentFlow ?? throw new ArgumentNullException(nameof(clearCurrentFlow));
             CanLocate = canLocate;
 
             InitializeComponent();
-            ClearCurrentFlowButton.Visibility = _session.DataSource.IsReadOnly ? Visibility.Collapsed : Visibility.Visible;
             DurationListBox.ItemsSource = _session.DurationItems;
-            PopulateHeader();
             PopulateSummary();
             UpdateEmptyState();
         }
 
         public bool CanLocate { get; }
-
-        private void PopulateHeader()
-        {
-            string serialText = string.IsNullOrWhiteSpace(_session.SerialNumber)
-                ? string.Empty
-                : $" · SN {_session.SerialNumber}";
-            SessionText.Text = EngineLocalization.Format($"Batch {_session.BatchId} · {_session.Records.Count} 个执行节点{serialText}");
-            OpenMessagesButton.Content = EngineLocalization.Format($"查看本批消息（{_session.Messages.Count}）");
-        }
 
         private void PopulateSummary()
         {
@@ -88,6 +74,9 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
             SummaryNodeCountText.Text = summary.NodeCount.ToString();
             SummaryNodeStateText.Text = BuildNodeStateSummary(summary);
+            SummaryNodeCountText.ToolTip = SummaryNodeStateText.Text;
+            if (summary.TimeoutCount == 0 && summary.WarningCount == 0)
+                SummaryNodeStateText.Visibility = Visibility.Collapsed;
             SummarySlowestNodeText.Text = summary.SlowestNodeName;
             SummarySlowestTimeText.Text = summary.SlowestNodeName == "—"
                 ? "—"
@@ -96,11 +85,19 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             SummaryMessageCountText.Text = _session.Messages.Count.ToString();
             int messageIssueCount = _session.Messages.Count(item =>
                 item.State == FlowMessageState.Fail || item.State == FlowMessageState.Timeout);
-            SummaryMessageStateText.Text = messageIssueCount > 0
-                ? EngineLocalization.Format($"{messageIssueCount} 条失败或超时")
-                : _session.Messages.Count > 0
+            if (messageIssueCount == 0)
+            {
+                OpenMessagesButton.ToolTip = _session.Messages.Count > 0
                     ? EngineLocalization.Get("未发现失败或超时")
                     : EngineLocalization.Get("本批次没有 MQTT 记录");
+                return;
+            }
+
+            _firstIssue = _session.Messages.First(item => item.State is FlowMessageState.Fail or FlowMessageState.Timeout);
+            SummaryMessageStateText.Text = EngineLocalization.Format($"{messageIssueCount} 条失败或超时");
+            IssueReasonText.Text = string.Join("  ·  ", new[] { _firstIssue.NodeName, _firstIssue.EventName, _firstIssue.StatusMessage }
+                .Where(text => !string.IsNullOrWhiteSpace(text)));
+            IssueButton.Visibility = Visibility.Visible;
         }
 
         private static string BuildNodeStateSummary(FlowExecutionAnalysisSummary summary)
@@ -146,12 +143,12 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         private void OpenMessagesButton_Click(object sender, RoutedEventArgs e)
         {
-            _openMessages();
+            _openMessages(null);
         }
 
-        private void ClearCurrentFlowButton_Click(object sender, RoutedEventArgs e)
+        private void IssueButton_Click(object sender, RoutedEventArgs e)
         {
-            _clearCurrentFlow();
+            _openMessages(_firstIssue?.Id);
         }
 
         private void OpenNodeButton_Click(object sender, RoutedEventArgs e)
@@ -239,14 +236,20 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             }
 
             SetupChineseFonts(timelinePlot);
+            // Cap the height per lane so a single short execution never fills the entire plot.
+            TimelineHost.MaxHeight = 86 + _session.Records.Count * 40d;
+            timelinePlot.Plot.FigureBackground.Color = ScottPlot.Colors.Transparent;
+            timelinePlot.Plot.DataBackground.Color = ScottPlot.Colors.Transparent;
+            timelinePlot.Plot.Axes.Color(PlotColor("SecondaryTextBrush"));
+            timelinePlot.Plot.Grid.MajorLineColor = PlotColor("ButtonBorderBrush");
             DateTime baseTime = _session.Records.Min(item => item.StartTime);
             double totalMs = _session.Records.Max(item =>
                 ((item.EndTime ?? item.StartTime) - baseTime).TotalMilliseconds);
             totalMs = Math.Max(1, totalMs);
 
             ScottPlot.Color completedColor = ScottPlot.Color.FromHex("#4D8DFF");
-            ScottPlot.Color timeoutColor = ScottPlot.Color.FromHex("#D84A4A");
-            ScottPlot.Color warningColor = ScottPlot.Color.FromHex("#D99000");
+            ScottPlot.Color timeoutColor = PlotColor("AnalysisFailure");
+            ScottPlot.Color warningColor = PlotColor("AnalysisWarning");
             var bars = new List<ScottPlot.Bar>(_session.Records.Count);
             var ticks = new List<ScottPlot.Tick>(_session.Records.Count);
             var durations = _session.DurationItems.ToDictionary(item => item.Record);
@@ -266,32 +269,87 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                         ? warningColor
                         : completedColor;
 
-                bars.Add(new ScottPlot.Bar
+                if (endOffset == startOffset)
                 {
-                    Position = yPosition,
-                    ValueBase = startOffset,
-                    Value = endOffset,
-                    FillColor = color,
-                    IsVisible = true,
-                    Orientation = ScottPlot.Orientation.Horizontal,
-                    Size = 0.62
-                });
+                    // An instantaneous step or a missing end time has a position, but no interval to draw.
+                    timelinePlot.Plot.Add.Marker(startOffset, yPosition, ScottPlot.MarkerShape.FilledCircle, 9, color);
+                }
+                else
+                {
+                    bars.Add(new ScottPlot.Bar
+                    {
+                        Position = yPosition,
+                        ValueBase = startOffset,
+                        Value = endOffset,
+                        FillColor = color,
+                        Size = 0.44,
+                        LineWidth = 0
+                    });
+                }
 
                 string nodeName = string.IsNullOrWhiteSpace(record.NodeName) ? "Unknown" : record.NodeName;
-                ticks.Add(new ScottPlot.Tick(yPosition, $"{index + 1}. {nodeName}"));
+                string label = nodeName.Length <= 18 ? nodeName : nodeName[..17] + "…";
+                ticks.Add(new ScottPlot.Tick(yPosition, $"{index + 1}. {label}"));
             }
 
-            ScottPlot.Plottables.BarPlot barPlot = timelinePlot.Plot.Add.Bars(bars.ToArray());
-            barPlot.Horizontal = true;
+            if (bars.Count > 0)
+                timelinePlot.Plot.Add.Bars(bars.ToArray()).Horizontal = true;
             timelinePlot.Plot.Axes.Left.TickGenerator =
                 new ScottPlot.TickGenerators.NumericManual(ticks.ToArray());
-            timelinePlot.Plot.Title(EngineLocalization.Format($"执行时序 · Batch {_session.BatchId}"));
             timelinePlot.Plot.XLabel(EngineLocalization.Get("时间 (ms)"));
             timelinePlot.Plot.YLabel(string.Empty);
-            timelinePlot.Plot.Axes.AutoScale();
-            timelinePlot.Plot.Axes.SetLimitsX(0, totalMs * 1.04);
-            timelinePlot.Plot.Axes.Margins(left: 0, bottom: 0.08);
-            timelinePlot.Refresh();
+            double left = bars.Count == _session.Records.Count ? 0 : -totalMs * 0.015;
+            timelinePlot.Plot.Axes.SetLimitsX(left, totalMs * 1.04);
+            UpdateTimelineViewport();
+        }
+
+        private void TimelineHost_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (e.HeightChanged)
+                UpdateTimelineViewport();
+        }
+
+        private void UpdateTimelineViewport()
+        {
+            if (TimelineHost.Content is not ScottPlot.WPF.WpfPlot || _session.Records.Count == 0)
+                return;
+
+            // Keep a readable lane for each name and a fixed time axis, even for very long runs.
+            int count = _session.Records.Count;
+            int visible = Math.Clamp((int)((TimelineHost.ActualHeight - 64) / 20), 1, count);
+            TimelineScroll.ViewportSize = visible;
+            TimelineScroll.LargeChange = visible;
+            TimelineScroll.Maximum = count - visible;
+            TimelineScroll.Visibility = visible < count ? Visibility.Visible : Visibility.Collapsed;
+            SetTimelineRange();
+        }
+
+        private void TimelineScroll_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => SetTimelineRange();
+
+        private void SetTimelineRange()
+        {
+            if (TimelineHost.Content is not ScottPlot.WPF.WpfPlot plot)
+                return;
+
+            double top = _session.Records.Count - Math.Round(TimelineScroll.Value) - 0.5;
+            plot.Plot.Axes.SetLimitsY(top - TimelineScroll.ViewportSize, top);
+            plot.Refresh();
+        }
+
+        private void Timeline_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            if (!TimelineScroll.IsVisible || Keyboard.Modifiers != ModifierKeys.None)
+                return;
+
+            double lines = SystemParameters.WheelScrollLines < 0 ? TimelineScroll.LargeChange : SystemParameters.WheelScrollLines;
+            TimelineScroll.Value = Math.Clamp(TimelineScroll.Value - e.Delta * lines / 120d, 0, TimelineScroll.Maximum);
+            e.Handled = true;
+        }
+
+        private ScottPlot.Color PlotColor(string resource)
+        {
+            Color color = ((SolidColorBrush)FindResource(resource)).Color;
+            return new ScottPlot.Color(color.R, color.G, color.B);
         }
 
         private static void SetupChineseFonts(ScottPlot.WPF.WpfPlot timelinePlot)
@@ -301,6 +359,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             timelinePlot.Plot.Axes.Left.Label.FontName = chineseFont;
             timelinePlot.Plot.Axes.Bottom.Label.FontName = chineseFont;
             timelinePlot.Plot.Axes.Left.TickLabelStyle.FontName = chineseFont;
+            timelinePlot.Plot.Axes.Left.TickLabelStyle.FontSize = 15;
+            timelinePlot.Plot.Axes.Bottom.TickLabelStyle.FontSize = 14;
             timelinePlot.Plot.Axes.Bottom.TickLabelStyle.FontName = chineseFont;
             timelinePlot.Plot.Legend.FontName = chineseFont;
         }

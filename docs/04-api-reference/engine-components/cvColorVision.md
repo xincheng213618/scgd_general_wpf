@@ -26,7 +26,7 @@ FOV、SFR、畸变、鬼影与清晰度测量使用本地算法。依赖 `FovImg
 
 桌面 DLL 已退役独立 `NdCFWPort`、旧光谱 ND 联动、窄字符标定加载、暗表及幅值生成导出。加载原有标定 DAT 使用 `CM_Emission_LoadWavaLengthFileW` 和 `CM_Emission_LoadMagiudeFileW`，亮场和暗场原始样本使用 `CM_Emission_CaptureRaw` 并返回有效点数。光谱滤轮光路、暗校正持久化和幅值生成由 C# 管理。Windows 服务继续使用各自随包交付的原生库。
 
-`SpectrumAdaptiveDarkStore` 按光谱仪 SN 保存[本地校零数据](./spectrum-device.md#快门与校零)。`Load` 和 `Save` 仍访问自适应暗表，`LoadMeasured` 和 `SaveMeasured` 访问主程序的实采暗谱。首次保存实采暗谱时写入 `CVDARK` 第 2 版，包含带校验的实采数据及原有可选暗表。重建暗表保留实采数据，`Clear` 清除两项并阻止从旧目录恢复。支持读取第 1 版和旧原生暗表。旧客户端不识别第 2 版，需回退时应在升级前备份原表。
+`SpectrumAdaptiveDarkStore` 按光谱仪 SN 在主程序本地模式和独立 Spectrum 之间共享[校零数据](./spectrum-device.md#快门与校零)。`Load` 和 `Save` 访问自适应暗表，`LoadMeasured` 和 `SaveMeasured` 访问实采暗谱。单独的暗表使用 `CVDARK` 第 1 版。保存实采暗谱时写入第 2 版，包含带校验的实采数据及可选的第 1 版暗表。重建暗表保留实采数据，`Clear` 清除两项。暗表的 `MinimumIntegrationTimeMs` 和 `MaximumIntegrationTimeMs` 是实际采集的首末积分时间，两个端点均可用。
 
 本地 CV 相机直接绑定滤轮时，先关闭相机串口控制，再用 `CM_SetFilterWheelCallbackV1` 按句柄注册同步回调。目标 -1 表示读位，非负值是从 0 开始的目标孔位，切换后须回读确认。回调通过输出参数返回实际孔位，返回 1 表示成功。回调不得重入相机或同步等待 UI。测量初始化只读位，切换视频保留注册，关闭时用空回调和空上下文注销。旧 SDK 缺少入口时明确提示更新或选择串口兼容模式。
 
@@ -117,6 +117,8 @@ LV Bayer 原始平面和 8 位彩色预览按原始 Bayer 相位选择对应格�
 `CM_GetAutoExpFrame` 为测量模式下的独立自动曝光返回达标帧，参数包含调用方持有的图像指针及 `uint64_t` 字节容量、图像尺寸/位深/通道数，以及各有三个 `float` 的曝光（ms）和饱和度数组。它保留既有曝光搜索算法；成功为 `1`，按既有目标饱和度及偏差检查最终图像，未达标返回 `CV_ERR_CAM_AUTO_EXP_NOT_CONVERGED=-10075`，SDK 失败保留原始整数码。Live 模式拒绝此帧返回入口，避免把改变曝光前排队的回调图像作为最终帧；视频窗口继续使用既有自动曝光及实时显示。曝光与图像来自同一次最终采集；MVS 曝光采用设置时的 SDK 读回值，旧 burst 取图保留该合成帧的有效曝光。单次彩色/灰度采集将曝光和饱和度复制到三个槽位；CV 三通道的数组按 X/Y/Z（R/G/B）排列，图像保持现有 BGR 布局。容量不足或失败时不修改调用方图像及结果输出。Engine 在持有帧期间复制独立预览，随后释放帧；独立自动曝光不写 CVRAW、缓存文件或数据库记录。实时视频与拍照前的数值自动曝光使用 `CM_GetAutoExpTimeEx`，原生 ND 测光继续使用 `CM_GetSrcAutoExpTime`。
 
 直接 MVS 后端的 SDK 调用失败保留 SDK 原始 32 位错误码，通过 `int` 返回，例如 `MV_E_NETER=0x80000206` 的有符号值为 `-2147483130`；MVS 的成功值 `0` 在相机公共入口仍转换为平台成功值 `1`。参数校验、输出校验和非 MVS 后端保留原有平台错误码。`CM_GetErrorMessage` 识别 MVS 错误范围，按构建时从 SDK `MvErrorDefine.h` 自动生成的名称/英文说明返回解释；未知码仍输出原始十六进制值，不手工维护第二套数值定义。同线程立即查询时还可附带 SDK 操作名和相机 SN，按线程隔离且每次 MVS 操作重新清理上下文；跨线程查询仍能解释返回码本身，不承诺取到原调用的操作上下文。原生与托管日志仍沿用现有机制。
+
+物理发现由 `CM_GetCameraIDV1` 返回与设备 ID 对齐的 `Transport` 和 `UsbVersion`。本地打开后，QHY 和海康 MVS 直连相机通过已有句柄调用 `CM_GetComputerUsbType`。QHY 取 SDK 的 SuperSpeed 标记，海康仅对 `MV_USB_DEVICE` 读取枚举描述符 `nbcdUSB`。版本 2 和 3 分别显示为 USB 2.0 和 USB 3.0。GigE、GenTL 和不明版本不产生 USB 降速提醒。版本查询不参与打开成功判定。
 
 `HK_USB` 和 `HK_CARD` 搜索使用直接 MVS 枚举，不受搜索入口占位 `CV_MODE` 影响。`HK_USB` 枚举 GigE/USB；`HK_CARD` 包含多种海康采集卡，不能统一当作 CameraLink。逐一查找已安装的 `MvFGProducerCML.cti`、`MvFGProducerCXP.cti`、`MvFGProducerGEV.cti` 和 `MvFGProducerXoF.cti`，每类优先使用实际加载 SDK 的目录，再查已安装 MVS x64 runtime；分别调用 `MV_CC_EnumInterfacesByGenTL` 和 `MV_CC_EnumDevicesByGenTL`，从 `MV_GENTL_DEV_INFO` 复制序列号、型号及 CTI 索引，跨传输类型匹配配置的序列号，再调用 `MV_CC_CreateHandleByGenTL` 创建对应句柄。未安装的 CTI 或接口为空不终止其它类型搜索；单类枚举 SDK 错误写入日志并继续搜索其它类型，最终无设备且存在 SDK 错误时返回首个原始错误。两类枚举共用进程锁，复制 SDK 所有的接口及设备信息后再离开锁；CTI 保持加载，避免影响其它句柄使用的索引。GenTL 接口仅为 `HK_CARD` 必需，不影响 USB/GigE 的运行依赖。`HikMvsGenTL` 日志记录各 CTI 路径、接口数、各接口设备数与设备身份及 CTI 索引。创建句柄后，打开、普通测量、视频及模式切换共用 `HikMvsCamera`。现场需要已安装与采集卡匹配的 MVS/GenTL 驱动；新后端失败时保留 SDK 错误，不自动切回旧后端；CV 滤轮的实际采集后端保持原规则。`CM_GetCameraIDV1` 仅将 `1` 视为成功，SDK 负数错误原样返回；无设备返回 `CV_ERR_CAM_SCAN=-10005`，不再将失败包装为空列表成功。
 

@@ -75,6 +75,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.LineFit
             AlgorithmResult result;
             try
             {
+                LocalAlgorithmPreferences.Current.Commit(parameters);
                 Progress<AlgorithmProgress> progress = new(value => progressWindow.Report(value));
                 result = await image.AlgorithmRuntime.Runner.RunAsync(new AlgorithmRunRequest
                 {
@@ -142,7 +143,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.LineFit
 
         private static LineFitParameters? EditParameters()
         {
-            LineFitParameters parameters = new();
+            var parameters = LocalAlgorithmPreferences.Current.Create<LineFitParameters>();
             PropertyEditorWindow window = new(parameters)
             {
                 Title = LocalizedText.Get("直线拟合参数"),

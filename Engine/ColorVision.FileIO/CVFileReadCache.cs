@@ -300,10 +300,19 @@ namespace ColorVision.FileIO
         }
 
         /// <summary>Returns the cached length without accessing the disk file, or null on a miss.</summary>
-        public static long? GetCachedLength(string filePath)
+        public static long? GetCachedLength(string filePath) => GetCachedVersion(filePath)?.Length;
+
+        /// <summary>Identifies the current snapshot without borrowing it or touching the disk.
+        /// Version stays stable across reads and changes on publication. A null timestamp cannot
+        /// establish a disk match, including for captures saved only in memory.</summary>
+        public static (long Version, long Length, DateTime? DiskLastWriteTimeUtc)? GetCachedVersion(string filePath)
         {
             if (!IsRaw(filePath)) return null;
-            lock (Sync) return isEnabled ? FindEntry(Path.GetFullPath(filePath))?.Length : null;
+            lock (Sync)
+            {
+                if (!isEnabled || FindEntry(Path.GetFullPath(filePath)) is not { } entry) return null;
+                return (entry.Version, entry.Length, entry.DiskLastWriteTimeUtc);
+            }
         }
 
         // Save on the calling thread; disk I/O never holds the cache lookup lock.
@@ -645,7 +654,7 @@ namespace ColorVision.FileIO
         {
             entry.FilePath = path;
             entry.Length = fileLength;
-            entry.LastAccessSequence = ++accessSequence;
+            entry.Version = entry.LastAccessSequence = ++accessSequence;
         }
 
         private static void ForgetFile(CacheEntry entry)
@@ -740,6 +749,7 @@ namespace ColorVision.FileIO
             internal CVFileSaveMode SaveMode;
             internal long HitCount;
             internal long AllocationCount;
+            internal long Version;
             internal long LastAccessSequence;
             internal bool IsRetired;
             internal bool IsLoading;

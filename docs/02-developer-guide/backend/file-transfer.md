@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "Web文件中转与桌面云盘的匿名上传、续传、公开分享及过期规则；桌面保存本机队列，网页队列不持久化。"
 aliases: ["云盘", "CloudDriveWindow", "TransferClient", "文件夹分享", "二维码分享", "文件中转", "Transfer", "file:transfer", "Upload-Offset", "X-Transfer-Client", "stream_transfer_upload", "create_or_resume_transfer_upload", "get_or_create_transfer_share", "断点续传", "匿名上传", "文件分享过期", "TransferPanel", "uploadTransferFile", "取消上传", "重试失败项", "服务器确认中", "colorvision.transfer.client-id"]
-code_paths: ["UI/ColorVision.Rbac/CloudDrive", "Web/Backend/routes/transfer.py", "Web/Backend/transfer_files.py", "Web/Backend/app_setup.py", "Web/Backend/config_loader.py", "Web/Backend/services/auth_policy.py", "Web/Backend/services/permission_service.py", "Web/Backend/services/scheduler.py", "Web/Backend/services/artifact_delivery.py", "Web/Backend/routes/artifact_delivery.py", "Web/Frontend/src/pages/TransferPage.tsx", "Web/Frontend/src/pages/TransferSharePage.tsx", "Web/Frontend/src/components/TransferPanel.tsx", "Web/Frontend/src/services/transferUpload.ts", "Web/Frontend/src/services/transferShares.ts", "Web/Frontend/src/utils/transferAccess.ts"]
+code_paths: ["UI/ColorVision.Rbac/CloudDrive", "Web/Backend/routes/transfer.py", "Web/Backend/transfer_files.py", "Web/Backend/app_setup.py", "Web/Backend/config_loader.py", "Web/Backend/services/auth_policy.py", "Web/Backend/services/permission_service.py", "Web/Backend/services/scheduler.py", "Web/Backend/services/artifact_delivery.py", "Web/Backend/routes/artifact_delivery.py", "Web/Frontend/src/pages/TransferPage.tsx", "Web/Frontend/src/pages/TransferSharePage.tsx", "Web/Frontend/src/components/TransferPanel.tsx", "Web/Frontend/src/services/transferUpload.ts", "Web/Frontend/src/services/transferShares.ts", "Web/Frontend/src/utils/transferAccess.ts", "Web/Frontend/src/utils/clipboard.ts"]
 related: ["delivery.backend", "operations.file-server", "operations.exports", "platform.rbac"]
 ---
 
@@ -20,11 +20,15 @@ Web 的“文件中转”（`/transfer`）用于多文件上传、断点续传�
 
 打开云盘时，有上传任务正在运行就显示“上传队列”，其余情况显示“已上传”。“已上传”可按文件名搜索，直接复制链接或打开二维码，过期条目保留并标明状态。移除已上传记录只清除本机记录，已发出的链接保持原有效期。“上传队列”支持 Ctrl 或 Shift 多选，可继续上传、重试或移出所选项目，也可按 Delete 移出。
 
-算法实证复用同一云盘窗口及本机队列。“上传当前原图”把实际读取的源文件加入队列，上传由云盘的“开始 / 继续上传”触发。
+算法实证复用同一云盘窗口及本机队列。“加入队列”只暂存实际读取的原图。“快速上传并分享”单独启动这份文件的上传，不启动其他排队项。完成后可复制 24 小时公开链接，分享前请确认原图允许外发。云盘忙时只排队，当前任务结束后到云盘继续上传。通过实证窗口的“云盘”可定位最近一次加入的文件。
+
+实证任务会记录预览时的文件大小和最后修改时间。上传前如发现文件已变化，任务会停止，以免误传同一路径下的新图。请先核对原图，再移除旧任务并重新选择图像。仅存内存的 CVRAW 或与磁盘文件版本不符的缓存图像可以复验，但不能加入上传队列。
 
 `UI/ColorVision.Rbac/CloudDrive/` 复用本页的匿名断点协议，服务器地址来自 `MarketplaceConfig.ServiceBaseUrl`。客户端不发送账号凭据或浏览器 Cookie，使用持久化 UUID 维持匿名会话；服务器必须显式启用 `anonymous_transfer_upload_enabled`。启动上传前读取 `/api/auth/session` 的匿名开关和大小上限，超限项目显示失败原因。原文件不会因打包或上传被改写；上传名称附加随机标识以避免匿名同名冲突和覆盖他人文件。
 
-桌面记录和客户端 UUID 保存于 `%LocalAppData%/ColorVision/CloudDrive/transfers.json`，打包快照保存于其 `Packages/` 子目录。每次服务器确认会话/offset 后原子保存记录；关闭窗口暂停，重新打开或重启软件后点击继续恢复。“后台上传”隐藏窗口并继续队列，可从账号菜单再次打开。读取记录失败不会悄悄生成新身份覆盖旧断点。每次开始/恢复读取文件完整 SHA-256，原内容改变时拒绝续传；服务端仍不重算该哈希，不能把指纹当作服务端内容验收。
+上传期间点击云盘窗口右上角的 × 与点击“后台上传”效果相同，窗口隐藏，当前批次继续上传。可从账号菜单再次打开云盘查看进度。没有上传任务在运行时，点击 × 直接关闭窗口。需要暂停时点击“暂停上传”。暂停或重启软件后，在“上传队列”点击“开始 / 继续上传”恢复。
+
+桌面记录和客户端 UUID 保存于 `%LocalAppData%/ColorVision/CloudDrive/transfers.json`，打包快照保存于其 `Packages/` 子目录。每次服务器确认会话或偏移量后，客户端原子保存记录。读取记录失败不会悄悄生成新身份覆盖旧断点。每次开始/恢复读取文件完整 SHA-256，原内容改变时拒绝续传。服务端仍不重算该哈希，不能把指纹当作服务端内容验收。
 
 桌面列表显示已发送字节、服务器已确认字节、发送速度和预计剩余时间。分块发送后显示等待确认，停滞时暂停估算并显示等待提示。桌面从不超过 1 MiB 的分块开始，确认较快时逐步增大到服务端建议值，最高 8 MiB。分块耗时较长或超时时逐步缩小，最低 64 KiB。大于 1 MiB 的分块收到 HTTP `413` 时，客户端缩小分块、降低本次上传的分块上限，并查询服务端确认位置后重试。1 MiB 及以下的分块收到 `413` 时提示超出限制。
 

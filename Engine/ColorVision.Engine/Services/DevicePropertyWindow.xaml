@@ -3,10 +3,23 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:properties="clr-namespace:ColorVision.Engine.Properties"
         Title="{x:Static properties:Resources.Property}"
-        Height="350" Width="540" MinHeight="280" MinWidth="440"
+        SizeToContent="WidthAndHeight" MinWidth="440"
         FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13"
         UseLayoutRounding="True" Background="{DynamicResource GlobalBackground}">
+    <Window.Resources>
+        <ResourceDictionary Source="DeviceDetails.xaml"/>
+    </Window.Resources>
     <Grid Margin="16,12,16,16" Background="{DynamicResource GlobalBackground}">
+        <Grid.Style>
+            <Style TargetType="Grid">
+                <Style.Triggers>
+                    <!-- Keep two cards side by side during initial measurement. Manual resizing can still use one column. -->
+                    <DataTrigger Binding="{Binding SizeToContent, RelativeSource={RelativeSource AncestorType=Window}}" Value="WidthAndHeight">
+                        <Setter Property="MinWidth" Value="524"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Grid.Style>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/>
             <ColumnDefinition Width="Auto"/>
@@ -18,14 +31,12 @@
 
         <StackPanel Margin="2,0,12,10" VerticalAlignment="Center">
             <TextBlock x:Name="DeviceTitle" FontSize="20" FontWeight="SemiBold"
-                       Foreground="{DynamicResource GlobalTextBrush}" TextWrapping="Wrap"/>
+                       Foreground="{DynamicResource GlobalTextBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
             <TextBlock x:Name="DeviceCode" FontSize="12" Margin="0,3,0,0" Opacity="0.65"
-                       Foreground="{DynamicResource GlobalTextBrush}" TextWrapping="Wrap"/>
+                       Foreground="{DynamicResource GlobalTextBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         </StackPanel>
 
-        <Button x:Name="DeleteButton" Grid.Column="1" VerticalAlignment="Top" MinWidth="60"
-                Padding="10,4" Style="{DynamicResource ButtonDefault}" Foreground="{DynamicResource DangerBrush}"
-                Content="{x:Static properties:Resources.Delete}" ToolTip="{x:Static properties:Resources.CommandDeleteHint}"/>
+        <ContentControl x:Name="DeviceActions" Grid.Column="1" VerticalAlignment="Top" ContentTemplate="{StaticResource DeviceHeaderActions}"/>
 
         <Border Grid.Row="1" Grid.ColumnSpan="2" Background="{DynamicResource RegionBrush}"
                 BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"

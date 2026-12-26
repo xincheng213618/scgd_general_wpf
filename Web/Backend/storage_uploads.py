@@ -800,10 +800,7 @@ def store_legacy_upload(
     extract_package_version: Callable[[str, str], str | None],
     reconcile_plugin_package_history: Callable[[str], list[dict[str, str]]],
     refresh_related_caches: Callable[..., None],
-    is_root_release_file: Callable[[Path], bool] | None = None,
-    reconcile_app_release_history: Callable[[], list[dict[str, str]]] | None = None,
     is_release_catalog_path: Callable[[str], bool] | None = None,
-    prune_update_packages: Callable[[Path], object] | None = None,
     on_upload_complete: Callable[[str], None] | None = None,
     publish_latest_version: Callable[[str], None] | None = None,
     publish_plugin_version: Callable[[str, str], None] | None = None,
@@ -965,10 +962,6 @@ def store_legacy_upload(
                 target.unlink(missing_ok=True)
                 raise
 
-    if reconcile_app_release_history is not None and is_root_release_file is not None and is_root_release_file(target):
-        reconcile_app_release_history()
-    if prune_update_packages is not None and parts and parts[0] == "Update":
-        prune_update_packages(storage)
     refresh_related_caches(
         plugin_id=plugin_id,
         relative_path=normalized,

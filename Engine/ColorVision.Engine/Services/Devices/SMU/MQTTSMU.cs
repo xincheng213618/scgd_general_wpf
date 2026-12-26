@@ -1,12 +1,13 @@
 ﻿#pragma warning disable CA1863,CS8602
 using ColorVision.Database;
-using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.Messages;
 using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services.Devices.SMU.Configs;
 using ColorVision.Engine.Services.Devices.SMU.Dao;
 using ColorVision.Engine.Services.Devices.SMU.Views;
 using ColorVision.Engine.Services.Devices.Spectrum;
+using ColorVision.Engine.Services.RC;
+using ColorVision.Engine.Services.Results;
 using cvColorVision;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -24,9 +25,6 @@ namespace ColorVision.Engine.Services.Devices.SMU
     public class MQTTSMU : MQTTDeviceService<ConfigSMU>
     {
         private static readonly Version FirstPersistedScanVersion = new(4, 0, 2, 115);
-        private readonly Func<IEnumerable<DeviceSpectrum>> _spectrumRecipients;
-        private readonly Func<Version> _serviceVersion;
-        private readonly Action<DeviceSMU, Func<ViewResultSMU>>? _presentResult;
         private readonly DisplaySMUConfig _spectrumDisplayConfig;
         private SMUChannelType _spectrumChannel;
         private long _spectrumSelectionGeneration;
@@ -52,7 +50,7 @@ namespace ColorVision.Engine.Services.Devices.SMU
                 if (IsMeasurement(message.EventName))
                 {
                     message.CompleteWithoutDispatcher = true;
-                    var source = CaptureRemoteOutputRoute(owner, allowUnboundDatabase: true);
+                    var source = CaptureRemoteOutputRoute(owner);
                     if (!source.IsCurrent() || (!string.IsNullOrEmpty(message.DeviceCode)
                         && !string.Equals(source.Route.DeviceCode, message.DeviceCode, StringComparison.Ordinal))) return RejectMeasurement(message);
                     try { return PublishOwnedOutputCommand(source, message, TimeSpan.FromMilliseconds(timeout), requireGeneration: false).Record; }
@@ -93,53 +91,47 @@ namespace ColorVision.Engine.Services.Devices.SMU
         {
         }
 
-        internal MQTTSMU(DeviceSMU device, MQTTControl mqttControl, Func<IEnumerable<DeviceSpectrum>>? spectrumRecipients = null,
-            Func<Version>? serviceVersion = null, Action<DeviceSMU, Func<ViewResultSMU>>? presentResult = null)
-            : base(device.Config, mqttControl)
+        internal MQTTSMU(DeviceSMU device, MQTTControl mqttControl) : base(device.Config, mqttControl)
         {
             Device = device;
-            _spectrumRecipients = spectrumRecipients ??
-                (static () => ServiceManager.Current?.DeviceServices.OfType<DeviceSpectrum>() ?? Enumerable.Empty<DeviceSpectrum>());
-            _serviceVersion = serviceVersion ?? (static () => FlowEngineManager.GetInstance().ServiceVersion);
-            _presentResult = presentResult;
             _spectrumDisplayConfig = device.DisplayConfig;
             _spectrumChannel = _spectrumDisplayConfig.Channel;
             _spectrumDisplayConfig.PropertyChanged += SpectrumChannelChanged;
-            MQTTControl.SubscribeCache(SubscribeTopic);
+            MsgReturnReceived += reply =>
+            {
+                if (!reply.IsFinal || reply.DeviceCode != Device.Code || !IsMeasurement(reply.EventName) || reply.Data is not JObject data) return;
+                // A successful legacy scan needs the original request to interpret its inline arrays.
+                if (reply.EventName == "Scan" && reply.Code == 0 && !UsesPersistedScanResults) return;
+                EnqueueResult(Device, reply.EventName, Device.ResultDatabaseEndpoint, data,
+                    failure: MeasurementFailure.Describe(reply.Code, reply.Message));
+            };
         }
 
         internal bool OwnsRemoteDevice(DeviceSMU owner) => Volatile.Read(ref _retired) == 0 && !owner.IsDisposed
             && ReferenceEquals(owner, Device) && ReferenceEquals(owner.DService, this) && !owner.SmuBackend.OpensLocally;
 
-        private bool OwnsRemoteResult(DeviceSMU owner, MySqlConnectedEndpoint? endpoint) => OwnsRemoteDevice(owner)
-            && endpoint?.IsCurrent == true && ReferenceEquals(owner.ResultDatabaseEndpoint, endpoint);
-
-        internal bool UsesPersistedScanResults => _serviceVersion() >= FirstPersistedScanVersion;
+        internal bool UsesPersistedScanResults => ServiceConfig.Instance.RegistrationCenterVersion >= FirstPersistedScanVersion;
 
         internal readonly record struct ScanResultParameters(bool IsSourceV, double EndValue);
 
         private static bool IsMeasurement(string? eventName) => eventName is "GetData" or "Scan";
 
-        internal void EnqueueOwnedResult(DeviceSMU owner, string eventName, MySqlConnectedEndpoint? endpoint,
-            JObject data, Func<bool> ownsSource, SMUChannelType? channel = null, bool persistedScan = true,
-            ScanResultParameters? scanParameters = null, (long A, long B)? readoutResets = null)
+        internal void EnqueueResult(DeviceSMU owner, string eventName, MySqlConnectedEndpoint? endpoint,
+            JObject data, Func<bool>? ownsSource = null, SMUChannelType? channel = null, bool persistedScan = true,
+            ScanResultParameters? scanParameters = null, (long A, long B)? readoutResets = null, string? failure = null)
         {
-            if (!IsMeasurement(eventName)) return;
-
             var route = CaptureMqttRoute(pinConnection: true);
             var connection = Local.LocalSmuConnection.From(Config);
             int masterId = 0;
-            JObject? inline = null;
-            if (eventName == "Scan" && !persistedScan)
+            JObject? inline = eventName == "Scan" && !persistedScan && failure == null ? data : null;
+            if (inline != null)
             {
-                if (scanParameters == null || data["VList"] is not JArray || data["IList"] is not JArray) return;
-                inline = data;
+                if (scanParameters == null || inline["VList"] is not JArray || inline["IList"] is not JArray) return;
             }
-            else if (!OwnsRemoteResult(owner, endpoint) || !MsgReturn.TryReadInteger(data["MasterId"], out masterId) || masterId <= 0)
-                return;
+            else if (!MsgReturn.TryReadInteger(data["MasterId"], out masterId) || masterId <= 0) return;
 
             var notice = new ResultNotice(owner, eventName, endpoint, masterId, inline, scanParameters, channel, ownsSource,
-                readoutResets ?? owner.SmuBackend.CaptureReadoutResets(), route, connection);
+                readoutResets ?? owner.SmuBackend.CaptureReadoutResets(), route, connection, failure);
             if (!CanPresent(notice)) return;
             lock (_resultQueueLock)
             {
@@ -182,8 +174,9 @@ namespace ColorVision.Engine.Services.Devices.SMU
             }
         }
 
-        private bool CanPresent(ResultNotice notice) => OwnsRemoteDevice(notice.Owner)
-            && (notice.Inline != null || OwnsRemoteResult(notice.Owner, notice.Endpoint)) && notice.OwnsSource();
+        private bool CanPresent(ResultNotice notice) =>
+            OwnsRemoteDevice(notice.Owner) && (notice.Inline != null || notice.Endpoint?.IsCurrent == true)
+            && notice.OwnsSource?.Invoke() != false;
 
         private Task ReadPointResultAsync(ResultNotice notice, Action<ViewResultSMU>? present)
         {
@@ -191,11 +184,12 @@ namespace ColorVision.Engine.Services.Devices.SMU
             using (var db = notice.Endpoint!.CreateDbClient())
                 model = db.Queryable<SMUResultModel>().First(row => row.Id == notice.MasterId);
             if (model == null || !MatchesResult(notice, model.DeviceCode, model.ChannelType) || !CanPresent(notice)) return Task.CompletedTask;
-            var view = present == null ? null : new ViewResultSMU(model);
+            string? failure = notice.Failure ?? MeasurementFailure.Describe(model.ResultCode);
+            var view = present == null ? null : new ViewResultSMU(model, failure);
             return PresentIfCurrentAsync(notice, () =>
             {
                 if (view != null) present!(view);
-                ApplyPointReadout(notice, model);
+                if (failure == null) ApplyPointReadout(notice, model);
             });
         }
 
@@ -215,7 +209,7 @@ namespace ColorVision.Engine.Services.Devices.SMU
             using (var db = notice.Endpoint!.CreateDbClient())
                 model = db.Queryable<SmuScanModel>().First(row => row.Id == notice.MasterId);
             return model != null && MatchesResult(notice, model.DeviceCode, model.ChannelType) && CanPresent(notice)
-                ? new ViewResultSMU(model) : null;
+                ? new ViewResultSMU(model, notice.Failure) : null;
         }
 
         private static bool MatchesResult(ResultNotice notice, string? deviceCode, SMUChannelType channel) =>
@@ -225,7 +219,6 @@ namespace ColorVision.Engine.Services.Devices.SMU
         private void ApplyPointReadout(ResultNotice notice, SMUResultModel model)
         {
             var owner = notice.Owner;
-            var endpoint = notice.Endpoint!;
             bool CanApplyReadout() => CanPresent(notice) && owner.SmuBackend.IsReadoutCurrent(model.ChannelType, notice.ReadoutResets);
             if (!CanApplyReadout()) return;
             var config = owner.DisplayConfig;
@@ -247,24 +240,18 @@ namespace ColorVision.Engine.Services.Devices.SMU
             if (model.ChannelType != config.Channel || !CanApplyReadout()) return;
             config.I = model.IResult;
             if (!CanApplyReadout()) return;
-            Func<bool> sourceStillCurrent = CreateSourceValidator(owner, endpoint, notice.Route, notice.Connection, model.ChannelType, notice.ReadoutResets);
-            SyncSpectrumReadings(owner, endpoint, model.ChannelType, model.VResult, model.IResult, sourceStillCurrent);
+            Func<bool> sourceStillCurrent = CreateSourceValidator(owner, notice.Route, notice.Connection, model.ChannelType, notice.ReadoutResets);
+            SyncSpectrumReadings(owner, model.ChannelType, model.VResult, model.IResult, sourceStillCurrent);
         }
 
-        internal void SyncSpectrumReadings(DeviceSMU owner, MySqlConnectedEndpoint? endpoint, SMUChannelType channel,
-            double? voltage, double? currentMilliamps, Func<bool> sourceStillCurrent)
-        {
-            Func<bool> isCurrent = CaptureSpectrumSelection(owner, channel, sourceStillCurrent);
-            ApplySpectrumReadings(owner, endpoint, channel, voltage, currentMilliamps, isCurrent);
-        }
-
-        private Func<bool> CaptureSpectrumSelection(DeviceSMU owner, SMUChannelType channel, Func<bool> sourceStillCurrent)
+        internal void SyncSpectrumReadings(DeviceSMU owner, SMUChannelType channel, double? voltage, double? currentMilliamps, Func<bool> sourceStillCurrent)
         {
             long generation = Volatile.Read(ref _spectrumSelectionGeneration);
             var device = new WeakReference<DeviceSMU>(owner);
             var service = new WeakReference<MQTTSMU>(this);
-            return () => device.TryGetTarget(out var presentDevice) && service.TryGetTarget(out var presentService)
+            bool IsCurrent() => device.TryGetTarget(out var presentDevice) && service.TryGetTarget(out var presentService)
                 && presentService.OwnsSpectrumSelection(presentDevice, channel, generation) && sourceStillCurrent();
+            ApplySpectrumReadings(owner, channel, voltage, currentMilliamps, IsCurrent);
         }
 
         private bool OwnsSpectrumSelection(DeviceSMU owner, SMUChannelType channel, long generation) => Volatile.Read(ref _retired) == 0
@@ -282,36 +269,33 @@ namespace ColorVision.Engine.Services.Devices.SMU
             _spectrumChannel = selected;
             long generation = Interlocked.Increment(ref _spectrumSelectionGeneration);
             DeviceSMU owner = Device;
-            ApplySpectrumReadings(owner, owner.ResultDatabaseEndpoint, previous, null, null,
+            ApplySpectrumReadings(owner, previous, null, null,
                 () => OwnsSpectrumSelection(owner, selected, generation));
         }
 
-        private void ApplySpectrumReadings(DeviceSMU owner, MySqlConnectedEndpoint? endpoint, SMUChannelType channel,
-            double? voltage, double? currentMilliamps, Func<bool> isCurrent)
+        private void ApplySpectrumReadings(DeviceSMU owner, SMUChannelType channel, double? voltage, double? currentMilliamps, Func<bool> isCurrent)
         {
-            foreach (var spectrum in _spectrumRecipients())
+            foreach (var spectrum in ServiceManager.Current?.DeviceServices.OfType<DeviceSpectrum>() ?? [])
             {
                 if (!isCurrent()) return;
-                if (!spectrum.IsDisposed && ReferenceEquals(spectrum.ResultDatabaseEndpoint, endpoint))
-                    spectrum.ApplySmuReadings(endpoint, voltage, currentMilliamps, isCurrent, sourceDevice: owner, sourceChannel: channel);
+                if (!spectrum.IsDisposed) spectrum.ApplySmuReadings(voltage, currentMilliamps, isCurrent, sourceDevice: owner, sourceChannel: channel);
             }
         }
 
-        private Func<bool> CreateSourceValidator(DeviceSMU owner, MySqlConnectedEndpoint endpoint, MqttServiceRoute route,
+        private Func<bool> CreateSourceValidator(DeviceSMU owner, MqttServiceRoute route,
             Local.LocalSmuConnection connection, SMUChannelType channel, (long A, long B) readoutResets)
         {
             var device = new WeakReference<DeviceSMU>(owner);
             var service = new WeakReference<MQTTSMU>(this);
             return () => device.TryGetTarget(out var presentDevice) && service.TryGetTarget(out var presentService)
-                && presentService.OwnsRemoteResult(presentDevice, endpoint) && presentService.IsMqttRouteUsable(route)
+                && presentService.OwnsRemoteDevice(presentDevice) && presentService.IsMqttRouteUsable(route)
                 && route.HasSameDestination(presentService.CaptureMqttRoute(pinConnection: true))
                 && Local.LocalSmuConnection.From(presentDevice.Config) == connection
                 && presentDevice.SmuBackend.IsReadoutCurrent(channel, readoutResets);
         }
 
-        private Action<ViewResultSMU>? CaptureResultPresentation(DeviceSMU owner)
+        private static Action<ViewResultSMU>? CaptureResultPresentation(DeviceSMU owner)
         {
-            if (_presentResult is { } present) return result => present(owner, () => result);
             if (owner.ExistingView is not { } view || !owner.ViewRegistration.IsVisible) return null;
             var target = new WeakReference<ViewSMU>(view);
             return result =>
@@ -331,8 +315,8 @@ namespace ColorVision.Engine.Services.Devices.SMU
         }
 
         private readonly record struct ResultNotice(DeviceSMU Owner, string EventName, MySqlConnectedEndpoint? Endpoint, int MasterId,
-            JObject? Inline, ScanResultParameters? ScanParameters, SMUChannelType? Channel, Func<bool> OwnsSource,
-            (long A, long B) ReadoutResets, MqttServiceRoute Route, Local.LocalSmuConnection Connection);
+            JObject? Inline, ScanResultParameters? ScanParameters, SMUChannelType? Channel, Func<bool>? OwnsSource,
+            (long A, long B) ReadoutResets, MqttServiceRoute Route, Local.LocalSmuConnection Connection, string? Failure);
 
         public bool SetParam()
         {
@@ -369,18 +353,14 @@ namespace ColorVision.Engine.Services.Devices.SMU
                 if (!IsLimit(V, I)) return null;
             }
 
-            var Params = new Dictionary<string, object>();
-            MsgSend msg = new()
+            return PublishAsyncClient(new MsgSend
             {
                 EventName = "GetData",
-                Params = Params
-            };
-
-            Params.Add("IsSourceV", isSourceV);
-            Params.Add("MeasureValue", measureVal);
-            Params.Add("LimitValue", lmtVal);
-            Params.Add("Channel", channel);
-            return PublishAsyncClient(msg);
+                Params = new Dictionary<string, object>
+                {
+                    ["IsSourceV"] = isSourceV, ["MeasureValue"] = measureVal, ["LimitValue"] = lmtVal, ["Channel"] = channel
+                }
+            });
         }
 
 
@@ -597,15 +577,14 @@ namespace ColorVision.Engine.Services.Devices.SMU
             ClearOwnedReadings(source, channel, closeGeneration);
         }
 
-        private RemoteOutputRoute CaptureRemoteOutputRoute(DeviceSMU owner, bool allowUnboundDatabase = false)
+        private RemoteOutputRoute CaptureRemoteOutputRoute(DeviceSMU owner)
         {
             ConfigSMU config = owner.Config;
-            bool unbound = allowUnboundDatabase && owner.ResultDatabaseEndpoint == null;
             var target = owner.CaptureConfigurationTarget();
             var connection = Local.LocalSmuConnection.From(Config);
             var route = CaptureMqttRoute(pinConnection: true);
             bool IsResultCurrent() => OwnsRemoteDevice(owner) && ReferenceEquals(owner.Config, config) && ReferenceEquals(Config, config) && IsMqttRouteUsable(route)
-                && (unbound ? target.IsCurrentResource(owner) : target.IsCurrent(owner))
+                && target.IsCurrentResource(owner)
                 && string.Equals(owner.Code, route.DeviceCode, StringComparison.Ordinal)
                 && route.HasSameDestination(CaptureMqttRoute(pinConnection: true)) && Local.LocalSmuConnection.From(Config) == connection;
             bool IsCurrent() => IsResultCurrent() && string.Equals(route.ServiceToken, ServiceToken, StringComparison.Ordinal);
@@ -641,10 +620,10 @@ namespace ColorVision.Engine.Services.Devices.SMU
                 long generation = backend.CommandGeneration;
                 try
                 {
-                    bool CanDispatch() => (!requireGeneration || backend.CommandGeneration == generation) && source.IsCurrent()
-                        && (!measurement || (ReferenceEquals(source.Owner.ResultDatabaseEndpoint, endpoint) && (endpoint == null || endpoint.IsCurrent)));
+                    bool CanDispatch() => (!requireGeneration || backend.CommandGeneration == generation) && source.IsCurrent();
                     MsgRecord record = PublishOnMqttRoute(message, source.Route, timeout.TotalMilliseconds, CanDispatch, backend.Sync,
-                        acceptsReply: measurement ? reply => AcceptsMeasurementReply(reply, source.Route.DeviceCode, eventName, requestSerial, persistedScan) : null,
+                        acceptsReply: measurement ? reply => reply.MatchesRequest(source.Route.DeviceCode, eventName, requestSerial)
+                            && (!persistedScan || reply.HasValidOptionalMasterId()) : null,
                         beforeDispatch: measurement ? ObserveResult : null);
                     record.BeforeWorkerCompletion(_ => backend.EndServiceCommand());
                     return (record, generation);
@@ -661,53 +640,22 @@ namespace ColorVision.Engine.Services.Devices.SMU
                     void OnTerminal(MsgRecordState state)
                     {
                         record.TerminalStateCommitted -= OnTerminal;
-                        if (state != MsgRecordState.Success || record.MsgReturn is not { HasCode: true, Code: 0 } reply || reply.Data is not JObject data) return;
-                        EnqueueOwnedResult(source.Owner, eventName, endpoint, data, OwnsResult, channel, persistedScan, scanParameters, readoutResets);
+                        if (record.MsgReturn is not { IsFinal: true, Data: JObject data } reply) return;
+                        EnqueueResult(source.Owner, eventName, endpoint, data, source.IsResultCurrent, channel, persistedScan, scanParameters,
+                            readoutResets, MeasurementFailure.Describe(reply.Code, reply.Message));
                     }
                 }
-
-                bool OwnsResult() => source.IsResultCurrent() && ReferenceEquals(source.Owner.ResultDatabaseEndpoint, endpoint)
-                    && (endpoint == null || endpoint.IsCurrent);
             }
-        }
-
-        private static bool AcceptsMeasurementReply(MsgReturn reply, string deviceCode, string eventName, string? serialNumber, bool persistedScan)
-        {
-            if (!reply.HasCode || (!string.IsNullOrEmpty(reply.DeviceCode) && !string.Equals(deviceCode, reply.DeviceCode, StringComparison.Ordinal))
-                || (!string.IsNullOrEmpty(reply.EventName) && !string.Equals(eventName, reply.EventName, StringComparison.Ordinal))
-                || (!string.IsNullOrWhiteSpace(serialNumber) && !string.IsNullOrEmpty(reply.SerialNumber)
-                    && !string.Equals(serialNumber, reply.SerialNumber, StringComparison.Ordinal))) return false;
-
-            return reply.Code != 0 || !persistedScan || reply.Data is not JObject data
-                || data["MasterId"] is not { Type: not (JTokenType.Null or JTokenType.Undefined) } id || MsgReturn.TryReadInteger(id, out _);
         }
 
         private static (SMUChannelType? Channel, ScanResultParameters? ScanParameters) ReadMeasurementParameters(MsgSend message)
         {
-            object? parameters = message.Params;
-            if (message.EventName == "GetData") return (ReadChannel(ReadParameter(parameters, "Channel")), null);
-
-            object? scan = ReadParameter(parameters, "DeviceParam");
-            if (scan is SMUScanParam value) return (value.Channel, new(value.IsSourceV, value.EndValue));
-            if (scan is JObject fields && fields["IsSourceV"] is JValue { Type: JTokenType.Boolean } isSourceV
-                && fields["EndValue"] is JValue { Type: JTokenType.Integer or JTokenType.Float } endValue)
-                return (ReadChannel(fields["Channel"]), new(isSourceV.Value<bool>(), endValue.Value<double>()));
-            return (null, null);
-
-            static object? ReadParameter(object? source, string name) => source switch
-            {
-                IDictionary<string, object> values when values.TryGetValue(name, out var value) => value,
-                JObject fields => fields[name],
-                _ => null,
-            };
-
-            static SMUChannelType? ReadChannel(object? channel) => channel switch
-            {
-                SMUChannelType value when value is SMUChannelType.A or SMUChannelType.B => value,
-                int value when value is 0 or 1 => (SMUChannelType)value,
-                JToken token when MsgReturn.TryReadInteger(token, out int number) && number is 0 or 1 => (SMUChannelType)number,
-                _ => null,
-            };
+            if (message.Params is not Dictionary<string, object> parameters) return default;
+            if (message.EventName == "GetData")
+                return parameters.GetValueOrDefault("Channel") is SMUChannelType channel && channel is SMUChannelType.A or SMUChannelType.B
+                    ? (channel, null) : default;
+            return parameters.GetValueOrDefault("DeviceParam") is SMUScanParam scan
+                ? (scan.Channel, new ScanResultParameters(scan.IsSourceV, scan.EndValue)) : default;
         }
 
         private MsgRecord RejectMeasurement(MsgSend message)

@@ -1,3 +1,5 @@
+using ColorVision.Engine.Services.Devices.SMU;
+using ColorVision.Engine.Services.Devices.SMU.Configs;
 using ColorVision.Engine.Services.Types;
 using ColorVision.Themes;
 using System;
@@ -7,7 +9,6 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
 
 namespace ColorVision.Engine.Services;
 
@@ -88,7 +89,15 @@ public partial class CreateDeviceWindow : Window
             try
             {
                 nextDraft = session.CreateDraft(choice.Type);
-                DeviceCreationFields.Populate(ConfigurationFields, nextDraft.Config, session.ReadLicenseChoices(nextDraft));
+                var licenses = session.ReadLicenseChoices(nextDraft);
+                if (nextDraft.Config is ConfigSMU smu && nextDraft.SmuDisplay is { } display)
+                {
+                    smu.Name = SuggestDeviceName(choice.Type.ServiceTypes, manager.DeviceServices.Select(device => device.Name));
+                    var editor = new EditSMU(smu, display, licenses, () => TryCreate(choice.Type, smu.Name, nextDraft)) { Owner = this };
+                    if (editor.ShowDialog() == true) DialogResult = true;
+                    return;
+                }
+                DeviceCreationFields.Populate(ConfigurationFields, nextDraft.Config, licenses);
             }
             catch (InvalidOperationException error)
             {
@@ -145,53 +154,25 @@ public partial class CreateDeviceWindow : Window
         }
 
         Keyboard.ClearFocus();
-        if (!TryCommitSettings(ConfigurationFields))
+        if (!DeviceCreationFields.TryCommitSettings(ConfigurationFields))
         {
             ShowStatus(EngineLocalization.Get("CreateDeviceInvalidSetting"));
             return;
         }
 
-        if (!session.TryCreate(draftType, name, out var device, out var message, draft))
-        {
-            ShowStatus(message ?? EngineLocalization.Get("CreateDeviceSaveFailed"));
-            return;
-        }
+        if (TryCreate(draftType, name, draft) is { } error) ShowStatus(error);
+        else DialogResult = true;
+    }
+
+    private string? TryCreate(TypeService type, string name, DeviceCreationDraft creation)
+    {
+        if (!session.TryCreate(type, name, out var device, out var message, creation))
+            return message ?? EngineLocalization.Get("CreateDeviceSaveFailed");
 
         CreatedDevice = device;
         if (message != null)
             MessageBox.Show(this, message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
-        DialogResult = true;
-    }
-
-    private static bool TryCommitSettings(DependencyObject element)
-    {
-        if (element is UIElement { Visibility: not Visibility.Visible } or UIElement { IsEnabled: false }) return true;
-
-        switch (element)
-        {
-            case TextBox textBox:
-                textBox.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
-                break;
-            case ComboBox { IsEditable: true } comboBox:
-                comboBox.GetBindingExpression(ComboBox.TextProperty)?.UpdateSource();
-                break;
-        }
-
-        if (Validation.GetHasError(element))
-        {
-            if (element is FrameworkElement field)
-            {
-                field.BringIntoView();
-                field.Focus();
-            }
-            return false;
-        }
-
-        for (int index = 0; index < VisualTreeHelper.GetChildrenCount(element); index++)
-        {
-            if (!TryCommitSettings(VisualTreeHelper.GetChild(element, index))) return false;
-        }
-        return true;
+        return null;
     }
 
     private void ShowStatus(string message)

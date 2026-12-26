@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "图像打开、绘图撤销、叠加层、3D 与快照输出边界，区分渲染图、当前源像素和重读源文件的模型导出。"
 aliases: ["打开图像","看图","标注","撤销标注","自由套索","闭合多边形","图形旋转","绘图连续模式","绘图锁定","紧凑属性条","CompactInspector","保存原图还是截图","图像叠加层为什么没有显示","像素数字显示","PixelValueOverlay","ColorVision.ImageEditor","ImageView","OpenImage","ImageSourceLoaded","ExternalRenderCompleted","TIFF","Gray32Float","ImageViewSnapshot","AlgorithmOverlayManager","3D高度图","3D模型查看器","ModelViewer3D","ModelViewer3DControl","ModelViewer3DModel","Window3D","HeightMapPixelSampler","ImageGroupNavigation","ImageSnapshotCapture","ImageDrawingPresentation","ImageContextMenuComposer","算法分析台","AnalysisWorkbenchPanel","AnalysisWorkbenchWindow"]
-code_paths: ["UI/ColorVision.ImageEditor/Tif/ImageAcquisitionRecord.cs", "UI/ColorVision.ImageEditor/Output/ImageSnapshotMetadata.cs", "UI/ColorVision.ImageEditor/Cie","UI/ColorVision.ImageEditor/Zoombox.cs","UI/ColorVision.ImageEditor/EditorTools/FullScreen","UI/ColorVision.ImageEditor/ImageView.xaml","UI/ColorVision.ImageEditor/ImageView.xaml.cs","UI/ColorVision.ImageEditor/ImageViewLifecycleEventArgs.cs","UI/ColorVision.ImageEditor/ImageView.Snapshot.cs","UI/ColorVision.ImageEditor/EditorContext.cs","UI/ColorVision.ImageEditor/EditorToolFactory.cs","UI/ColorVision.ImageEditor/CompactInspector.cs","UI/ColorVision.ImageEditor/DrawCanvas.cs","UI/ColorVision.ImageEditor/Draw/SelectEditorVisual.cs","UI/ColorVision.ImageEditor/Draw/RegionProperties.cs","UI/ColorVision.ImageEditor/Draw/Polygon","UI/ColorVision.ImageEditor/Draw/Circle/CircleManager.cs","UI/ColorVision.ImageEditor/Draw/Rectangle/RectangleManager.cs","UI/ColorVision.ImageEditor/Draw/Annotations/AnnotationMapper.cs","UI/ColorVision.ImageEditor/Tif","UI/ColorVision.ImageEditor/Algorithms/AlgorithmOverlayManager.cs","UI/ColorVision.ImageEditor/Algorithms/AlgorithmOverlayRenderer.cs","UI/ColorVision.ImageEditor/ColorVision.ImageEditor.csproj","Engine/ColorVision.Engine/Media/CVRawOpen.cs","UI/ColorVision.ImageEditor/README.md","UI/ColorVision.ImageEditor/EditorTools/ThreeD","UI/ColorVision.ImageEditor/PixelValueOverlay.cs","UI/ColorVision.ImageEditor/Settings/DefaultImageViewDisplayConfig.cs","UI/ColorVision.ImageEditor/Settings/ImageViewSettingsWindow.xaml.cs","UI/ColorVision.ImageEditor/Settings/ImageViewSettingsEntry.cs","Engine/ColorVision.Engine/Media/CvcieDisplaySettingProvider.cs","UI/ColorVision.ImageEditor/ImageEditorSession.cs","UI/ColorVision.ImageEditor/Documents","UI/ColorVision.ImageEditor/Presentation","UI/ColorVision.ImageEditor/Output","UI/ColorVision.ImageEditor/Navigation","UI/ColorVision.ImageEditor/Draw/ImageDrawingPresentation.cs","UI/ColorVision.ImageEditor/Tooling/ImageContextMenuComposer.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench"]
+code_paths: ["UI/ColorVision.ImageEditor/Tif/ImageAcquisitionRecord.cs","UI/ColorVision.ImageEditor/Output/ImageSnapshotMetadata.cs","UI/ColorVision.ImageEditor/Cie","UI/ColorVision.ImageEditor/Zoombox.cs","UI/ColorVision.ImageEditor/EditorTools/FullScreen","UI/ColorVision.ImageEditor/ImageView.xaml","UI/ColorVision.ImageEditor/ImageView.xaml.cs","UI/ColorVision.ImageEditor/Layers","UI/ColorVision.ImageEditor/ImageViewLifecycleEventArgs.cs","UI/ColorVision.ImageEditor/ImageView.Snapshot.cs","UI/ColorVision.ImageEditor/EditorContext.cs","UI/ColorVision.ImageEditor/EditorToolFactory.cs","UI/ColorVision.ImageEditor/CompactInspector.cs","UI/ColorVision.ImageEditor/DrawCanvas.cs","UI/ColorVision.ImageEditor/Draw/SelectEditorVisual.cs","UI/ColorVision.ImageEditor/Draw/RegionProperties.cs","UI/ColorVision.ImageEditor/Draw/Polygon","UI/ColorVision.ImageEditor/Draw/Circle/CircleManager.cs","UI/ColorVision.ImageEditor/Draw/Rectangle/RectangleManager.cs","UI/ColorVision.ImageEditor/Draw/Annotations/AnnotationMapper.cs","UI/ColorVision.ImageEditor/Tif","UI/ColorVision.ImageEditor/Algorithms/AlgorithmOverlayManager.cs","UI/ColorVision.ImageEditor/Algorithms/AlgorithmOverlayRenderer.cs","UI/ColorVision.ImageEditor/ColorVision.ImageEditor.csproj","Engine/ColorVision.Engine/Media/CVRawOpen.cs","UI/ColorVision.ImageEditor/README.md","UI/ColorVision.ImageEditor/EditorTools/ThreeD","UI/ColorVision.ImageEditor/PixelValueOverlay.cs","UI/ColorVision.ImageEditor/Settings/DefaultImageViewDisplayConfig.cs","UI/ColorVision.ImageEditor/Settings/ImageViewSettingsWindow.xaml.cs","UI/ColorVision.ImageEditor/Settings/ImageViewSettingsEntry.cs","Engine/ColorVision.Engine/Media/CvcieDisplaySettingProvider.cs","UI/ColorVision.ImageEditor/ImageEditorSession.cs","UI/ColorVision.ImageEditor/Documents","UI/ColorVision.ImageEditor/Presentation","UI/ColorVision.ImageEditor/Output","UI/ColorVision.ImageEditor/Navigation","UI/ColorVision.ImageEditor/Draw/ImageDrawingPresentation.cs","UI/ColorVision.ImageEditor/Tooling/ImageContextMenuComposer.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench","UI/ColorVision.ImageEditor/ImageView.Content.cs"]
 related: ["ui.discovery","ui.image-editor-context","ui.property-grid","engine.results","algorithms.platform","algorithms.local-native-analysis","operations.first-run","ui.publishing"]
 ---
 
@@ -42,9 +42,13 @@ related: ["ui.discovery","ui.image-editor-context","ui.property-grid","engine.re
 
 工具栏、Ctrl+O 和右键“打开”共用 `ApplicationCommands.Open`。右键命令指向当前视图，宿主可接管选图流程。右键“在文件夹中选择文件”仅在当前图像对应的磁盘文件存在时显示。
 
+画布左上角的原图项显示源格式，TIF 和 TIFF 统一显示为 `TIF`，JPG 和 JPEG 统一显示为 `JPG`。CVRAW 显示 `RAW`，CVCIE 显示 `CIE`。RAW、PNG、TIF 有可用的 CIE 测量数据时显示 `RAW+`、`PNG+`、`TIF+`，包括单通道亮度 Y 和三通道 XYZ。仅有校正记录或普通 RGB 像素不加标记。切换通道后显示通道名，悬停下拉框可查看来源和可用的测量能力。只有原图时显示只读标签。没有文件来源的普通内存位图仍按原有通道显示，单层时隐藏标签。
+
 相机页和算法页共用状态栏中间的图像摘要，显示尺寸、通道、位深和文件名。悬停可预览，点击可固定小窗并复制字段，失去焦点或按 Esc 关闭。小窗内的“打开所在文件夹”会检查文件是否可用并在资源管理器选中它，无文件路径时隐藏该按钮。
 
 小窗按图像记录显示拍摄时间、相机、曝光、增益、光心及校正模板。“详细信息”进入只读的“图像信息”页，可查看完整路径、相机编号、传感器 ROI 和校正来源。采集光心使用未翻转像素坐标，拍摄时间按本地时区显示，不从文件名或文件修改时间推断。来源文件名和 SHA-256 用于追溯。文件包含有效校正参数时，点击页首“色度校正参数”可查看实际系数、公式和当前可测量状态。“扩展与诊断”分组保留原始记录。
+
+`ImageView.CreateForFile` 和内嵌的 `new ImageView()` 都在构造时装配通用工具。独立看图启动时，宿主可先显示支持直接预览的 CVRAW，编辑器接管同一可写位图和缩放、平移位置。文件打开结果以 `ImageOpenCompletion` 为准。`IsFileViewer` 供 POI 等组件按需读取可选数据。
 
 `ImageView` 按扩展名查询 `IEditorToolFactory.IImageOpens`。扩展名忽略大小写、去除前后空白，同一类型的重复声明只计算一次。冲突时优先使用 ImageEditor 自带打开器，其他候选沿用模块发现顺序。一个候选构造失败会尝试下一个，冲突仅影响该扩展名。每个视图按格式分别创建打开器，保留独立的内容生命周期与取消状态。扩展名命中后仍须完成解码。
 
@@ -62,7 +66,7 @@ related: ["ui.discovery","ui.image-editor-context","ui.property-grid","engine.re
 - 静态图片在后台探测和解码，期间保留已发布的像素。换图和清空取消旧请求，拒绝迟到结果。`ImageOpenCompletion` 报告文件缺失和解码失败。失败或取消后可直接重开同一路径。格式读取和可选色度能力在发布前交接，详见[上下文契约](./image-editor-context.md)。
 - `ImageSourceLoaded` 表示当前像素源已载入或更新；`ExternalRenderCompleted` 只在外部渲染者显式通知时发出。该事件也可携带 `Succeeded=false` 或空 `Source`，发生事件不等于渲染成功。需要导出结果叠图时，核对成功标志、当前任务 `Context` 与 `ImageRevision`，再在视图 Dispatcher 捕获；不能仅凭像素加载或事件名称判断标注已完整。快照 API 自身不会等待或校验外部渲染状态，事件字段见 `ImageViewLifecycleEventArgs.cs`。
 
-“图像设置 → 文件打开 → CVCIE”中的“启用真彩显示”适用于带完整 XYZ 的 CVCIE 和带可重放校正参数的三通道 CVRAW。未手动选择图层时按该设置决定初始显示；用户在图层下拉框手动切换后，同一视图后续更新沿用所选图层，关闭图像后恢复默认设置。亮度可选自动适配或固定参考白。Engine 的 `CvcieDisplayConfig` 持久化全局设置，`CvcieDisplaySettingProvider` 注册设置入口。 [CV 文件的显示与校正边界](../engine-components/ColorVision.FileIO.md)
+“图像设置 → 文件打开 → CVCIE”中的“启用真彩显示”适用于带完整 XYZ 的 CVCIE 和带可重放校正参数的三通道 CVRAW。亮度可选自动适配或固定参考白。`SelectedLayer` 表示当前图层。仅手动选择标记了 `RememberOnImageChange` 的原图或真彩时，才更新同一视图的 `UserSelectedLayerId`。查看 R/G/B、X/Y/Z 不影响下次换图。加载新文件时，旧图的通道画面会保留到新图就绪。关闭图像后恢复默认设置。Engine 的 `CvcieDisplayConfig` 持久化全局设置，`CvcieDisplaySettingProvider` 注册设置入口。 [CV 文件的显示与校正边界](../engine-components/ColorVision.FileIO.md)
 
 `SetLayerController` 替换或清空控制器时会 Dispose 实现 `IDisposable` 的旧控制器，同一实例重设选择不释放。Engine 的 CVCIE 控制器借此取消后台切换并释放显示缓存；选择返回不表示新图层已显示，消费方仍以 `ImageSourceLoaded` 为完成信号。
 
@@ -74,13 +78,15 @@ related: ["ui.discovery","ui.image-editor-context","ui.property-grid","engine.re
 
 ## 设置扩展与模块边界
 
-`ImageView.RegisterSettings` 保留原有 provider 入口；`RegisterSettingsProvider` 还返回可注销的句柄。条目声明稳定 ID、作用范围、提供方、当前绑定对象及可选保存/默认动作。窗口按页面 ID 组织显示，只有应用偏好和默认值的实际改动在保存/完成时持久化；当前视图调整、信息浏览和标定档案不通过普通关闭隐式保存。旧条目需要显式调用其保存按钮。范围、兼容和错误语义见[图像设置](../../02-developer-guide/core-concepts/image-editor-settings-plan.md)。ImageEditor 不反向依赖 Engine 的配置类型，FileIO 也不承担用户显示设置。
+`ImageView.RegisterSettings` 注册设置项，`RegisterSettingsProvider` 还返回可注销的句柄。工具从 `ImageView.Preferences` 获取全局或窗口配置，ImageView 自动合并保存。宿主用 `ConfigurationCode` 标识共享的窗口配置，留空时窗口修改仅在当前视图生效。来源标定仍需显式保存。详见[图像设置](../../02-developer-guide/core-concepts/image-editor-settings-plan.md)。ImageEditor 不反向依赖 Engine 的配置类型。
 
 真实设备和跨显示器 DPI 的行为需在目标环境确认。
 
 ## 绘图、选择与撤销
 
-参考线支持同心圆、简单十字、双十字和斜十字。用当前窗口的参考线按钮控制显示。在“图像设置 → 参考线”编辑并确认，模式、颜色、线宽、中心、角度和映射会随 ImageView 档案保存。
+参考线支持同心圆、简单十字、双十字、斜十字和网格线。显隐由当前窗口控制。在“图像设置 → 参考线”确认后，模式、颜色、线宽、中心、角度和映射更新到本窗口配置。
+
+选择“网格线”后，网格从图像左上角起算，间距随缩放自动调整。上边和左边的刻度显示图像坐标，启用物理单位后按当前视图的标定换算。参考线中心和角度不改变网格的原点和方向。
 
 缩放和平移定位图像区域；绘图工具向同一 `DrawCanvas` 添加矩形、圆、线、多边形、曲线或文本等对象。对象选不中时先确认当前绘图/选择状态和对象是否支持选择，再查命中测试与[属性编辑器](./property-grid.md)，不要先修改设备或算法配置。
 
@@ -130,27 +136,41 @@ related: ["ui.discovery","ui.image-editor-context","ui.property-grid","engine.re
 
 ## 叠加层与算法入口
 
-普通注释、Engine 历史结果图元和统一算法 overlay 不是同一种持久数据。统一算法由 `AlgorithmOverlayRenderer` 生成图元，`AlgorithmOverlayManager` 将图元与 artifact 一起绑定文档、source revision 和注册 token。transient 随会话释放或源像素提交清理；persistent 可以跨会话释放和源像素提交保留，但换图/清理仍会移除，名称中的 persistent 不代表已经保存到磁盘。完整替换、过期会话和历史 handler 契约以[结果展示链](../engine-components/result-handoff-chain.md)为准。
+普通注释、Engine 历史结果图元和统一算法 overlay 不是同一种持久数据。`AlgorithmOverlayRenderer.Apply` 将原图像素或物理坐标按图像横纵 DPI 转成画布坐标，保持笔宽和字号不变，`AlgorithmOverlayManager` 将图元与 artifact 一起绑定文档、source revision 和注册 token。transient 随会话释放或源像素提交清理；persistent 可以跨会话释放和源像素提交保留，但换图/清理仍会移除，名称中的 persistent 不代表已经保存到磁盘。完整替换、过期会话和历史 handler 契约以[结果展示链](../engine-components/result-handoff-chain.md)为准。
 
-应用需要自行布局标签时可通过 `AlgorithmOverlayRenderer.RegisterVisual` 注册 DrawingVisual，继续使用同一文档、source revision 与注册 token 的生命周期；应用负责字号、缩放重绘和交互命中。BMW 主图回显由 `BmwSfrOverlayRenderer` 绘制框线和数值标签。共享显示设置支持 MTF50、MTF10、指定频率 MTF 与 Nyquist 响应；按原图测量拟合生成刃边虚线，再转换到当前 DPI/缩放的画布坐标，绘制范围限定在对应 ROI 内。中心十字使用识别出的靶标中心，默认显示且可关闭；可选显示中心原图坐标、内部矩形实际尺寸和距中心距离。中心只在定位成功且坐标有效时出现，标注数值使用原图像素，中心十字保持固定屏幕大小。显示切换只查询结果，不触发测量。
+应用需要自行布局标签时可通过 `AlgorithmOverlayRenderer.RegisterVisual` 直接注册已处于画布坐标系的 DrawingVisual，继续使用同一文档、source revision 与注册 token 的生命周期；应用负责字号、缩放重绘和交互命中。BMW 主图回显由 `BmwSfrOverlayRenderer` 绘制框线和数值标签。共享显示设置支持 MTF50、MTF10、指定频率 MTF 与 Nyquist 响应；按原图测量拟合生成刃边虚线，再转换到当前 DPI/缩放的画布坐标，绘制范围限定在对应 ROI 内。中心十字使用识别出的靶标中心，默认显示且可关闭；可选显示中心原图坐标、内部矩形实际尺寸和距中心距离。中心只在定位成功且坐标有效时出现，标注数值使用原图像素，中心十字保持固定屏幕大小。显示切换只查询结果，不触发测量。
 
-图像右键分为“图像处理”和“分析测量”，批量算法入口在“图像处理”。分类见 `AlgorithmMenuGroups`，定位时可按真实菜单文案搜源码。
+打开图像后，在普通画布上右键选择“算法工作台”，或点击右侧工具栏的“算法分析台”，即可使用图像处理、分析测量和服务算法。空画布可右键打开“批量处理图像”。
 
-点击图像右侧工具栏的“算法分析台”，独立窗口初始对齐图像区右上角，可拖动标题栏移开或拖动边缘调整大小。原图尺寸和缩放保持不变，再点按钮激活已有窗口。顶部切换“分析测量”和“图像处理”，分别列出当前图像对应右键菜单中的可执行项。两个模式各自保留搜索词、常用项、最近使用、选中项和参数。按 `Ctrl+F` 搜索名称、分类或兼容 ID，点星标固定常用项。点左上角的列表按钮可收起目录。窄窗口下选定算法后自动切换到参数页。针对已有图元的操作保留在图元右键。
+两个入口共用当前图像的工作台，再次打开可恢复最小化的窗口。窗口初始对齐图像区右上角，拖动标题栏或边缘可移动或调整大小，原图尺寸和缩放保持不变。
 
-两种模式共用顶栏的三个按钮。
+“基础”“高级”“服务”分别列出图像处理、分析测量和服务算法。首次打开默认选“高级”。分类、算法选择和星标跨窗口同步，搜索和最近使用记录只在当前窗口保留。按 `Ctrl+F` 搜索名称、分类或兼容 ID，点星标固定常用项。拖窄窗口保留当前编辑区，搜索中则保留目录。点左上角列表按钮选算法，拉宽后恢复原有目录开关。图元右键仍有针对该图形的操作。
+
+三种模式共用顶栏的三个按钮。
 
 - “隐藏标记”暂时隐藏分析标记和手绘标注，方便查看底图。再点“显示标记”即可恢复。重新运行分析、更换图像或关闭工作台时自动退出隐藏状态。
 - “清空标记”移除算法叠加的点、线和区域，保留测量读数、手绘标注与当前图像。
 - “重载原图”取消预览并从源文件重新打开图像，成功后清空分析标记和旧读数，放弃已应用的图像处理。没有可重载源文件时按钮置灰。
 
-在“图像处理”中选择基础调整、白平衡、滤波、阈值或形态学等操作，在右侧调参。基础调整中的曝光、亮度偏移、对比度和 Gamma 支持拖动滑块和输入数值，调整时连续预览，新画面就绪后直接替换上一帧。大图调整时先显示缩小的预览，暂停后自动更新为全分辨率。“应用”始终使用最后一组参数和全分辨率图像。其他操作点“预览”查看效果。
+在“基础”中选择基础调整、白平衡、滤波、阈值或形态学等操作，在右侧调参。基础调整中的曝光、亮度偏移、对比度和 Gamma 支持拖动滑块和输入数值，调整时连续预览，新画面就绪后直接替换上一帧。大图调整时先显示缩小的预览，暂停后自动更新为全分辨率。“应用”始终使用最后一组参数和全分辨率图像。其他操作点“预览”查看效果。
 
-点“取消预览”、按 `Esc`、切换算法或模式、关闭窗口都可还原。只有点“应用”或按 `Ctrl+Enter` 才会替换当前图像并清除旧测量结果。应用不改写磁盘文件，也不进入绘图撤销栈。批量处理和几何校正等仍通过“打开专用工具”进入。
+点“取消预览”、按 `Esc`、切换算法或模式、关闭窗口都可还原。只有点“应用”或按 `Ctrl+Enter` 才会替换当前图像并清除旧测量结果。应用不改写磁盘文件，也不进入绘图撤销栈。几何变换、镜头畸变校正和成像校正可直接编辑、读写预设和应用。图像配准以当前图像为参考，只展示结果。批量处理使用独立的多文件队列。
 
-在“分析测量”中，点击列表只切换算法。调整参数后点“运行”或按 `Ctrl+Enter`。FOV 显示目标相机或全局范围，只有“保存并运行”才写入配置。旋转模板匹配等独立工具仍需点“打开专用工具”。需要临时选区时分析台自动隐藏，在原图绘制完成或按 `Esc` 取消后重新显示。条纹 MTF 测量已有的全部矩形，无矩形时分析全图。
+在“高级”中，选择算法后直接编辑参数。十字 RGB 分离、鬼影和表面缺陷检测可切换表单与 JSON 并检查配置。旋转模板匹配可从当前图像框选模板，双目、图像比较和 Eyebox 可选择或拖入所需文件。
 
-每个视图按算法保留参数草稿和本图最近一次运行的读数、时间。关闭后重新打开分析台、切换算法或重复通知同一图像加载完成后，仍可回看。读数对应上次运行，修改参数后需重新运行。九点畸变、MTF、ROI 统计等可点“查看详情”打开表格或曲线。重跑替换同类测量标记，换图、原地更新像素或清图会释放旧读数及关联的临时图层。星标由工作区配置保存。
+- 支持局部分析的算法显示“范围”。选择“矩形 ROI”后，点“选区”在原图拖框，或点“用已选图形”读取当前选中的轴对齐矩形。工作台显示换算后的原图像素坐标和尺寸。鼠标停在坐标上可在图中预览保存的范围。“重选”可替换范围，按 `Esc` 取消时保留上次选区。
+- 已选过兼容形状时，悬停“沿用选区”预览，点击后才将该快照带入当前算法。各算法仍记住自己的范围。切换范围后，原读数标为“上次结果”，悬停标题可核对运行范围。换图或改写像素后需重新选择。
+- 点运行按钮或按 `Ctrl+Enter` 执行。需要选区且尚未指定时，工作台自动让出画布，完成选区后运行。FOV 运行时保存对应相机或全局参数。双目两图共用同一像素选区，Eyebox 使用独立清单中的图像。
+- ROI 统计、图像比较和灰度与颜色剖面各占一个目录项，切换形状可保留参数。圆以按下位置为圆心，多边形和折线逐点单击、按 `Enter` 完成。图像比较只保留最近一次成功比较的详情。
+- 方块拖尾宽度可选“画布 POI”后按点测量。条纹 MTF 默认测量所有画布矩形，无矩形时测全图。四边 SFR 默认优先测量选中的矩形。两者都可以临时框选。
+
+切换文件时，如果画布还显示上一张图像，工作台会暂停运行并提示。解码失败后可以重新打开文件，新的图像或相机帧载入后会自动恢复。
+
+在“服务”中选中内置算法，在右侧直接选择设备、模板及其他参数，点“运行”或按 `Ctrl+Enter` 即可提交。工作台读取标题下显示的原图文件，悬停可查看完整路径。内存中的预览和调整不会自动写入原文件。更换输入时先打开目标图像。服务算法的 ROI 或关注点来自所选模板，按设备和算法记住最近提交的模板组合。
+
+服务返回后，工作台按本次请求的结果编号读取明细。MTF2.0 显示各测量框的读数，并可复制和导出 CSV。切换原图或关闭工作台会停止等待，已提交的任务仍由服务处理，结果可在算法历史中查看。
+
+手动分析与对应的图元右键入口共用已确认的可复用参数。基础处理在应用后保存。标定、选区、未提交的草稿和读数留在各自视图。关闭后重新打开分析台、切换算法或重复通知同一图像加载完成后，仍可回看。读数对应上次运行，修改参数或范围后需重新运行。窗口较矮时，成功运行后自动收起参数，点“参数”可再次展开。九点畸变、MTF、ROI 统计等可点“查看详情”打开表格或曲线。重跑替换同类测量标记，换图、原地更新像素或清图会释放旧读数及关联的临时图层。
 
 有数值测量项时，在运行结果旁点“导出 CSV”可保存当前算法最近一次测量。每项一行，固定列为 `Test_Screen`（算法 ID）、`Test_item`（指标名）、`Test_Value`（原始数值）、`unit`（单位）、`ImageFile`（源文件名）、`MeasuredAt`（本地测量时间）。文件使用带 BOM 的 UTF-8 和小数点，百分数按显示单位输出，例如 1.25% 的数值列为 1.25。不可用值和缺少的源文件名留空。独立测量不读取项目配方，不输出上下限或合格判定。曲线、逐点数据和专用工具的完整结果仍通过各自详情查看或导出。
 

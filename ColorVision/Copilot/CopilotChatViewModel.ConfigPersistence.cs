@@ -99,28 +99,10 @@ namespace ColorVision.Copilot
             var preferredProfileId = refreshViewModel
                 ? SelectedProfile?.Id ?? _state.ActiveProfileId
                 : string.Empty;
-            ConfigSavePublicationStatus status;
-            if (_configHandler == null)
-            {
-                try
-                {
-                    _config.CommitPersistenceSnapshot(candidate);
-                    errorMessage = string.Empty;
-                    status = ConfigSavePublicationStatus.PersistedAndPublished;
-                }
-                catch (Exception ex)
-                {
-                    errorMessage = ex.GetBaseException().Message;
-                    return ConfigSavePublicationStatus.PersistedButPublishFailed;
-                }
-            }
-            else
-            {
-                status = _configHandler.TrySaveAndPublish(
-                    candidate,
-                    () => _config.CommitPersistenceSnapshot(candidate),
-                    out errorMessage);
-            }
+            var status = _configHandler.TrySaveAndPublish(
+                candidate,
+                () => _config.CommitPersistenceSnapshot(candidate),
+                out errorMessage);
             if (status != ConfigSavePublicationStatus.PersistedAndPublished)
                 return status;
 

@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 #include <opencv2/core/utility.hpp>
 #include <share.h>
+#include <zlib.h>
 
 #if defined(_M_X64) && !defined(_M_ARM64EC)
 #include <immintrin.h>
@@ -21,6 +22,7 @@
 #include <atomic>
 #include <array>
 #include <bit>
+#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -2716,6 +2718,134 @@ bool MapCalibration<TCorrection, TOperation>::tryApplyWithDefectsTo(const Calibr
 #endif
 }
 
+class LutCalibration final : public CalibrationItem {
+public:
+    [[nodiscard]] CalibrationType type() const noexcept override { return CalibrationType::Lut; }
+    [[nodiscard]] bool shareInstanceAcrossContexts() const noexcept override { return true; }
+    [[nodiscard]] bool supportsDistinctOutput() const noexcept override { return true; }
+    [[nodiscard]] std::uint64_t cacheFootprintBytes() const noexcept override { return sizeof(*this); }
+
+    static std::unique_ptr<CalibrationItem> load(const std::filesystem::path& file, std::string& error)
+    {
+        auto item = std::make_unique<LutCalibration>();
+        const bool loaded = _wcsicmp(file.extension().c_str(), L".csv") == 0
+            ? item->readCsv(file, error) : item->readBinary(file, error);
+        if (!loaded) return nullptr;
+
+        // Replicate each byte into both halves of a 16-bit sample, then round back to 8 bits.
+        for (std::size_t i = 0; i < item->lut8_.size(); ++i) {
+            item->lut8_[i] = static_cast<std::uint8_t>((item->lut16_[i * 257] + 128u) / 257u);
+        }
+        return item;
+    }
+
+    bool apply(const ImageView& raw, float*, const ExecutionOptions&, std::string&) override
+    {
+        mapSamples(raw, raw);
+        return true;
+    }
+
+    bool applyOutOfPlace(const ImageView& source, const ImageView& destination,
+        const ExecutionOptions&, std::string& error) override
+    {
+        std::size_t samples = 0, bytes = 0;
+        if (!validDistinctRawOutput(source, destination, samples, bytes, error)) return false;
+        mapSamples(source, destination);
+        return true;
+    }
+
+private:
+    std::array<std::uint16_t, 65536> lut16_;
+    std::array<std::uint8_t, 256> lut8_;
+
+    bool readBinary(const std::filesystem::path& file, std::string& error)
+    {
+        static_assert(std::endian::native == std::endian::little);
+        BinaryFile stream;
+        std::uint64_t size = 0;
+        if (!openBinary(file, stream, size, error)) return false;
+        std::array<std::uint32_t, 5> header{};
+        if (size != sizeof(header) + sizeof(lut16_)) {
+            error = "LUT1 file must contain a 20-byte header and 65536 16-bit entries";
+            return false;
+        }
+        if (!readPod(stream, header, error)) return false;
+        if (std::memcmp(header.data(), "LUT1", 4) != 0 || header[1] != 1
+            || header[2] != 16 || header[3] != lut16_.size()) {
+            error = "Invalid LUT1 magic, version, bit depth or entry count";
+            return false;
+        }
+        if (!seekAndRead(stream, sizeof(header), lut16_.data(), sizeof(lut16_), error)) return false;
+        if (crc32(0, reinterpret_cast<const Bytef*>(lut16_.data()), sizeof(lut16_)) != header[4]) {
+            error = "LUT1 payload CRC32 mismatch";
+            return false;
+        }
+        return true;
+    }
+
+    bool readCsv(const std::filesystem::path& file, std::string& error)
+    {
+        std::ifstream input(file, std::ios::binary);
+        if (!input) {
+            error = "Unable to open LUT CSV";
+            return false;
+        }
+        std::size_t count = 0, lineNumber = 0;
+        const auto appendEntry = [&](std::string_view field) {
+            ++lineNumber;
+            if (lineNumber == 1 && field.starts_with("\xEF\xBB\xBF")) field.remove_prefix(3);
+            const auto first = field.find_first_not_of(" \t");
+            if (first == std::string_view::npos) return true;
+            if (count == lut16_.size()) {
+                error = "LUT CSV has more than 65536 entries";
+                return false;
+            }
+            const auto end = field.data() + field.find_last_not_of(" \t") + 1;
+            const auto result = std::from_chars(field.data() + first, end, lut16_[count]);
+            if (result.ec != std::errc{} || result.ptr != end) {
+                error = "LUT CSV expects one integer in [0, 65535] on line " + std::to_string(lineNumber);
+                return false;
+            }
+            ++count;
+            return true;
+        };
+
+        // The legacy reader treats CR, LF and CRLF as record separators.
+        std::string line;
+        while (std::getline(input, line)) {
+            std::string_view rest(line);
+            while (true) {
+                const auto cr = rest.find('\r');
+                if (!appendEntry(rest.substr(0, cr))) return false;
+                if (cr == std::string_view::npos || cr + 1 == rest.size()) break;
+                rest.remove_prefix(cr + 1);
+            }
+        }
+        if (input.bad() || !input.eof() || count != lut16_.size()) {
+            error = "Unable to read exactly 65536 LUT CSV entries";
+            return false;
+        }
+        return true;
+    }
+
+    void mapSamples(const ImageView& source, const ImageView& destination) const
+    {
+        // The context validates dimensions and depth. Layout does not affect a pointwise transform.
+        const auto stride = static_cast<std::size_t>(source.width) * source.channels;
+        parallelRows(source.height, [&](std::uint32_t start, std::uint32_t end) {
+            const auto limit = stride * end;
+            if (source.bitsPerChannel == 8) {
+                for (auto i = stride * start; i < limit; ++i) destination.data[i] = lut8_[source.data[i]];
+            }
+            else {
+                const auto* src = reinterpret_cast<const std::uint16_t*>(source.data);
+                auto* dst = reinterpret_cast<std::uint16_t*>(destination.data);
+                for (auto i = stride * start; i < limit; ++i) dst[i] = lut16_[src[i]];
+            }
+        });
+    }
+};
+
 class LineArityCalibration final : public CalibrationItem {
 public:
     [[nodiscard]] std::optional<std::int32_t> requiredInputDepth() const noexcept override { return 16; }
@@ -3516,6 +3646,8 @@ std::unique_ptr<CalibrationItem> loadBasicCalibration(
             return loadUniformity(file, error);
         case CalibrationType::LineArity:
             return loadLineArity(file, error);
+        case CalibrationType::Lut:
+            return LutCalibration::load(file, error);
         default:
             return nullptr;
         }

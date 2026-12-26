@@ -33,7 +33,6 @@ namespace ColorVision.Engine.FlowProcessing
         private readonly ViewFlow View;
         private readonly FlowEngineManager FlowEngineManager;
         private readonly FlowRunFinalizer _runFinalizer;
-        private readonly Func<MySqlConnectedEndpoint?> _getBatchEndpoint;
         private readonly FlowTemplateWorkspaceController
             _templateWorkspace;
         private readonly FlowExecutionJournalCoordinator _journalCoordinator =
@@ -58,14 +57,13 @@ namespace ColorVision.Engine.FlowProcessing
             }
         }
 
-        public FlowExecutionSession(FlowEngineManager flowEngineManager, ViewFlow view, Func<MySqlConnectedEndpoint?>? getBatchEndpoint = null)
+        public FlowExecutionSession(FlowEngineManager flowEngineManager, ViewFlow view)
         {
             FlowEngineManager = flowEngineManager;
             View = view;
             View.FlowEngineControl.CanStartFromCommand = () => Volatile.Read(ref _pendingRunRequest) == 0;
             View.FlowEngineControl.ServiceTokensProvider = static () => MqttRCService.GetInstance().ServiceTokens;
             _runFinalizer = new FlowRunFinalizer();
-            _getBatchEndpoint = getBatchEndpoint ?? (static () => MySqlControl.GetInstance().ConnectedEndpoint);
             _templateWorkspace =
                 new FlowTemplateWorkspaceController(
                     flowEngineManager,
@@ -1151,7 +1149,7 @@ namespace ColorVision.Engine.FlowProcessing
                     Code = sn
                 };
                 CurrentBatch = preparedBatch;
-                MySqlConnectedEndpoint? endpoint = _getBatchEndpoint();
+                MySqlConnectedEndpoint? endpoint = MySqlControl.GetInstance().ConnectedEndpoint;
                 View.FlowEngineControl.PersistResults = endpoint?.IsCurrent == true;
                 if (View.FlowEngineControl.PersistResults)
                     FlowMeasurementBatch.Insert(preparedBatch, endpoint!);

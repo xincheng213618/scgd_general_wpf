@@ -111,8 +111,7 @@ namespace ColorVision.Copilot
                     && (ContainsAny(request.UserText, LocalArtifactMarkers) || ContainsAny(request.UserText, CodeOnlyTargetMarkers))
                     && !ContainsAny(request.UserText, QuestionMarkers)
                     && !ContainsAny(request.UserText, NonFileEditTargetMarkers)
-                    && !ContainsAny(request.UserText, DatabaseMarkers)
-                    && !ContainsAny(request.UserText, FlowGraphMarkers);
+                    && !ContainsAny(request.UserText, DatabaseMarkers);
             return asksToEdit
                 && !ContainsAny(request.UserText, WorkspaceEditExplanationMarkers)
                 && !RewritesConversationText(request);

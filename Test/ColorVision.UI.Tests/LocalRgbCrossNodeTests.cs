@@ -27,51 +27,35 @@ public sealed class LocalRgbCrossNodeTests
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
-    public void PersistedRgbCrossReadsAndWritesTheOriginalDatabaseAfterReconnect(bool rejectDetail, bool replacesCurrentImage)
+    public void PersistedRgbCrossSavesDetailsOrRollsBack(bool rejectDetail, bool replacesCurrentImage)
     {
         WpfTestHost.Invoke(() =>
         {
             DirectoryInfo fixture = Directory.CreateTempSubdirectory("cv-rgb-cross-database-");
             string outputDirectory = Path.Combine(fixture.FullName, "results");
             var action = new CVStartCFC("shared-rgb-cross-batch");
-            MySqlConnectedEndpoint? active = null;
-            bool switchOnOpen = false;
-            var replacement = new MySqlConnectedEndpoint(endpoint => ReferenceEquals(active, endpoint), () => Open("replacement.db"), new("TEST", 3306, "replacement"));
-            var original = new MySqlConnectedEndpoint(endpoint => ReferenceEquals(active, endpoint), () =>
-            {
-                if (switchOnOpen)
-                {
-                    switchOnOpen = false;
-                    active = replacement;
-                }
-                return Open("original.db");
-            }, new("TEST", 3306, "original"));
+            var endpoint = new MySqlConnectedEndpoint(_ => true, Open, new("TEST", 3306, "rgb-cross"));
             try
             {
-                active = original;
-                var templates = LocalPoiSearchRegionTests.ServiceTemplates(fixture.FullName, original);
-                var first = Seed(original, "first.png", x: 40, bind: true);
-                var other = Seed(replacement, "other.png", x: 70, bind: false);
-                Assert.Equal((first.BatchId, first.ImageId, first.TemplateId), (other.BatchId, other.ImageId, other.TemplateId));
+                var templates = LocalPoiSearchRegionTests.ServiceTemplates(fixture.FullName, endpoint);
+                var source = Seed();
                 if (replacesCurrentImage)
                 {
-                    LocalFlowFrame previous = LocalFrameFileService.Load(other.ImagePath);
-                    previous.MasterId = first.ImageId + 100;
+                    string previousPath = Path.Combine(fixture.FullName, "previous.png");
+                    File.Copy(source.ImagePath, previousPath);
+                    LocalFlowFrame previous = LocalFrameFileService.Load(previousPath);
+                    previous.MasterId = source.ImageId + 100;
                     action.SetCurrentFrame(previous);
                     action.MasterValue(null!, previous.MasterId, (int)CVCommCore.CVResultType.Camera_Img);
                 }
                 new CVTransAction(action).NodeFinished("Camera", JObject.FromObject(new
                 {
-                    MasterId = first.ImageId, MasterResultType = (int)CVCommCore.CVResultType.Camera_Img,
+                    MasterId = source.ImageId, MasterResultType = (int)CVCommCore.CVResultType.Camera_Img,
                 }));
+                using var db = Open();
                 if (rejectDetail)
-                {
-                    using var db = original.CreateDbClient();
                     db.Ado.ExecuteCommand("CREATE TRIGGER reject_rgb_detail BEFORE INSERT ON t_scgd_algorithm_result_detail_common "
                         + "BEGIN SELECT RAISE(ABORT, 'fixture rejected RGB detail'); END;");
-                    active = replacement;
-                }
-                else switchOnOpen = true;
 
                 ResultMessage? published = null;
                 using var subscription = ResultMessageBus.Default.Subscribe(message =>
@@ -89,32 +73,26 @@ public sealed class LocalRgbCrossNodeTests
                     Assert.Empty(Directory.EnumerateFiles(outputDirectory));
                 }
 
-                Assert.False(original.IsCurrent);
-                using var dbOriginal = original.CreateDbClient();
-                using var dbReplacement = replacement.CreateDbClient();
-                Assert.Empty(dbReplacement.Queryable<AlgResultMasterModel>().ToList());
-                Assert.Empty(dbReplacement.Queryable<DetailCommonModel>().ToList());
                 if (rejectDetail)
                 {
-                    Assert.Empty(dbOriginal.Queryable<AlgResultMasterModel>().ToList());
-                    Assert.Empty(dbOriginal.Queryable<DetailCommonModel>().ToList());
+                    Assert.Empty(db.Queryable<AlgResultMasterModel>().ToList());
+                    Assert.Empty(db.Queryable<DetailCommonModel>().ToList());
                     return;
                 }
 
-                var master = Assert.Single(dbOriginal.Queryable<AlgResultMasterModel>().ToList());
-                Assert.Equal(first.BatchId, master.BatchId);
-                Assert.Equal(first.ImagePath, master.ImgFile);
+                var master = Assert.Single(db.Queryable<AlgResultMasterModel>().ToList());
+                Assert.Equal(source.BatchId, master.BatchId);
+                Assert.Equal(source.ImagePath, master.ImgFile);
                 Assert.Equal(ViewResultAlgType.FindCross, master.ImgFileType);
                 JObject audit = JObject.Parse(master.Params!);
-                Assert.Equal(first.ImageId, audit.Value<int>("SourceMasterId"));
+                Assert.Equal(source.ImageId, audit.Value<int>("SourceMasterId"));
                 Assert.Equal(40, audit["SearchRegion"]!.Value<int>("X"));
                 Assert.Equal("2.0", master.version);
-                var detail = Assert.Single(dbOriginal.Queryable<DetailCommonModel>().ToList());
+                var detail = Assert.Single(db.Queryable<DetailCommonModel>().ToList());
                 Assert.Equal(master.Id, detail.PId);
                 Assert.Equal(saved!.ResultFilePath, JObject.Parse(detail.ResultJson).Value<string>("ResultFileName"));
                 Assert.Equal("colorvision.rgb-cross-measurement", JObject.Parse(File.ReadAllText(saved.ResultFilePath)).Value<string>("schemaId"));
                 var message = Assert.IsType<ResultMessage>(published);
-                Assert.Same(original, message.DatabaseEndpoint);
                 Assert.Equal(master.Id, message.Data.MasterId);
             }
             finally
@@ -129,15 +107,15 @@ public sealed class LocalRgbCrossNodeTests
                 fixture.Delete();
             }
 
-            SqlSugarClient Open(string name) => new(new ConnectionConfig
+            SqlSugarClient Open() => new(new ConnectionConfig
             {
-                ConnectionString = $"Data Source={Path.Combine(fixture.FullName, name)};Pooling=False",
+                ConnectionString = $"Data Source={Path.Combine(fixture.FullName, "rgb-cross.db")};Pooling=False",
                 DbType = DbType.Sqlite, IsAutoCloseConnection = true, InitKeyType = InitKeyType.Attribute
             });
 
-            (int BatchId, int ImageId, int TemplateId, string ImagePath) Seed(MySqlConnectedEndpoint endpoint, string fileName, int x, bool bind)
+            (int BatchId, int ImageId, string ImagePath) Seed()
             {
-                string imagePath = Path.Combine(fixture.FullName, fileName);
+                string imagePath = Path.Combine(fixture.FullName, "camera.png");
                 var bitmap = BitmapSource.Create(400, 400, 96, 96, PixelFormats.Bgr24, null, new byte[400 * 400 * 3], 400 * 3);
                 var encoder = new PngBitmapEncoder();
                 encoder.Frames.Add(BitmapFrame.Create(bitmap));
@@ -147,8 +125,7 @@ public sealed class LocalRgbCrossNodeTests
                 db.CodeFirst.InitTables(typeof(MeasureBatchModel), typeof(MeasureResultImgModel), typeof(PoiMasterModel),
                     typeof(PoiDetailModel), typeof(AlgResultMasterModel), typeof(DetailCommonModel));
                 var batch = new MeasureBatchModel { Code = action.SerialNumber };
-                var receipt = FlowMeasurementBatch.Insert(batch, endpoint);
-                if (bind) receipt.Bind(action.RuntimeResources);
+                FlowMeasurementBatch.Insert(batch, endpoint).Bind(action.RuntimeResources);
                 int imageId = db.Insertable(new MeasureResultImgModel { BatchId = batch.Id, FileUrl = imagePath }).ExecuteReturnIdentity();
                 int templateId = db.Insertable(new PoiMasterModel
                 {
@@ -159,9 +136,9 @@ public sealed class LocalRgbCrossNodeTests
                 db.Insertable(new PoiDetailModel
                 {
                     Pid = templateId, Name = "region", Type = (GraphicTypes)LocalLuminousAreaPoiTemplateUpdater.LeftTopRectPointType,
-                    PixX = x, PixY = 50, PixWidth = 300, PixHeight = 300
+                    PixX = 40, PixY = 50, PixWidth = 300, PixHeight = 300
                 }).ExecuteCommand();
-                return (batch.Id, imageId, templateId, imagePath);
+                return (batch.Id, imageId, imagePath);
             }
         });
     }
@@ -223,7 +200,7 @@ public sealed class LocalRgbCrossNodeTests
         public double ExpectedThreshold = 0.5;
         public int Reads, Published; public LocalRgbCrossSaveRequest? Request;
         public string ResolveResultDirectory(string configuredDirectory, MySqlConnectedEndpoint? endpoint) => @"C:\Results";
-        public Int32Rect LoadSearchRegionTemplate(string name, MySqlConnectedEndpoint? endpoint) => new(50 + Reads++,50,300,300);
+        public Int32Rect LoadSearchRegionTemplate(string name) => new(50 + Reads++,50,300,300);
         public LocalFlowFrame LoadFrame(string path) => throw new InvalidOperationException();
         public MeasureResultImgModel? GetImageResult(int id, MySqlConnectedEndpoint? endpoint) => throw new InvalidOperationException();
         public AlgorithmResult Detect(LocalFlowFrameLease frame, AlgorithmInvocation invocation)

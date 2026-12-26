@@ -16,7 +16,7 @@ internal sealed partial class ConoscopeCvcieSource : IDisposable
     private readonly FileRevision? revision;
     private readonly int rows;
     private readonly int cols;
-    private readonly int planeBytes;
+    private readonly long planeBytes;
     private readonly long payloadStart;
     private FileStream? stream;
 
@@ -39,8 +39,10 @@ internal sealed partial class ConoscopeCvcieSource : IDisposable
                 if (header.Channels < 3)
                     throw new InvalidDataException(string.Format(Properties.Resources.CvcieRequiresColorChannels, header.Channels));
 
-                long bytes = checked((long)header.Rows * header.Cols * sizeof(float));
-                if (bytes > Array.MaxLength) throw new InvalidDataException(Properties.Resources.CvcieChannelDataTooLarge);
+                long pixels = (long)header.Rows * header.Cols;
+                if (pixels > long.MaxValue / sizeof(float) / header.Channels)
+                    throw new InvalidDataException(Properties.Resources.CvcieChannelDataTooLarge);
+                long bytes = pixels * sizeof(float);
                 source.Position = headerEnd;
                 Span<byte> prefix = stackalloc byte[sizeof(long)];
                 source.ReadExactly(prefix[..(header.Version == 2 ? sizeof(long) : sizeof(int))]);
@@ -50,7 +52,7 @@ internal sealed partial class ConoscopeCvcieSource : IDisposable
 
                 rows = header.Rows;
                 cols = header.Cols;
-                planeBytes = (int)bytes;
+                planeBytes = bytes;
                 payloadStart = source.Position;
                 Exposure = header.Exp;
             }
@@ -75,21 +77,20 @@ internal sealed partial class ConoscopeCvcieSource : IDisposable
     {
         token.ThrowIfCancellationRequested();
         FileStream source = stream ??= ReopenVerified();
-        source.Position = payloadStart + (long)planeBytes * channel;
+        source.Position = checked(payloadStart + planeBytes * channel);
         Mat? plane = new(rows, cols, MatType.CV_32FC1);
         try
         {
             nint data = plane.Data;
             if (data == 0 || plane.Step() != (long)cols * sizeof(float))
                 throw new InvalidOperationException(Properties.Resources.CvcieChannelBufferNotContiguous);
-            Span<byte> pixels = new(data.ToPointer(), planeBytes);
             int blockBytes = token.CanBeCanceled ? 81920 : 1024 * 1024;
-            while (!pixels.IsEmpty)
+            for (long offset = 0; offset < planeBytes;)
             {
                 token.ThrowIfCancellationRequested();
-                int count = Math.Min(blockBytes, pixels.Length);
-                source.ReadExactly(pixels[..count]);
-                pixels = pixels[count..];
+                int count = (int)Math.Min(blockBytes, planeBytes - offset);
+                source.ReadExactly(new Span<byte>((byte*)data + offset, count));
+                offset += count;
             }
             token.ThrowIfCancellationRequested();
             Mat result = plane;

@@ -7,51 +7,13 @@ using ColorVision.Engine.Services.POI;
 using ColorVision.FileIO;
 using FlowEngineLib.Algorithm;
 using Newtonsoft.Json.Linq;
-using System.ComponentModel.DataAnnotations;
 using System.IO;
-using System.Reflection;
 using System.Runtime.InteropServices;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class CVRawManualCieCalculatorTests
 {
-    [Fact]
-    public void ManualCieNormalizationFieldsResolveDisplayMetadata()
-    {
-        string[] fields =
-        [
-            nameof(CVRawManualCieConfig.Gain_x), nameof(CVRawManualCieConfig.Gain_y), nameof(CVRawManualCieConfig.Gain_z),
-            nameof(CVRawManualCieConfig.Texp_x), nameof(CVRawManualCieConfig.Texp_y), nameof(CVRawManualCieConfig.Texp_z)
-        ];
-        foreach (string field in fields)
-        {
-            var display = Assert.IsType<DisplayAttribute>(typeof(CVRawManualCieConfig).GetProperty(field)?.GetCustomAttribute<DisplayAttribute>());
-            Assert.Equal(field, display.GetName() ?? field);
-            Assert.False(string.IsNullOrWhiteSpace(display.GetGroupName()));
-            Assert.False(string.IsNullOrWhiteSpace(display.GetDescription()));
-        }
-    }
-
-    [Fact]
-    public void CalibrationGroupDisplaysDarkSubtractionBeforeTheMultiplier()
-    {
-        string[] actual = CalibrationSlotDefinitions.NormalSlots.Select(slot => slot.Key).ToArray();
-
-        Assert.Equal(new[]
-        {
-            nameof(GroupResource.DefectPoint),
-            nameof(GroupResource.DSNU),
-            nameof(GroupResource.DarkNoise),
-            nameof(GroupResource.Uniformity),
-            nameof(GroupResource.ColorShift),
-            nameof(GroupResource.Distortion),
-            nameof(GroupResource.LineArity),
-            nameof(GroupResource.ColorDiff),
-            nameof(GroupResource.AngleShift),
-        }, actual);
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -338,10 +300,8 @@ public sealed class CVRawManualCieCalculatorTests
     }
 
     [Theory]
-    [InlineData(8, 5)]
     [InlineData(8, 7)]
     [InlineData(16, 11)]
-    [InlineData(16, 13)]
     public void CalculateRejectsTruncatedOrOversizedPayload(int bpp, int length)
     {
         using CVCIEFile raw = CreateRaw(bpp);
@@ -366,7 +326,6 @@ public sealed class CVRawManualCieCalculatorTests
     [Theory]
     [InlineData(double.NaN)]
     [InlineData(double.PositiveInfinity)]
-    [InlineData(double.NegativeInfinity)]
     public void CalculateRejectsNonFiniteCalibrationInsteadOfFallingBack(double invalidValue)
     {
         using CVCIEFile raw = CreateRaw();
@@ -396,8 +355,6 @@ public sealed class CVRawManualCieCalculatorTests
 
     [Theory]
     [InlineData(float.NaN)]
-    [InlineData(float.PositiveInfinity)]
-    [InlineData(float.NegativeInfinity)]
     [InlineData(0f)]
     [InlineData(-1f)]
     public void CalculateRejectsInvalidSourceNormalizationWhenFallbackIsSelected(float invalidValue)

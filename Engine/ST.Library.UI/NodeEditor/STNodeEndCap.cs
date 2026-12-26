@@ -70,6 +70,7 @@ public class STNodeEndCap
         string title, string detail, STNodeVisualTheme theme)
     {
         Rectangle label = TitleBounds(bounds);
+        label.Inflate(-10, 0);
         if (!string.IsNullOrEmpty(detail)) label.Offset(0, -13);
         if (!string.IsNullOrEmpty(title)) graphics.DrawString(title, font, brush, label, format);
         if (!string.IsNullOrEmpty(detail))
@@ -79,6 +80,7 @@ public class STNodeEndCap
     protected virtual void DrawDetail(Graphics graphics, Rectangle bounds, Font font, SolidBrush brush,
         StringFormat format, string detail, STNodeVisualTheme theme)
     {
+        bounds.Inflate(-10, 0);
         bounds.Offset(0, 13);
         brush.Color = theme.SecondaryText;
         graphics.DrawString(detail, font, brush, bounds, format);

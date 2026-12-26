@@ -22,17 +22,7 @@ namespace ColorVision.Copilot
                 ["required"] = new[] { "sql" },
                 ["additionalProperties"] = false,
             }));
-        private readonly CopilotDatabaseSqlService _service;
-
-        public CopilotQueryDatabaseSqlTool()
-            : this(new CopilotDatabaseSqlService())
-        {
-        }
-
-        internal CopilotQueryDatabaseSqlTool(CopilotDatabaseSqlService service)
-        {
-            _service = service ?? throw new ArgumentNullException(nameof(service));
-        }
+        private readonly CopilotDatabaseSqlService _service = new();
 
         public string Name => "QueryDatabaseSql";
 

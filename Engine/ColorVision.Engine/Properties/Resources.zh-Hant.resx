@@ -772,17 +772,8 @@
   <data name="CalibrationViewSettings" xml:space="preserve">
     <value>校正視圖配置</value>
   </data>
-  <data name="TemperatureDataNotFound" xml:space="preserve">
-    <value>未獲得溫度資料</value>
-  </data>
-
-
-
   <data name="FileSavePath" xml:space="preserve">
     <value>檔案儲存路徑</value>
-  </data>
-  <data name="ErrorQueryingTemperatureData" xml:space="preserve">
-    <value>查詢溫度資料時發生錯誤</value>
   </data>
   <data name="SzComName" xml:space="preserve">
     <value>字串口號</value>
@@ -792,6 +783,12 @@
   </data>
   <data name="FilterWheelCount" xml:space="preserve">
     <value>總孔位數（6 或 12）</value>
+  </data>
+  <data name="ServiceAutoConnect" xml:space="preserve">
+    <value>服務自動連線</value>
+  </data>
+  <data name="LocalAutoConnectHint" xml:space="preserve">
+    <value>啟動 ColorVision 時在本機嘗試連線一次。僅儲存在本機，不會變更服務自動連線設定。</value>
   </data>
   <data name="AutoConnect" xml:space="preserve">
     <value>自動連線</value>
@@ -1909,9 +1906,6 @@
   <data name="MysqlTool" xml:space="preserve">
     <value>MySQL工具</value>
   </data>
-  <data name="ExplainTemplate" xml:space="preserve">
-    <value>解釋當前範本</value>
-  </data>
   <data name="DisplayType" xml:space="preserve">
     <value>顯示型別</value>
   </data>
@@ -1967,10 +1961,6 @@
   <data name="ChannelZ" xml:space="preserve">
     <value>Z 通道</value>
   </data>
-  <data name="CheckConfigAnomaly" xml:space="preserve">
-    <value>檢查配置是否異常</value>
-  </data>
-  
   <data name="CurveName" xml:space="preserve">
     <value>曲線名:</value>
   </data>
@@ -1986,9 +1976,6 @@
   </data>
   <data name="ExecuteKey" xml:space="preserve">
     <value>執行Key</value>
-  </data>
-  <data name="ExplainParameters" xml:space="preserve">
-    <value>解釋當前引數含義</value>
   </data>
   <data name="ExportCSV" xml:space="preserve">
     <value>匯出 CSV</value>
@@ -2285,13 +2272,6 @@
   <data name="Camera_RoiRegion" xml:space="preserve"><value>ROI 區域</value></data>
   <data name="Camera_TolerancePx" xml:space="preserve"><value>合格閾值(px)</value></data>
 
-  <data name="Copilot_Ask" xml:space="preserve"><value>詢問 Copilot</value></data>
-  <data name="Copilot_ContextNotReady" xml:space="preserve"><value>目前範本內容尚未準備完成，無法傳送給 Copilot。</value></data>
-
-
-
-
-  <data name="Copilot_SendWithEllipsis" xml:space="preserve"><value>傳送到 Copilot...</value></data>
   <data name="Coverage" xml:space="preserve"><value>覆蓋</value></data>
   <data name="Error" xml:space="preserve"><value>錯誤</value></data>
 
@@ -2452,9 +2432,6 @@
   <data name="CommandLineScript_NodeName" xml:space="preserve"><value>命令列指令碼</value></data>
   <data name="Coordinates" xml:space="preserve"><value>座標</value></data>
 
-  <data name="Flow_AskAiAnalyzeCurrentFlow" xml:space="preserve"><value>請 AI 分析目前流程</value></data>
-  
-  
   <data name="OpenResultSetFormat" xml:space="preserve"><value>開啟 {0} 結果集</value></data>
   <data name="Score" xml:space="preserve"><value>分數</value></data>
   <data name="SelectResultSetFormat" xml:space="preserve"><value>選取 {0} 結果集</value></data>
@@ -2505,7 +2482,7 @@
   
   
   <data name="DisplayAlgorithmRecalculate" xml:space="preserve">
-    <value>重新執行服務演算法</value>
+    <value>服務演算法</value>
   </data>
   <data name="NoAlgorithmServiceAvailable" xml:space="preserve">
     <value>沒有可用的演算法服務</value>
@@ -3375,9 +3352,6 @@
   <data name="SMUPreciseS100MaxVoltage" xml:space="preserve">
     <value>Precise_S100最大輸出電壓為{0}V，請調整測量參數後重試！</value>
   </data>
-  <data name="SaveChart" xml:space="preserve">
-    <value>保存圖表</value>
-  </data>
   <data name="SaveFile" xml:space="preserve">
     <value>保存文件</value>
   </data>
@@ -3453,26 +3427,11 @@
   <data name="Success" xml:space="preserve">
     <value>成功</value>
   </data>
-  <data name="Temperature" xml:space="preserve">
-    <value>溫度</value>
-  </data>
-  <data name="TemperatureChartTitle" xml:space="preserve">
-    <value>溫度曲線圖</value>
-  </data>
-  <data name="TemperatureChartTitleWithDate" xml:space="preserve">
-    <value>溫度曲線圖 - {0}</value>
-  </data>
-  <data name="TemperatureUnit" xml:space="preserve">
-    <value>溫度 (°C)</value>
-  </data>
   <data name="TemplateFileNotExist" xml:space="preserve">
     <value>使用{0}模板, {1} 文件不存在</value>
   </data>
   <data name="TemplateMatching" xml:space="preserve">
     <value>模板匹配</value>
-  </data>
-  <data name="Time" xml:space="preserve">
-    <value>時間</value>
   </data>
   <data name="TitleCameraSearchResults" xml:space="preserve">
     <value>相機搜索結果</value>
@@ -6361,6 +6320,9 @@
   <data name="相机视场角计算" xml:space="preserve">
     <value>相機視場角計算</value>
   </data>
+  <data name="可测亮度和色度（CIE XYZ）" xml:space="preserve"><value>可測亮度和色度（CIE XYZ）</value></data>
+  <data name="仅可测亮度（CIE Y）" xml:space="preserve"><value>僅可測亮度（CIE Y）</value></data>
+  <data name="无可用的 CIE 测量数据" xml:space="preserve"><value>無可用的 CIE 測量資料</value></data>
   <data name="真彩 sRGB（XYZ）" xml:space="preserve">
     <value>真彩 sRGB（XYZ）</value>
   </data>
@@ -6932,6 +6894,28 @@
   <data name="CameraPanel_VidMoveHint" xml:space="preserve"><value>輸入帶正負號的 VID 毫米值，在設定的馬達移動區間內依映射換算並移動馬達。</value></data>
   <data name="CameraPanel_VidMoveInvalid" xml:space="preserve"><value>請輸入有效的 VID 毫米值。</value></data>
   <data name="CameraPanel_VidMoveDisabled" xml:space="preserve"><value>請先啟用 VID 並設定映射檔案。</value></data>
+  <data name="VidRange_Title" xml:space="preserve"><value>VID 區間自動聚焦</value></data>
+  <data name="VidRange_Settings" xml:space="preserve"><value>VID 區間自動聚焦設定</value></data>
+  <data name="VidRange_Hint" xml:space="preserve"><value>僅供目前相機手動試測。正負端點跨越無窮遠，0 m 無效。曝光和增益沿用目前面板值。</value></data>
+  <data name="VidRange_Strategy" xml:space="preserve"><value>VID 掃描方式</value></data>
+  <data name="VidRange_Standard" xml:space="preserve"><value>標準掃描</value></data>
+  <data name="VidRange_Fast" xml:space="preserve"><value>快速掃描</value></data>
+  <data name="VidRange_StandardRule" xml:space="preserve"><value>粗掃涵蓋兩端，峰值附近完整細掃。條件滿足時做五點二次擬合並實拍複測。</value></data>
+  <data name="VidRange_FastRule" xml:space="preserve"><value>細掃先隔點取樣，再補齊峰值附近五點擬合並實拍複測。邊界峰或疑似多峰時補掃。</value></data>
+  <data name="VidRange_Start" xml:space="preserve"><value>VID 端點一（m）</value></data>
+  <data name="VidRange_End" xml:space="preserve"><value>VID 端點二（m）</value></data>
+  <data name="VidRange_Coarse" xml:space="preserve"><value>粗掃間隔（D）</value></data>
+  <data name="VidRange_Fine" xml:space="preserve"><value>細掃間隔（D）</value></data>
+  <data name="VidRange_Preview" xml:space="preserve"><value>目前相機標定換算</value></data>
+  <data name="VidRange_PreviewText" xml:space="preserve"><value>{0:+0.###;-0.###;0} D 至 {1:+0.###;-0.###;0} D　·　粗掃 {5} 點&#xA;電機位置 {2} → {3}　·　跨度 {4} 脈衝</value></data>
+  <data name="VidRange_InvalidEndpoints" xml:space="preserve"><value>請填寫兩個不同的非零 VID 端點。</value></data>
+  <data name="VidRange_InvalidSteps" xml:space="preserve"><value>粗掃間隔必須大於細掃間隔，兩者均須為正數。</value></data>
+  <data name="VidRange_InvalidSettings" xml:space="preserve"><value>請核對評價方式、非負評價值下限和正數逾時。</value></data>
+  <data name="VidRange_InvalidNumber" xml:space="preserve"><value>請填寫有效數字。</value></data>
+  <data name="VidRange_Unreachable" xml:space="preserve"><value>VID 端點 {0} m 在電機行程 [{1}, {2}] 內不可達，請檢查標定和區間。</value></data>
+  <data name="VidRange_InvalidMapping" xml:space="preserve"><value>此區間無法唯一、單調地換算為至少 5 個有效電機位置，請核對標定分段和端點。</value></data>
+  <data name="VidRange_TooMany" xml:space="preserve"><value>規劃取樣點過多，請增大掃描間隔或縮小 VID 區間。</value></data>
+  <data name="VidRange_Changed" xml:space="preserve"><value>電機行程或 VID 標定已更改，請重連相機後重試。</value></data>
   <data name="CameraPanel_VidMoveUnreachable" xml:space="preserve"><value>目標 VID 在設定的馬達移動區間 {0}–{1} 內沒有可達位置。</value></data>
   <data name="CameraPanel_MotorMoveCaptureFailed" xml:space="preserve"><value>馬達已到位置 {0}，取圖失敗：{1}</value></data>
   <data name="CameraPanel_AutoExposureND" xml:space="preserve"><value>自曝 ND</value></data>
@@ -7038,17 +7022,13 @@
   <data name="流程处理" xml:space="preserve"><value>流程處理</value></data>
   <data name="预处理" xml:space="preserve"><value>預處理</value></data>
   <data name="后处理" xml:space="preserve"><value>後處理</value></data>
-  <data name="将当前数据库中的流程节点标识更新为当前版本，保留参数和连线" xml:space="preserve"><value>將目前資料庫中的流程節點識別碼更新為目前版本，保留參數和連線</value></data>
   <data name="已完成" xml:space="preserve"><value>已完成</value></data>
   <data name="当前数据库已完成迁移，无需再次创建备份或执行迁移。" xml:space="preserve"><value>目前資料庫已完成遷移，無需再次建立備份或執行遷移。</value></data>
   <data name="拍照前自动曝光模板" xml:space="preserve"><value>拍照前自動曝光範本</value></data>
-  <data name="更新流程节点" xml:space="preserve"><value>更新流程節點</value></data>
-  <data name="正在更新数据库 {0} 的流程节点，请稍候。" xml:space="preserve"><value>正在更新資料庫 {0} 的流程節點，請稍候。</value></data>
-  <data name="流程节点更新失败：{0}" xml:space="preserve"><value>流程節點更新失敗：{0}</value></data>
+  <data name="暂无备份文件" xml:space="preserve"><value>暫無備份檔案</value></data>
   <data name="测量结果" xml:space="preserve"><value>測量結果</value></data>
   <data name="独立自曝沿用相机当前增益；拍前自曝使用本次取图增益" xml:space="preserve"><value>獨立自動曝光沿用相機目前增益；拍前自動曝光使用本次取圖增益</value></data>
   <data name="迁移状态检查失败。" xml:space="preserve"><value>遷移狀態檢查失敗。</value></data>
-  <data name="重新加载流程后生效。" xml:space="preserve"><value>重新載入流程後生效。</value></data>
   <data name="预览增益；测量使用校正组增益" xml:space="preserve"><value>預覽增益；測量使用校正組增益</value></data>
   <data name="平均波长 (nm)" xml:space="preserve"><value>平均波長 (nm)</value></data>
   <data name="显色性状态" xml:space="preserve"><value>顯色性狀態</value></data>
@@ -7113,7 +7093,10 @@
   <data name="PG IP 地址或主机名" xml:space="preserve"><value>PG IP 地址或主機名</value></data>
   <data name="PG 类型" xml:space="preserve"><value>PG 類型</value></data>
   <data name="PG 配置" xml:space="preserve"><value>PG 配置</value></data>
-  <data name="USB 转串口也选择串口；本地波特率须与仪器设置一致。" xml:space="preserve"><value>USB 轉串口也選擇串口；本地波特率須與儀器設置一致。</value></data>
+  <data name="SmuSerialPortHint" xml:space="preserve"><value>使用 USB 轉串口時也選擇串口。波特率須與儀器設定一致。</value></data>
+  <data name="本地串口波特率" xml:space="preserve"><value>本機串口波特率</value></data>
+  <data name="服务端串口波特率" xml:space="preserve"><value>伺服器串口波特率</value></data>
+  <data name="仅服务端串口连接使用。请与仪器设置保持一致，保存后重新连接。" xml:space="preserve"><value>僅供伺服器串口連線使用。請與儀器設定保持一致，儲存後重新連線。</value></data>
   <data name="V/I 曲线" xml:space="preserve"><value>V/I 曲線</value></data>
   <data name="X / 列" xml:space="preserve"><value>X / 列</value></data>
   <data name="Y / 行" xml:space="preserve"><value>Y / 行</value></data>
@@ -7257,7 +7240,13 @@
   <data name="运行前配置" xml:space="preserve"><value>運行前配置</value></data>
   <data name="运行日志" xml:space="preserve"><value>運行日誌</value></data>
   <data name="连接方式" xml:space="preserve"><value>連接方式</value></data>
-  <data name="连接方式（IsNet）" xml:space="preserve"><value>連接方式（IsNet）</value></data>
+  <data name="搜索网口源表" xml:space="preserve"><value>搜尋網路源表</value></data>
+  <data name="已选择" xml:space="preserve"><value>已選擇</value></data>
+  <data name="创建源表" xml:space="preserve"><value>建立源表</value></data>
+  <data name="关闭自动连接时，可先创建设备，稍后再填写连接地址。" xml:space="preserve"><value>關閉自動連線時，可先建立裝置，稍後再填寫連線位址。</value></data>
+  <data name="正在搜索局域网中的 Keithley 源表…" xml:space="preserve"><value>正在搜尋區域網路中的 Keithley 源表…</value></data>
+  <data name="未找到源表。请检查电脑与仪器是否在同一网段、仪器是否启用 mDNS，也可手动填写 IP 地址。" xml:space="preserve"><value>找不到源表。請確認電腦與儀器位於同一網段、儀器已啟用 mDNS，也可手動輸入 IP 位址。</value></data>
+  <data name="搜索源表失败：{0}" xml:space="preserve"><value>搜尋源表失敗：{0}</value></data>
   <data name="连接设置" xml:space="preserve"><value>連接設置</value></data>
   <data name="适用条件" xml:space="preserve"><value>適用條件</value></data>
   <data name="适用设备 / 协议" xml:space="preserve"><value>適用設備 / 協議</value></data>
@@ -7656,6 +7645,12 @@
   <data name="光学中心 X（px）" xml:space="preserve"><value>光學中心 X（px）</value></data>
   <data name="光学中心 Y（px）" xml:space="preserve"><value>光學中心 Y（px）</value></data>
   <data name="光谱参考修正" xml:space="preserve"><value>光譜參考修正</value></data>
+  <data name="等待加载光谱" xml:space="preserve"><value>等待載入光譜</value></data>
+  <data name="正在加载光谱 {0}/{1}" xml:space="preserve"><value>正在載入光譜 {0}/{1}</value></data>
+  <data name="光谱 #{0} 加载失败，请重新查询。" xml:space="preserve"><value>光譜 #{0} 載入失敗，請重新查詢。</value></data>
+  <data name="有 {0} 条光谱加载失败，请重新查询。" xml:space="preserve"><value>有 {0} 條光譜載入失敗，請重新查詢。</value></data>
+  <data name="光谱明细加载失败，请重新查询。" xml:space="preserve"><value>光譜明細載入失敗，請重新查詢。</value></data>
+  <data name="光谱仪或结果来源已更改，请重新打开历史结果。" xml:space="preserve"><value>光譜儀或結果來源已變更，請重新開啟歷史結果。</value></data>
   <data name="光谱查询失败，当前列表已保留。详情请查看日志。" xml:space="preserve"><value>光譜查詢失敗，當前列表已保留。詳情請查看日誌。</value></data>
   <data name="共用 X (px)" xml:space="preserve"><value>共用 X (px)</value></data>
   <data name="共用 Y (px)" xml:space="preserve"><value>共用 Y (px)</value></data>
@@ -7774,9 +7769,9 @@
   <data name="PG,POWER,OFF；下电熄屏。" xml:space="preserve"><value>PG,POWER,OFF；下電熄屏。</value></data>
   <data name="PG,POWER,ON；上电点屏；用于支持此文本协议的 PG 或驱动板。" xml:space="preserve"><value>PG,POWER,ON；上電點屏；用於支持此文本協議的 PG 或驅動板。</value></data>
   <data name="POI 分析" xml:space="preserve"><value>POI 分析</value></data>
-  <data name="POI 分析：选择本机算法设备，并在 POI 分析模板中创建“亮度均匀性 min/max”，然后在分析节点选择该参数模板。" xml:space="preserve"><value>POI 分析：選擇本機算法設備，並在 POI 分析模板中創建“亮度均勻性 min/max”，然後在分析節點選擇該參數模板。</value></data>
-  <data name="POI 分析：选择本机算法设备，并在 POI 分析模板中创建“色度均匀性（uv）”，然后在分析节点选择该参数模板。" xml:space="preserve"><value>POI 分析：選擇本機算法設備，並在 POI 分析模板中創建“色度均勻性（uv）”，然後在分析節點選擇該參數模板。</value></data>
-  <data name="POI 分析：选择本机算法设备，并在 POI 分析模板中创建“首格白 · 4×4 对比度 或 首格黑 · 4×4 对比度”，然后在分析节点选择该参数模板。" xml:space="preserve"><value>POI 分析：選擇本機算法設備，並在 POI 分析模板中創建“首格白 · 4×4 對比度 或 首格黑 · 4×4 對比度”，然後在分析節點選擇該參數模板。</value></data>
+  <data name="POI 分析：核对算法设备，并在 POI 分析模板中创建“亮度均匀性 min/max”，然后在分析节点选择该参数模板。" xml:space="preserve"><value>POI 分析：核對算法設備，並在 POI 分析模板中創建“亮度均勻性 min/max”，然後在分析節點選擇該參數模板。</value></data>
+  <data name="POI 分析：核对算法设备，并在 POI 分析模板中创建“色度均匀性（uv）”，然后在分析节点选择该参数模板。" xml:space="preserve"><value>POI 分析：核對算法設備，並在 POI 分析模板中創建“色度均勻性（uv）”，然後在分析節點選擇該參數模板。</value></data>
+  <data name="POI 分析：核对算法设备，并在 POI 分析模板中创建“首格白 · 4×4 对比度 或 首格黑 · 4×4 对比度”，然后在分析节点选择该参数模板。" xml:space="preserve"><value>POI 分析：核對算法設備，並在 POI 分析模板中創建“首格白 · 4×4 對比度 或 首格黑 · 4×4 對比度”，然後在分析節點選擇該參數模板。</value></data>
   <data name="POI 布点" xml:space="preserve"><value>POI 布點</value></data>
   <data name="POI 测量" xml:space="preserve"><value>POI 測量</value></data>
   <data name="SA 灯控" xml:space="preserve"><value>SA 燈控</value></data>
@@ -7820,7 +7815,13 @@
   <data name="切换到设备已有的 w0.png 黑图片。 需先在设备上准备同名图片。" xml:space="preserve"><value>切換到設備已有的 w0.png 黑圖片。 需先在設備上準備同名圖片。</value></data>
   <data name="切换到设备已有的 w128.png 灰阶图片。 需先在设备上准备同名图片。" xml:space="preserve"><value>切換到設備已有的 w128.png 灰階圖片。 需先在設備上準備同名圖片。</value></data>
   <data name="切换到设备已有的 w255.png 全白图片。 需先在设备上准备同名图片。" xml:space="preserve"><value>切換到設備已有的 w255.png 全白圖片。 需先在設備上準備同名圖片。</value></data>
-  <data name="创建的是已连线、可编辑的业务流程。设备代码、校正模板、参数模板和图片路径留待本机配置；选择和预览仅准备草稿，运行依赖对应节点需要的设备、数据库或算法服务。" xml:space="preserve"><value>創建的是已連線、可編輯的業務流程。設備代碼、校正模板、參數模板和圖片路徑留待本機配置；選擇和預覽僅準備草稿，運行依賴對應節點需要的設備、數據庫或算法服務。</value></data>
+  <data name="预览只生成可编辑的流程草稿。需要设备的节点会预选本机列表中首个同类型设备，找不到时留空。运行前请按需配置校正模板、参数模板和图片路径，并确认设备、数据库和服务可用。" xml:space="preserve"><value>預覽只產生可編輯的流程草稿。需要設備的節點會預選本機清單中首個同類型設備，找不到時留空。執行前請按需設定校正模板、參數模板和圖片路徑，並確認設備、資料庫和服務可用。</value></data>
+  <data name="默认预选本机列表中的首台相机和首个算法设备，找不到时留空。运行前请核对设备并选择畸变参数模板。" xml:space="preserve"><value>預設選取本機清單中的首台相機和首個演算法設備，找不到時留空。執行前請核對設備並選擇畸變參數模板。</value></data>
+  <data name="默认预选本机列表中的首台相机和首个算法设备，找不到时留空。运行前请核对设备并选择布点与 MTF 参数模板。" xml:space="preserve"><value>預設選取本機清單中的首台相機和首個演算法設備，找不到時留空。執行前請核對設備並選擇布點與 MTF 參數模板。</value></data>
+  <data name="L/BV 相机会沿用所选相机面板的曝光时间、增益、平均次数、翻转和校正模板。运行前请核对这些设置。" xml:space="preserve"><value>L/BV 相機會沿用所選相機面板的曝光時間、增益、平均次數、翻轉和校正模板。執行前請核對這些設定。</value></data>
+  <data name="在 AI 算法节点核对算法设备，选择适用于当前图案的 TV 畸变参数模板。" xml:space="preserve"><value>在 AI 演算法節點核對演算法設備，選擇適用於目前圖案的 TV 畸變參數模板。</value></data>
+  <data name="在关注点布点节点核对算法设备，按图案配置布点参数及数据库输出。" xml:space="preserve"><value>在關注點布點節點核對演算法設備，按圖案設定布點參數及資料庫輸出。</value></data>
+  <data name="在 AI 算法2 节点核对算法设备，选择 MTF 参数模板，保留图像与 ROI 两路输入。" xml:space="preserve"><value>在 AI 演算法2 節點核對演算法設備，選擇 MTF 參數模板，保留圖像與 ROI 兩路輸入。</value></data>
   <data name="加载图片：选择实际存在的图片文件，核对图像位深、方向和尺寸。" xml:space="preserve"><value>加載圖片：選擇實際存在的圖片文件，覈對圖像位深、方向和尺寸。</value></data>
   <data name="发光区定位：检查搜索区域和最小置信度；需要保存四角 POI 时再选择 POI 保存模板。" xml:space="preserve"><value>發光區定位：檢查搜索區域和最小置信度；需要保存四角 POI 時再選擇 POI 保存模板。</value></data>
   <data name="发送已有模板中的关灯示例值，保留指令末尾的 LF。" xml:space="preserve"><value>發送已有模板中的關燈示例值，保留指令末尾的 LF。</value></data>
@@ -7852,7 +7853,7 @@
   <data name="棋盘格对比度" xml:space="preserve"><value>棋盤格對比度</value></data>
   <data name="棋盘格对比度流程" xml:space="preserve"><value>棋盤格對比度流程</value></data>
   <data name="棋盘格：配置按顺序排列的 16 个采样点，并核对首格黑白；调整棋盘数量时同时修改采样点与分析参数。" xml:space="preserve"><value>棋盤格：配置按順序排列的 16 個採樣點，並覈對首格黑白；調整棋盤數量時同時修改採樣點與分析參數。</value></data>
-  <data name="模板 → 流程 → 新建，选择本业务；创建后双击流程，按下方清单绑定设备和参数，再使用运行命令。" xml:space="preserve"><value>模板 → 流程 → 新建，選擇本業務；創建後雙擊流程，按下方清單綁定設備和參數，再使用運行命令。</value></data>
+  <data name="模板 → 流程 → 新建。创建后双击打开流程，按下方清单核对设备和参数，再运行流程。" xml:space="preserve"><value>模板 → 流程 → 新建。建立後雙擊開啟流程，按下方清單核對設備和參數，再執行流程。</value></data>
   <data name="流程选择“本地设备 → 本地通用传感器”，选择目标传感器设备和本模板。TCP 地址、端口或串口参数在设备配置中设置。" xml:space="preserve"><value>流程選擇“本地設備 → 本地通用傳感器”，選擇目標傳感器設備和本模板。TCP 地址、端口或串口參數在設備配置中設置。</value></data>
   <data name="测试图 1by4" xml:space="preserve"><value>測試圖 1by4</value></data>
   <data name="测试图 2by4" xml:space="preserve"><value>測試圖 2by4</value></data>
@@ -7861,8 +7862,8 @@
   <data name="灯控关灯（SA）" xml:space="preserve"><value>燈控關燈（SA）</value></data>
   <data name="灯控开灯（SA）" xml:space="preserve"><value>燈控開燈（SA）</value></data>
   <data name="灰阶图 w128" xml:space="preserve"><value>灰階圖 w128</value></data>
-  <data name="相机取图：选择属于该相机的有效校正模板；POI：选择与图像尺寸和采样位置相符的 POI 模板。" xml:space="preserve"><value>相機取圖：選擇屬於該相機的有效校正模板；POI：選擇與圖像尺寸和採樣位置相符的 POI 模板。</value></data>
-  <data name="相机取图：选择本机相机设备，核对曝光、增益和平均次数；初始曝光为 15.67 ms。" xml:space="preserve"><value>相機取圖：選擇本機相機設備，覈對曝光、增益和平均次數；初始曝光爲 15.67 ms。</value></data>
+  <data name="确认校正模板适用于所选相机，并选择与图像尺寸和采样位置相符的 POI 模板。" xml:space="preserve"><value>確認校正模板適用於所選相機，並選擇與圖像尺寸和採樣位置相符的 POI 模板。</value></data>
+  <data name="相机取图会沿用所选相机面板的曝光时间、增益、平均次数、翻转和校正模板。没有可用相机或采集参数无效时，曝光回退到 15.67 ms。" xml:space="preserve"><value>相機取圖會沿用所選相機面板的曝光時間、增益、平均次數、翻轉和校正模板。沒有可用相機或擷取參數無效時，曝光回復為 15.67 ms。</value></data>
   <data name="相机拍照" xml:space="preserve"><value>相機拍照</value></data>
   <data name="相机设备 → 自动曝光模板；流程中选择相机的自动曝光功能，再选此模板。" xml:space="preserve"><value>相機設備 → 自動曝光模板；流程中選擇相機的自動曝光功能，再選此模板。</value></data>
   <data name="相机设备的曝光模板，或流程的拍照节点 → 曝光模板。选择目标相机后使用本模板。" xml:space="preserve"><value>相機設備的曝光模板，或流程的拍照節點 → 曝光模板。選擇目標相機後使用本模板。</value></data>
@@ -7886,7 +7887,7 @@
   <data name="选择 POI 文件输出（PoiOutput）的参数模板；流程执行到文件输出时使用，输出目录沿原流程设置。" xml:space="preserve"><value>選擇 POI 文件輸出（PoiOutput）的參數模板；流程執行到文件輸出時使用，輸出目錄沿原流程設置。</value></data>
   <data name="选择发光区定位（FindLightArea）的参数模板，将亮屏图像连接到算法输入。" xml:space="preserve"><value>選擇發光區定位（FindLightArea）的參數模板，將亮屏圖像連接到算法輸入。</value></data>
   <data name="通用传感器控制" xml:space="preserve"><value>通用傳感器控制</value></data>
-  <data name="通用传感器：选择本机传感器设备，核对 TCP/串口连接参数。" xml:space="preserve"><value>通用傳感器：選擇本機傳感器設備，覈對 TCP/串口連接參數。</value></data>
+  <data name="通用传感器：核对传感器和 TCP/串口连接参数。" xml:space="preserve"><value>通用傳感器：核對傳感器和 TCP/串口連接參數。</value></data>
   <data name="阈值使用图像原始灰度；需根据位深、曝光、亮区尺寸调整。使用图案 1、拟合定位（aaLocationWay=1）。" xml:space="preserve"><value>閾值使用圖像原始灰度；需根據位深、曝光、亮區尺寸調整。使用圖案 1、擬合定位（aaLocationWay=1）。</value></data>
   <data name="需要含色度的 POI 测量结果；该计算不是 CIE x/y 极差或色差 ΔE。" xml:space="preserve"><value>需要含色度的 POI 測量結果；該計算不是 CIE x/y 極差或色差 ΔE。</value></data>
   <data name="需要四角区域输入，不能把任意图像直接当成四角坐标。点尺寸以像素为单位，需按实际图像调整。" xml:space="preserve"><value>需要四角區域輸入，不能把任意圖像直接當成四角座標。點尺寸以像素爲單位，需按實際圖像調整。</value></data>
@@ -8035,9 +8036,17 @@
     <value>設定或相機來源已更新，請重新開啟參數視窗。</value>
   </data>
   <data name="DeviceDataPathInvalid" xml:space="preserve"><value>請輸入有效的完整路徑，例如 D:\CVTest。</value></data>
+  <data name="本地光谱仪管理" xml:space="preserve"><value>本機光譜儀管理</value></data>
+  <data name="CommandEditPhysicalCameraHint" xml:space="preserve"><value>調整目前裝置關聯的實體相機參數</value></data>
+  <data name="CommandLocalSmuHint" xml:space="preserve"><value>連線到本機源表並檢視量測結果</value></data>
+  <data name="CommandLocalSpectrumHint" xml:space="preserve"><value>連線到本機光譜儀並擷取光譜</value></data>
+  <data name="DeviceCardLinkedCamera" xml:space="preserve"><value>關聯相機</value></data>
+  <data name="DeviceCardCameraParameters" xml:space="preserve"><value>相機參數</value></data>
+  <data name="DeviceCardCameraParametersHint" xml:space="preserve"><value>模式、位元深度與通道</value></data>
+  <data name="DeviceCardCache" xml:space="preserve"><value>本機快取</value></data>
+  <data name="DeviceCardCacheHint" xml:space="preserve"><value>檢視和釋放快取</value></data>
+  <data name="DeviceCardCalibrationHint" xml:space="preserve"><value>單點或 RGBW 校正</value></data>
   <data name="DeviceDataPathConfigure" xml:space="preserve"><value>設定路徑</value></data>
-  <data name="WorkstationSourceNext" xml:space="preserve"><value>下次啟動的工作站設定來源</value></data>
-  <data name="WorkstationSourceAutomatic" xml:space="preserve"><value>啟動時依連線選擇</value></data>
   <data name="WorkstationSourceLocal" xml:space="preserve"><value>本機 SQLite</value></data>
   <data name="WorkstationSourceActive" xml:space="preserve"><value>本次設定來源：{0}</value></data>
   <data name="DeviceDataPathStale" xml:space="preserve"><value>裝置清單或設定資料庫已變更，請重新開啟「裝置設定」後再試。</value></data>
@@ -8129,7 +8138,6 @@
   <data name="流程标识 {0} 对应多个模板，无法确定要执行的模板。" xml:space="preserve"><value>流程識別碼 {0} 對應多個範本，無法判斷要執行的範本。</value></data>
   <data name="所选本地流程无法读取，请在流程模板管理器中核对后重新选择。" xml:space="preserve"><value>無法讀取所選的本機流程，請在流程範本管理員中核對後重新選取。</value></data>
   <data name="所选流程模板已不存在或无法识别，已保留原画布。请重新选择。" xml:space="preserve"><value>所選流程範本已不存在或無法辨識，已保留原畫布。請重新選取。</value></data>
-  <data name="诊断选中事故" xml:space="preserve"><value>診斷選取的事件</value></data>
   <data name="模板读取失败" xml:space="preserve"><value>無法讀取範本</value></data>
   <data name="无法核对上游图像 {0} 的文件路径，已取消缓存清理。" xml:space="preserve"><value>無法核對上游影像 {0} 的檔案路徑，已取消快取清理。</value></data>
   <data name="CSV 保存目录" xml:space="preserve"><value>CSV 儲存資料夾</value></data>
@@ -8169,7 +8177,7 @@
   <data name="保存标定配置失败：{0}" xml:space="preserve"><value>無法儲存標定設定：{0}</value></data>
   <data name="设备标定配置已变更，请重新打开后编辑。" xml:space="preserve"><value>裝置標定設定已變更，請重新開啟後再編輯。</value></data>
   <data name="使用 ND" xml:space="preserve"><value>使用 ND</value></data>
-  <data name="清除此光谱仪保存的暗谱和自适应暗表，并关闭自动校零和自适应暗校正。" xml:space="preserve"><value>清除此光譜儀儲存的暗光譜和自適應暗表，並關閉自動校零和自適應暗校正。</value></data>
+  <data name="清除此光谱仪保存的实采暗谱和自适应暗表，保留勾选状态。" xml:space="preserve"><value>清除此光譜儀儲存的實測暗光譜和自適應暗表，保留勾選狀態。</value></data>
   <data name="遮光" xml:space="preserve"><value>遮光</value></data>
   <data name="按光闸配置遮光。此按钮只切换光路，不执行校零。" xml:space="preserve"><value>依照光閘設定遮光。此按鈕只切換光路，不執行校零。</value></data>
   <data name="通光" xml:space="preserve"><value>通光</value></data>
@@ -8205,7 +8213,6 @@
   <data name="部分校正资源或组导入失败，请查看失败项后重试。" xml:space="preserve"><value>部分校正資源或組匯入失敗，請檢視失敗項後重試。</value></data>
   <data name="光谱数据文件不存在：{0}" xml:space="preserve"><value>光譜資料檔案不存在：{0}</value></data>
   <data name="本地光谱流程不支持 {0}。" xml:space="preserve"><value>本地光譜流程不支援 {0}。</value></data>
-  <data name="光谱仪与流程批次所属的结果库不一致，请重新启动流程。" xml:space="preserve"><value>光譜儀與流程批次所屬的結果庫不一致，請重新啟動流程。</value></data>
   <data name="流程已停止，丢弃本地光谱结果。" xml:space="preserve"><value>流程已停止，丟棄本地光譜結果。</value></data>
   <data name="本地光谱仪未返回结果。" xml:space="preserve"><value>本地光譜儀未返回結果。</value></data>
   <data name="本地电机已解除使能，请先恢复使能再执行电机操作。" xml:space="preserve"><value>本地電機已解除使能，請先恢復使能再執行電機操作。</value></data>
@@ -8224,7 +8231,11 @@
   <data name="自动选择积分时间" xml:space="preserve"><value>自動選擇積分時間</value></data>
   <data name="按实际 ND 孔位选择标定；自动积分时联动 ND" xml:space="preserve"><value>按實際 ND 孔位選擇標定；自動積分時聯動 ND</value></data>
   <data name="测量前进行暗采集，请确保光路已遮光" xml:space="preserve"><value>測量前進行暗採集，請確保光路已遮光</value></data>
-  <data name="使用已初始化的自适应暗数据" xml:space="preserve"><value>使用已初始化的自適應暗資料</value></data>
+  <data name="使用已初始化的自适应暗数据" xml:space="preserve"><value>勾選後只能使用自適應暗表。未建表或積分時間超出範圍時，測量停止並提示原因。未勾選時優先查表，無法使用時改用實測暗光譜。</value></data>
+  <data name="尚未建立自适应暗表。请先执行“自适应校零”。" xml:space="preserve"><value>尚未建立自適應暗表。請先執行「自適應校零」。</value></data>
+  <data name="自适应暗表加载失败。请重新执行“自适应校零”。" xml:space="preserve"><value>自適應暗表載入失敗。請重新執行「自適應校零」。</value></data>
+  <data name="本次积分时间 {0} ms 超出自适应暗表范围 {1}–{2} ms。请调整积分时间，或扩大范围后重新执行“自适应校零”。" xml:space="preserve"><value>本次積分時間 {0} ms 超出自適應暗表範圍 {1}–{2} ms。請調整積分時間，或擴大範圍後重新執行「自適應校零」。</value></data>
+  <data name="自适应暗表有 {0} 个采样点，当前波长标定有 {1} 个点。请核对标定后重新执行“自适应校零”。" xml:space="preserve"><value>自適應暗表有 {0} 個取樣點，目前波長標定有 {1} 個點。請核對標定後重新執行「自適應校零」。</value></data>
   <data name="未打开时按当前设备配置连接本机光谱仪" xml:space="preserve"><value>未開啟時按當前裝置配置連線本機光譜儀</value></data>
   <data name="光通量/EQE" xml:space="preserve"><value>光通量/EQE</value></data>
   <data name="默认使用本次流程的上游源表电压、电流测量 EQE；也可关闭上游输入后手动填写。" xml:space="preserve"><value>預設使用本次流程的上游源表電壓、電流測量 EQE；也可關閉上游輸入後手動填寫。</value></data>
@@ -8545,6 +8556,12 @@
   <data name="ResultView_SpectrumTitle" xml:space="preserve"><value>光譜儀檢視設定</value></data>
   <data name="ResultView_SmuTitle" xml:space="preserve"><value>源表檢視設定</value></data>
   <data name="ResultView_InvalidField" xml:space="preserve"><value>請檢查標示的輸入欄位。</value></data>
+  <data name="Spectrum_ExposureStatus" xml:space="preserve"><value>曝光狀態</value></data>
+  <data name="Spectrum_OverexposureThreshold" xml:space="preserve"><value>IP 過曝閾值 (%)</value></data>
+  <data name="Spectrum_UnderexposureThreshold" xml:space="preserve"><value>IP 欠曝閾值 (%)</value></data>
+  <data name="Spectrum_InvalidExposureThresholds" xml:space="preserve"><value>兩個閾值均應在 0% 到 100% 之間，且欠曝閾值須低於過曝閾值。</value></data>
+  <data name="过曝" xml:space="preserve"><value>過曝</value></data>
+  <data name="欠曝" xml:space="preserve"><value>欠曝</value></data>
   <data name="Focus_Edit_Title" xml:space="preserve"><value>自動聚焦參數</value></data>
   <data name="Focus_Edit_Source" xml:space="preserve"><value>參數來源</value></data>
   <data name="Focus_Edit_Name" xml:space="preserve"><value>本機範本名稱</value></data>
@@ -8560,9 +8577,23 @@
   <data name="Focus_Edit_Evaluation" xml:space="preserve"><value>清晰度評估方式</value></data>
   <data name="Focus_Edit_Score" xml:space="preserve"><value>評估值下限</value></data>
   <data name="Focus_Edit_FitMode" xml:space="preserve"><value>擬合方式</value></data>
-  <data name="Focus_Edit_FitModeHint" xml:space="preserve"><value>本機「最大差異」對焦預設使用全部細掃點。局部模式使用最高點及其左右各兩點，鄰點不足或峰位超出相鄰兩點時保留實測最高點。</value></data>
+  <data name="Focus_Edit_FitModeHint" xml:space="preserve"><value>全區間對所有精掃點等權擬合。自適應小視窗從峰旁 5 點開始，必要時擴至 7、9 點。高斯加權使用全部精掃點，越靠近實測峰權重越大。</value></data>
   <data name="Focus_Edit_FitFullRange" xml:space="preserve"><value>全區間二次擬合</value></data>
-  <data name="Focus_Edit_FitLocalFive" xml:space="preserve"><value>局部 5 點二次擬合</value></data>
+  <data name="Focus_Edit_FitLocalFive" xml:space="preserve"><value>自適應小視窗二次擬合</value></data>
+  <data name="Focus_Edit_FitGaussian" xml:space="preserve"><value>高斯距離加權二次擬合</value></data>
+  <data name="Focus_Edit_Sigma" xml:space="preserve"><value>高斯寬度 σ（精掃步數）</value></data>
+  <data name="Focus_Edit_SigmaHint" xml:space="preserve"><value>σ 預設為 1 個精掃步長。減小 σ 更看重峰頂，增大 σ 會讓兩側遠處的點影響更大。</value></data>
+  <data name="Focus_Edit_InvalidSigma" xml:space="preserve"><value>高斯寬度 σ 必須大於 0。</value></data>
+  <data name="Focus_Edit_Help" xml:space="preserve"><value>自動聚焦原理</value></data>
+  <data name="Focus_Edit_FindMaxDiffHelp" xml:space="preserve"><value>先按粗定位步進掃描馬達範圍，再在粗掃最高分左右各一個粗步內精掃。只用精掃資料擬合峰位，最終實拍分須高於評價值下限。</value></data>
+  <data name="Focus_Edit_FindMaxSearchHelp" xml:space="preserve"><value>先粗掃，再圍繞目前最高分縮小範圍，逐輪減小步長，直到用停止步長掃完。取實測分最高的位置。</value></data>
+  <data name="Focus_Edit_FindDichotomyHelp" xml:space="preserve"><value>從目前位置開始試探，評分上升就繼續前進。評分未上升或到達邊界時反向並將步長減半，達到停止步長後取實測最高分。</value></data>
+  <data name="Focus_Edit_ScoreHelp" xml:space="preserve"><value>Variance 衡量灰階的分散程度。&#xA;Tenengrad 取水平和垂直 Sobel 梯度平方和的均值。&#xA;Laplace 取二階差分絕對值的均值。&#xA;CalResol 取最亮和最暗各 1% 像素的均值之差除以兩者之和。各演算法的評分尺度不同。</value></data>
+  <data name="Focus_Edit_FitHelp" xml:space="preserve"><value>全區間（預設）用全部精掃點等權擬合一條拋物線。&#xA;自適應小視窗先取峰旁 5 點，靠邊時平移視窗。峰形不清時用已有的 7、9 點依次重試。&#xA;高斯距離加權使用全部精掃點，按距實測峰的距離降低權重。σ 越小，遠處的點影響越小。&#xA;後兩種方式遇到端點峰時直接選中並標記邊界，不向外推算。</value></data>
+  <data name="Focus_Edit_VerificationHelp" xml:space="preserve"><value>有效的擬合峰位會複拍一次。複拍分提高或降幅在擬合評分容差（目前 {0}%）內且高於下限時採用擬合位置。容差為 0 時只接受更高分。其餘情況保留精掃最高分位置。</value></data>
+  <data name="Focus_Edit_Duration" xml:space="preserve"><value>預計對焦 {0:0.0}–{1:0.0} 秒（參考最近 {2} 次成功記錄）</value></data>
+  <data name="Focus_Edit_DurationHint" xml:space="preserve"><value>同一相機、同一評價方式最近最多 5 次成功對焦的單點平均耗時，取中位數乘預計取樣點數。曝光時間、馬達速度變化會影響估算。</value></data>
+  <data name="Focus_Edit_TimeoutWarning" xml:space="preserve"><value>　可能超過總逾時</value></data>
   <data name="Focus_Edit_InvalidFitMode" xml:space="preserve"><value>請選擇有效的對焦擬合方式。</value></data>
   <data name="Focus_Edit_FitTolerance" xml:space="preserve"><value>擬合評分容差（%）</value></data>
   <data name="Focus_Edit_FitToleranceHint" xml:space="preserve"><value>允許擬合點實拍分數低於細掃最高分的百分比。設為 0 時只接受更高分。</value></data>
@@ -8586,7 +8617,7 @@
   <data name="Focus_Edit_LinkedRule" xml:space="preserve"><value>精定位步進沿用擺動步長與縮減係數的乘積，最小移動 1 步。停止步長只影響微對焦。</value></data>
   <data name="Focus_Edit_ManualRule" xml:space="preserve"><value>手動填寫的精定位步進只用於最大差異搜尋，微對焦仍使用進階參數。</value></data>
   <data name="Focus_Edit_Estimate" xml:space="preserve"><value>預計取樣　粗掃 {0} 點　精掃 {1} 點　擬合複測 0–1 次</value></data>
-  <data name="Focus_Edit_Summary" xml:space="preserve"><value>總逾時 {0} 秒　微對焦起步 {1}</value></data>
+  <data name="Focus_Edit_Summary" xml:space="preserve"><value>微對焦起步 {0}</value></data>
   <data name="Focus_Edit_Variable" xml:space="preserve"><value>實際取樣點數取決於粗掃峰位與步進取整。</value></data>
   <data name="Focus_Edit_Dichotomy" xml:space="preserve"><value>從目前位置找峰，改變方向時步長減半。</value></data>
   <data name="Focus_Edit_MaxSearch" xml:space="preserve"><value>從較近一端掃描，在最佳位置附近逐輪縮小步長。</value></data>
@@ -8626,4 +8657,99 @@
   <data name="Camera_HikIpFailed" xml:space="preserve"><value>相機 {0} 自動調整 IP 未完成，請在海康 MVS 中檢查位址。{1}</value></data>
   <data name="Camera_HikIpUnverified" xml:space="preserve"><value>未能確認相機已使用新位址 {0}。</value></data>
   <data name="Camera_HikIpConflict" xml:space="preserve"><value>無法確認候選位址可用，或相機、網卡資訊已變更。未執行改址。</value></data>
+  <data name="Camera_LicenseExpiredTitle" xml:space="preserve"><value>相機授權已到期</value></data>
+  <data name="Camera_LicenseExpiringTitle" xml:space="preserve"><value>相機授權即將到期</value></data>
+  <data name="Camera_LicenseRenewalHint" xml:space="preserve"><value>請將相機 SN 或此視窗的照片傳給技術支援，申請續期。</value></data>
+  <data name="Camera_LicenseExpiryTime" xml:space="preserve"><value>到期時間</value></data>
+  <data name="Camera_LicenseValidity" xml:space="preserve"><value>有效期</value></data>
+  <data name="Camera_LicenseCameraSn" xml:space="preserve"><value>相機 SN</value></data>
+  <data name="Camera_LicenseScanSn" xml:space="preserve"><value>掃碼取得 SN</value></data>
+  <data name="Camera_LicenseCopySn" xml:space="preserve"><value>複製 SN</value></data>
+  <data name="Camera_LicenseSnCopied" xml:space="preserve"><value>已複製</value></data>
+  <data name="Camera_LicenseMissingSn" xml:space="preserve"><value>未取得相機 SN。請在實體相機管理中確認相機代碼，聯絡技術支援續期。</value></data>
+  <data name="未提交计算，请检查参数。" xml:space="preserve"><value>未提交計算，請檢查參數。</value></data>
+  <data name="等待算法服务响应超时。" xml:space="preserve"><value>等待演算法服務回應逾時。</value></data>
+  <data name="服务算法计算失败。" xml:space="preserve"><value>服務演算法計算失敗。</value></data>
+  <data name="服务已响应。" xml:space="preserve"><value>服務已回應。</value></data>
+  <data name="服务未返回可查询的结果编号。" xml:space="preserve"><value>服務未回傳可查詢的結果編號。</value></data>
+  <data name="结果 #{0} 暂时无法读取，请在算法历史中查看。" xml:space="preserve"><value>結果 #{0} 暫時無法讀取，請在演算法歷史中查看。</value></data>
+  <data name="结果 #{0}  ·  {1} ms" xml:space="preserve"><value>結果 #{0}  ·  {1} ms</value></data>
+  <data name="平均" xml:space="preserve"><value>平均</value></data>
+  <data name="未能读取 MTF 测量值，请检查结果文件。" xml:space="preserve"><value>未能讀取 MTF 測量值，請檢查結果檔案。</value></data>
+  <data name="完整结果请在算法历史中查看。" xml:space="preserve"><value>完整結果請在演算法歷史中查看。</value></data>
+  <data name="仅显示前 100 项，完整结果请在算法历史中查看。" xml:space="preserve"><value>僅顯示前 100 項，完整結果請在演算法歷史中查看。</value></data>
+  <data name="选择模板，自动带入原文件" xml:space="preserve"><value>選擇範本，自動帶入原檔案</value></data>
+  <data name="从模板带入或手动选择 .dat / .json 文件" xml:space="preserve"><value>從範本帶入或手動選擇 .dat / .json 檔案</value></data>
+  <data name="采集前请在设备面板确认 ND 档位。" xml:space="preserve"><value>擷取前請在裝置面板確認 ND 檔位。</value></data>
+  <data name="切换模式会清空本次测量数据。" xml:space="preserve"><value>切換模式會清空本次量測資料。</value></data>
+  <data name="{0} · 测量数据" xml:space="preserve"><value>{0} · 量測資料</value></data>
+  <data name="转到 {0} →" xml:space="preserve"><value>前往 {0} →</value></data>
+  <data name="请先选择校正模板或原校正文件" xml:space="preserve"><value>請先選擇校正範本或原校正檔案</value></data>
+  <data name="相机取图需要选择相机和校正模板" xml:space="preserve"><value>相機取圖需要選擇相機和校正範本</value></data>
+  <data name="请先选择相机。" xml:space="preserve"><value>請先選擇相機。</value></data>
+  <data name="请选择光谱仪。" xml:space="preserve"><value>請選擇光譜儀。</value></data>
+  <data name="选择校正模板" xml:space="preserve"><value>選擇校正範本</value></data>
+  <data name="已录入相机数值" xml:space="preserve"><value>已輸入相機數值</value></data>
+  <data name="为 {0} 取图或导入图像" xml:space="preserve"><value>為 {0} 取圖或匯入影像</value></data>
+  <data name="校正模板可带入原文件，也可以从本地选择文件。" xml:space="preserve"><value>校正範本可帶入原檔案，也可以從本機選擇檔案。</value></data>
+  <data name="重新取图或导入将替换当前相机数值。" xml:space="preserve"><value>重新取圖或匯入將取代目前的相機數值。</value></data>
+  <data name="在图像上拖动绘制 POI，或应用下方的 POI 模板。" xml:space="preserve"><value>在影像上拖曳繪製 POI，或套用下方的 POI 範本。</value></data>
+  <data name="待复核：{0}" xml:space="preserve"><value>待複核：{0}</value></data>
+  <data name="更换原文件会清空所有色块的相机数据。" xml:space="preserve"><value>更換原檔案會清空所有色塊的相機資料。</value></data>
+  <data name="选择原校正文件后，即可取图或导入图像。" xml:space="preserve"><value>選擇原校正檔案後，即可取圖或匯入影像。</value></data>
+  <data name="可另存为新文件，或替换原文件并重启服务。" xml:space="preserve"><value>可另存為新檔案，或取代原檔案並重新啟動服務。</value></data>
+  <data name="数据已齐全，请核对后计算校正。" xml:space="preserve"><value>資料已齊全，請核對後計算校正。</value></data>
+  <data name="{0} 数据已齐全，可继续测量 {1}。" xml:space="preserve"><value>{0} 資料已齊全，可繼續量測 {1}。</value></data>
+  <data name="请检查测量数据中的输入。" xml:space="preserve"><value>請檢查量測資料中的輸入。</value></data>
+  <data name="采集光谱、选择已有记录或直接录入光谱数值。" xml:space="preserve"><value>擷取光譜、選擇已有記錄或直接輸入光譜數值。</value></data>
+  <data name="取图、导入图像或直接录入相机数值。" xml:space="preserve"><value>取圖、匯入影像或直接輸入相機數值。</value></data>
+  <data name="相机 · {0}" xml:space="preserve"><value>相機 · {0}</value></data>
+  <data name="光谱 · {0}" xml:space="preserve"><value>光譜 · {0}</value></data>
+  <data name="相机 · 待绘制 POI" xml:space="preserve"><value>相機 · 待繪製 POI</value></data>
+  <data name="相机 · 待取图或录入" xml:space="preserve"><value>相機 · 待取圖或輸入</value></data>
+  <data name="光谱 · 待采集或录入" xml:space="preserve"><value>光譜 · 待擷取或輸入</value></data>
+  <data name="UserCalibration_Capture" xml:space="preserve"><value>相機取圖</value></data>
+  <data name="UserCalibration_Import" xml:space="preserve"><value>影像匯入</value></data>
+  <data name="UserCalibration_Latest" xml:space="preserve"><value>匯入最新影像</value></data>
+  <data name="UserCalibration_Recent" xml:space="preserve"><value>最近影像</value></data>
+  <data name="选择相机" xml:space="preserve"><value>選擇相機</value></data>
+  <data name="四色文件（a…i）" xml:space="preserve"><value>四色檔案（a…i）</value></data>
+  <data name="多色文件（Gain / pa）" xml:space="preserve"><value>多色檔案（Gain / pa）</value></data>
+  <data name="手动值" xml:space="preserve"><value>手動值</value></data>
+  <data name="{0} · 中心 ({1}, {2}) · {3} × {4} px" xml:space="preserve"><value>{0} · 中心 ({1}, {2}) · {3} × {4} px</value></data>
+  <data name="尚未绘制" xml:space="preserve"><value>尚未繪製</value></data>
+  <data name="IP {0:F2}% · 合格" xml:space="preserve"><value>IP {0:F2}% · 合格</value></data>
+  <data name="IP {0:F2}% · 待复核" xml:space="preserve"><value>IP {0:F2}% · 待複核</value></data>
+  <data name="IP 未知" xml:space="preserve"><value>IP 未知</value></data>
+  <data name="缺少峰值 AD，无法判断光谱饱和度" xml:space="preserve"><value>缺少峰值 AD，無法判斷光譜飽和度</value></data>
+  <data name="IP {0:F2}% 偏低（要求 30%～95%），请增加积分时间或调整 ND 后重采" xml:space="preserve"><value>IP {0:F2}% 偏低（要求 30%～95%），請增加積分時間或調整 ND 後重新擷取</value></data>
+  <data name="IP {0:F2}% 偏高（要求 30%～95%），请降低积分时间或调整 ND 后重采" xml:space="preserve"><value>IP {0:F2}% 偏高（要求 30%～95%），請降低積分時間或調整 ND 後重新擷取</value></data>
+  <data name="相机 · 检查输入" xml:space="preserve"><value>相機 · 檢查輸入</value></data>
+  <data name="相机 · 待取图" xml:space="preserve"><value>相機 · 待取圖</value></data>
+  <data name="相机 · 手动" xml:space="preserve"><value>相機 · 手動</value></data>
+  <data name="相机 Y  {0:G6}" xml:space="preserve"><value>相機 Y  {0:G6}</value></data>
+  <data name="光谱 · 检查输入" xml:space="preserve"><value>光譜 · 檢查輸入</value></data>
+  <data name="光谱 · 待采集" xml:space="preserve"><value>光譜 · 待擷取</value></data>
+  <data name="光谱 · 手动" xml:space="preserve"><value>光譜 · 手動</value></data>
+  <data name="光谱 · 待复核" xml:space="preserve"><value>光譜 · 待複核</value></data>
+  <data name="光谱 Y  {0:G6}" xml:space="preserve"><value>光譜 Y  {0:G6}</value></data>
+  <data name="选择已有光谱…" xml:space="preserve"><value>選擇已有光譜…</value></data>
+  <data name="手动绘制" xml:space="preserve"><value>手動繪製</value></data>
+  <data name="相机图像与 POI" xml:space="preserve"><value>相機影像與 POI</value></data>
+  <data name="相机取图或导入图像" xml:space="preserve"><value>相機取圖或匯入影像</value></data>
+  <data name="上次区域 · ({0}, {1}) · {2} × {3} px" xml:space="preserve"><value>上次區域 · ({0}, {1}) · {2} × {3} px</value></data>
+  <data name="已用上次的 POI 重新测量，请核对位置。" xml:space="preserve"><value>已用上次的 POI 重新量測，請核對位置。</value></data>
+  <data name="上次区域与当前图像不匹配，请重新绘制 POI。" xml:space="preserve"><value>上次區域與目前影像不符，請重新繪製 POI。</value></data>
+  <data name="取图或导入后自动应用 POI 模板“{0}”。" xml:space="preserve"><value>取圖或匯入後自動套用 POI 範本「{0}」。</value></data>
+  <data name="图像尺寸相同时将自动使用上次的 POI。" xml:space="preserve"><value>影像尺寸相同時將自動使用上次的 POI。</value></data>
+  <data name="Spectrum_CalculateIntegrationTime" xml:space="preserve"><value>按目前光路計算一次積分時間並填入。請先確認通光。</value></data>
+  <data name="参考跨度 (px)" xml:space="preserve"><value>參考跨度 (px)</value></data>
+  <data name="标定角度 (°)" xml:space="preserve"><value>標定角度 (°)</value></data>
+  <data name="FovDist 为标定角度对应的像素跨度，默认 9410。请使用同一相机和镜头的标定值。" xml:space="preserve"><value>FovDist 為標定角度對應的像素跨度，預設為 9410。請使用同一相機和鏡頭的標定值。</value></data>
+  <data name="cameraDegrees 为参考跨度对应的标定角度，默认 74.2°，应大于 0° 且小于 180°。" xml:space="preserve"><value>cameraDegrees 為參考跨度對應的標定角度，預設為 74.2°，應大於 0° 且小於 180°。</value></data>
+  <data name="四角模式保持原有计算。轮廓模式测量中心水平和垂直跨度，四个折角清晰时连接相对折角，否则沿两条中心斜线测量。" xml:space="preserve"><value>四角模式保持原有計算。輪廓模式測量中心水平和垂直跨度，四個折角清晰時連接相對折角，否則沿兩條中心斜線測量。</value></data>
+  <data name="已移除 {0} 个越界或尺寸无效的测量区域。" xml:space="preserve"><value>已移除 {0} 個越界或尺寸無效的量測區域。</value></data>
+  <data name="普通模板中，四边形布点达到 10000 点时按整组显示，可整组排序、删除和撤销。" xml:space="preserve"><value>一般模板中的四邊形布點達到 10000 點時會整組顯示，可整組排序、刪除和復原。</value></data>
+  <data name="点阵浮层不支持逐点变换，请调整布点参数后重新生成。" xml:space="preserve"><value>點陣浮層不支援逐點變換，請調整布點參數後重新產生。</value></data>
+  <data name="点阵中的 {0} 超出图像范围，请调整布点区域后重新生成。" xml:space="preserve"><value>點陣中的 {0} 超出影像範圍，請調整布點區域後重新產生。</value></data>
 </root>

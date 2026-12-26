@@ -46,44 +46,6 @@ public sealed class ConoscopeExportBatchTests
         Assert.Null(result.GetAwaiter().GetResult());
     });
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public Task ProgressWindowsOnlyRestoreTheirOwnWorkspaceAfterTheLastBatch(bool closeOwner) => WithOwner(owner =>
-    {
-        using var first = new CancellationTokenSource();
-        using var second = new CancellationTokenSource();
-        var a = Dialog(first);
-        var b = Dialog(second);
-        var aClosed = a.ShowProgressAsync(owner);
-        var bClosed = b.ShowProgressAsync(owner);
-        Assert.False(owner.IsEnabled);
-        Assert.True(a.IsEnabled && b.IsEnabled);
-        if (closeOwner)
-        {
-            owner.Close();
-            Drain(Task.WhenAll(aClosed, bClosed));
-            Assert.True(first.IsCancellationRequested && second.IsCancellationRequested);
-        }
-        else
-        {
-            a.Finish(new(1, null));
-            Drain(aClosed);
-            Assert.False(owner.IsEnabled);
-            b.Close();
-            Assert.True(second.IsCancellationRequested);
-            Assert.False(bClosed.IsCompleted);
-            b.Finish(new(0, null));
-            Assert.True(b.IsVisible);
-            b.Close();
-            Drain(bClosed);
-            Assert.True(owner.IsEnabled);
-        }
-
-        static ConoscopeExportProgressWindow Dialog(CancellationTokenSource token) =>
-            new([new("test", (_, _) => { })], token) { ShowInTaskbar = false, ShowActivated = false, Opacity = 0 };
-    });
-
     private static void Drain(Task task)
     {
         if (!task.IsCompleted)

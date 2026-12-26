@@ -7,6 +7,8 @@ using FlowEngineLib.Algorithm;
 using OpenCvSharp;
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -164,30 +166,79 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             return bitmap;
         }
 
-        public bool Show(ImageView view, bool copyBitmap = true, bool fitToView = false)
+        private PoiMeasurementBuffer? CreateMeasurement(out CVCIEFile? xyz)
         {
+            xyz = CieData.Length == 0 ? null : new CVCIEFile
+            {
+                Cols = Metadata.Width, Rows = Metadata.Height, Bpp = Metadata.CieBpp,
+                Channels = CieData.Length / checked(Metadata.Width * Metadata.Height * (Metadata.CieBpp / 8)),
+                FileExtType = CVType.CIE, Data = CieData,
+            };
+            return xyz != null ? new PoiMeasurementBuffer(xyz.Data, xyz.Cols, xyz.Rows, xyz.Bpp, xyz.Channels) : CreateReplayMeasurement();
+        }
+
+        public async Task<bool> ShowAsync(ImageView view, bool copyBitmap = true, bool fitToView = false, CancellationToken cancellationToken = default)
+        {
+            if (cancellationToken.IsCancellationRequested) return false;
+            // Supersede an unfinished history open, but keep a completed frame and its measurements together until the replacement is ready.
+            if (!view.ImageOpenCompletion.IsCompleted) view.ReleaseImageContent();
             bool empty = view.ViewBitmapSource == null;
-            string? userSelectedLayerId = empty ? null : view.UserSelectedLayerId;
+            var openers = view.IEditorToolFactory.IImageOpens;
+            CVRawOpen? rawOpener = openers.GetValueOrDefault(".cvraw") as CVRawOpen ?? openers.GetValueOrDefault(".cvcie") as CVRawOpen;
+            PoiMeasurementBuffer? measurement = null;
+            CvRawLayerController? controller = null;
+            try
+            {
+                WriteableBitmap? display = null;
+                if (rawOpener != null && Metadata.Width == Bitmap.PixelWidth && Metadata.Height == Bitmap.PixelHeight
+                    && Metadata.SourceBpp is 8 or 16 && Metadata.Channels is 1 or 3)
+                {
+                    long version = view.ContentVersion;
+                    var fileOpen = view.ImageOpenCompletion;
+                    measurement = CreateMeasurement(out var xyz);
+                    controller = CvRawLayerController.CreateCapturedRaw(view, this, xyz, measurement?.RawSource);
+                    display = await controller.PrepareCaptureTrueColorAsync(cancellationToken);
+                    if (cancellationToken.IsCancellationRequested || view.ContentVersion != version
+                        || !ReferenceEquals(view.ImageOpenCompletion, fileOpen)) return false;
+                }
+
+                display ??= copyBitmap ? new WriteableBitmap(Bitmap) : Bitmap;
+                bool published = false;
+                using var publication = view.BeginImageContentPublication(() => published);
+                if (!PublishBitmap(view, display)) return false;
+                if (controller != null)
+                {
+                    if (!rawOpener!.TryAttachCapturedRaw(view, this, measurement, controller)) return false;
+                    // The opener and the view now own the measurement buffer and the layer controller.
+                    measurement = null;
+                    controller = null;
+                }
+                if (fitToView) view.UpdateLayout();
+                if (empty || fitToView) view.UpdateZoomAndScale();
+                view.SetImageParameterRecord(Parameters);
+                published = true;
+                return true;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return false; }
+            finally
+            {
+                controller?.Dispose();
+                measurement?.Dispose();
+            }
+        }
+
+        private static bool PublishBitmap(ImageView view, WriteableBitmap display)
+        {
             view.ReleaseImageContent();
             view.IEditorToolFactory.ApplyImageOpenTools(null);
             view.SetLayerController(null);
             view.Config.ClearProperties();
-            WriteableBitmap display = copyBitmap ? new WriteableBitmap(Bitmap) : Bitmap;
             long revision = view.ImageRevision;
             long contentVersion = view.ContentVersion;
             var fileOpen = view.ImageOpenCompletion;
             view.OpenImage(display);
-            if (!view.IsCurrentImageRevision(revision + 1) || view.ContentVersion != contentVersion + 1
-                || !ReferenceEquals(view.ViewBitmapSource, display) || !ReferenceEquals(view.ImageOpenCompletion, fileOpen)) return false;
-            var openers = view.IEditorToolFactory.IImageOpens;
-            CVRawOpen? rawOpener = openers.GetValueOrDefault(".cvraw") as CVRawOpen ?? openers.GetValueOrDefault(".cvcie") as CVRawOpen;
-            if (Metadata.Width == Bitmap.PixelWidth && Metadata.Height == Bitmap.PixelHeight
-                && Metadata.SourceBpp is 8 or 16 && Metadata.Channels is 1 or 3 && rawOpener != null
-                && !rawOpener.TryAttachCapturedRaw(view, this, userSelectedLayerId)) return false;
-            if (fitToView) view.UpdateLayout();
-            if (empty || fitToView) view.UpdateZoomAndScale();
-            view.SetImageParameterRecord(Parameters);
-            return true;
+            return view.IsCurrentImageRevision(revision + 1) && view.ContentVersion == contentVersion + 1
+                && ReferenceEquals(view.ViewBitmapSource, display) && ReferenceEquals(view.ImageOpenCompletion, fileOpen);
         }
     }
 }

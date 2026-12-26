@@ -4,10 +4,8 @@ using ColorVision.Engine;
 using System;
 using System.Collections.Specialized;
 using System.ComponentModel;
-using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -17,24 +15,6 @@ using EngineResources = ColorVision.Engine.Properties.Resources;
 
 namespace ColorVision.Database
 {
-    public sealed class SqlFileNameWithoutExtensionConverter : IValueConverter
-    {
-        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-        {
-            if (value is not string fileName)
-                return string.Empty;
-
-            return string.Equals(Path.GetExtension(fileName), ".sql", StringComparison.OrdinalIgnoreCase)
-                ? Path.GetFileNameWithoutExtension(fileName)
-                : fileName;
-        }
-
-        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
-        {
-            throw new NotSupportedException();
-        }
-    }
-
     public class ExportMySqlTool : MenuItemBase
     {
         public override string OwnerGuid => MenuItemConstants.View;
@@ -54,133 +34,178 @@ namespace ColorVision.Database
     /// </summary>
     public partial class MySqlToolWindow : Window
     {
-        private ICollectionView? _backupsView;
-        private GridViewColumnHeader? _sortedHeader;
-        private object? _sortedHeaderContent;
+        private ListCollectionView _backupsView = null!;
+        private ListBoxItem? _renameItem;
+        private string _sortProperty = nameof(MysqlBack.CreationTime);
         private ListSortDirection _sortDirection = ListSortDirection.Descending;
 
         public static MySqlControl MySqlControl => MySqlControl.GetInstance();
+
         public MySqlToolWindow()
         {
             InitializeComponent();
             this.ApplyCaption();
         }
 
-        private void Window_Initialized(object sender, System.EventArgs e)
+        private void Window_Initialized(object sender, EventArgs e)
         {
             var manager = MySqlLocalServicesManager.GetInstance();
-            this.DataContext = manager;
-
-            _backupsView = new ListCollectionView(manager.Backups);
-            _backupsView.Filter = item => item is MysqlBack backup && IsSqlBackup(backup.FilePath);
-            listView1.ItemsSource = _backupsView;
-            ApplySort(CreationTimeColumnHeader, nameof(MysqlBack.CreationTime), ListSortDirection.Descending);
-
-            listView1.CommandBindings.Add(new CommandBinding(ApplicationCommands.Copy, (s, e) => 
+            DataContext = manager;
+            _backupsView = new ListCollectionView(manager.Backups)
             {
-                if (listView1.SelectedItem is not MysqlBack selectedBackup)
-                    return;
+                Filter = item => item is MysqlBack backup && IsSqlBackup(backup.FilePath)
+            };
+            BackupList.ItemsSource = _backupsView;
+            ApplySort();
 
-                var selectedFilePath = selectedBackup.FilePath;
-                StringCollection paths = new();
-                paths.Add(selectedFilePath);
-                Clipboard.SetFileDropList(paths);
+            void CanUseFile(object sender, CanExecuteRoutedEventArgs e) =>
+                e.CanExecute = _renameItem == null && BackupList.SelectedItem is MysqlBack;
 
-            }, (s, e) => { e.CanExecute = listView1.SelectedItem is MysqlBack; }));
-
-            listView1.CommandBindings.Add(new CommandBinding(ApplicationCommands.Delete, (s, e) => 
+            BackupList.CommandBindings.Add(new CommandBinding(ApplicationCommands.Copy, (_, _) =>
             {
-                if (listView1.SelectedItem is not MysqlBack selectedBackup)
-                    return;
+                if (BackupList.SelectedItem is MysqlBack backup)
+                    Clipboard.SetFileDropList(new StringCollection { backup.FilePath });
+            }, CanUseFile));
 
-                manager.Backups.Remove(selectedBackup);
-                File.Delete(selectedBackup.FilePath);
-            }, (s, e) => { e.CanExecute = listView1.SelectedItem is MysqlBack; }));
+            BackupList.CommandBindings.Add(new CommandBinding(ApplicationCommands.Delete, (_, _) =>
+            {
+                if (BackupList.SelectedItem is not MysqlBack backup) return;
+                File.Delete(backup.FilePath);
+                manager.Backups.Remove(backup);
+            }, CanUseFile));
         }
 
-        private static bool IsSqlBackup(string filePath)
+        private static bool IsSqlBackup(string filePath) =>
+            string.Equals(Path.GetExtension(filePath), ".sql", StringComparison.OrdinalIgnoreCase);
+
+        private void Sort_Click(object sender, RoutedEventArgs e)
         {
-            return string.Equals(Path.GetExtension(filePath), ".sql", StringComparison.OrdinalIgnoreCase);
+            if (sender is not Button { Tag: string propertyName }) return;
+            _sortDirection = _sortProperty == propertyName && _sortDirection == ListSortDirection.Ascending
+                ? ListSortDirection.Descending : ListSortDirection.Ascending;
+            _sortProperty = propertyName;
+            ApplySort();
         }
 
-        private void GridViewColumnHeader_Click(object sender, RoutedEventArgs e)
+        private void ApplySort()
         {
-            if (sender is not GridViewColumnHeader header || header.Tag is not string propertyName)
+            using (_backupsView.DeferRefresh())
+            {
+                _backupsView.SortDescriptions.Clear();
+                _backupsView.SortDescriptions.Add(new SortDescription(_sortProperty, _sortDirection));
+            }
+
+            string arrow = _sortDirection == ListSortDirection.Ascending ? " ↑" : " ↓";
+            TimeSort.Content = EngineResources.CreateDate + (_sortProperty == nameof(MysqlBack.CreationTime) ? arrow : "");
+            NameSort.Content = EngineResources.FileName_Mysql + (_sortProperty == nameof(MysqlBack.Name) ? arrow : "");
+        }
+
+        private void BackupItem_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            // Buttons consume MouseDown before ListBoxItem handles it. Select the
+            // visible file first, including right-clicks and the rename action.
+            if (sender is ListBoxItem item) item.IsSelected = true;
+        }
+
+        private void BackupList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_renameItem != null && _renameItem.Content != BackupList.SelectedItem)
+                EndRename();
+        }
+
+        private void BackupList_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.F2 && BackupList.SelectedItem is MysqlBack backup)
+                BeginRename(backup);
+            else if (e.Key == Key.Escape && _renameItem != null)
+                EndRename();
+            else
                 return;
-
-            var direction = _sortedHeader == header && _sortDirection == ListSortDirection.Ascending
-                ? ListSortDirection.Descending
-                : ListSortDirection.Ascending;
-            ApplySort(header, propertyName, direction);
-        }
-
-        private void ApplySort(GridViewColumnHeader header, string propertyName, ListSortDirection direction)
-        {
-            if (_backupsView == null)
-                return;
-
-            if (_sortedHeader != null)
-                _sortedHeader.Content = _sortedHeaderContent;
-
-            _backupsView.SortDescriptions.Clear();
-            _backupsView.SortDescriptions.Add(new SortDescription(propertyName, direction));
-
-            _sortedHeader = header;
-            _sortedHeaderContent = header.Content;
-            _sortDirection = direction;
-            header.Content = $"{_sortedHeaderContent} {(direction == ListSortDirection.Ascending ? "▲" : "▼")}";
+            e.Handled = true;
         }
 
         private void RenameBackup_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is FrameworkElement { Tag: MysqlBack backup })
-                RenameBackup(backup);
+            if (sender is FrameworkElement { DataContext: MysqlBack backup })
+                BeginRename(backup);
         }
 
-        private void ListView1_KeyDown(object sender, KeyEventArgs e)
+        private void BeginRename(MysqlBack backup)
         {
-            if (e.Key != Key.F2 || listView1.SelectedItem is not MysqlBack backup)
+            BackupList.SelectedItem = backup;
+            if (_renameItem != null || BackupList.ItemContainerGenerator.ContainerFromItem(backup) is not ListBoxItem item)
                 return;
-
-            e.Handled = true;
-            RenameBackup(backup);
+            _renameItem = item;
+            // A sort refresh replaces the ListBoxItem that owns the edit buffer.
+            TimeSort.IsEnabled = NameSort.IsEnabled = false;
+            item.ContextMenu = null;
+            item.ContentTemplate = (DataTemplate)FindResource("BackupRename");
+            BackupList.ScrollIntoView(backup);
         }
 
-        private void RenameBackup(MysqlBack backup)
+        private void RenameInput_Loaded(object sender, RoutedEventArgs e)
         {
-            string proposedName = Path.GetFileNameWithoutExtension(backup.Name);
-            while (true)
+            if (sender is not TextBox { DataContext: MysqlBack backup } input) return;
+            input.Text = Path.GetFileNameWithoutExtension(backup.Name);
+            input.Focus();
+            input.SelectAll();
+        }
+
+        private void RenameInput_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter || sender is not TextBox input) return;
+            e.Handled = true;
+            SaveRename(input);
+        }
+
+        private void SaveRename_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button { CommandParameter: TextBox input }) SaveRename(input);
+        }
+
+        private void CancelRename_Click(object sender, RoutedEventArgs e) => EndRename();
+
+        private void EndRename()
+        {
+            if (_renameItem is not { } item) return;
+            _renameItem = null;
+            TimeSort.IsEnabled = NameSort.IsEnabled = true;
+            item.ClearValue(ContentControl.ContentTemplateProperty);
+            item.ClearValue(ContextMenuProperty);
+            if (item.IsSelected) item.Focus();
+        }
+
+        private void SaveRename(TextBox input)
+        {
+            if (input.DataContext is not MysqlBack backup || _renameItem?.Content != backup) return;
+            if (!TryGetRenameTarget(backup, input.Text, out string targetPath, out string error))
             {
-                string? input = ShowRenameDialog(proposedName);
-                if (input == null)
-                    return;
+                MessageBox.Show(this, error, EngineLocalization.Get("重命名备份"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                input.Focus();
+                return;
+            }
 
-                if (!TryGetRenameTarget(backup, input, out string targetPath, out string validationError))
-                {
-                    MessageBox.Show(this, validationError, EngineLocalization.Get("重命名备份"), MessageBoxButton.OK, MessageBoxImage.Warning);
-                    proposedName = input;
-                    continue;
-                }
+            string sourcePath = Path.GetFullPath(backup.FilePath);
+            if (string.Equals(sourcePath, targetPath, StringComparison.Ordinal))
+            {
+                EndRename();
+                return;
+            }
 
-                string sourcePath = Path.GetFullPath(backup.FilePath);
-                if (string.Equals(sourcePath, targetPath, StringComparison.Ordinal))
-                    return;
-
-                try
-                {
-                    File.Move(sourcePath, targetPath);
-                    backup.FilePath = targetPath;
-                    backup.Name = Path.GetFileName(targetPath);
-                    _backupsView?.Refresh();
-                    listView1.SelectedItem = backup;
-                    listView1.ScrollIntoView(backup);
-                    return;
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
-                {
-                    MessageBox.Show(this, EngineLocalization.Format($"重命名失败：{ex.Message}"), EngineLocalization.Get("重命名备份"), MessageBoxButton.OK, MessageBoxImage.Error);
-                    return;
-                }
+            try
+            {
+                File.Move(sourcePath, targetPath);
+                backup.FilePath = targetPath;
+                backup.Name = Path.GetFileName(targetPath);
+                EndRename();
+                _backupsView.Refresh();
+                BackupList.SelectedItem = backup;
+                BackupList.ScrollIntoView(backup);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                MessageBox.Show(this, EngineLocalization.Format($"重命名失败：{ex.Message}"), EngineLocalization.Get("重命名备份"), MessageBoxButton.OK, MessageBoxImage.Error);
+                input.Focus();
             }
         }
 
@@ -270,77 +295,9 @@ namespace ColorVision.Database
             }
         }
 
-        private string? ShowRenameDialog(string currentName)
-        {
-            var dialog = new Window
-            {
-                Owner = this,
-                Title = EngineLocalization.Get("重命名备份"),
-                ShowInTaskbar = false,
-                SizeToContent = SizeToContent.WidthAndHeight,
-                ResizeMode = ResizeMode.NoResize,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Background = TryFindResource("GlobalBackground") as System.Windows.Media.Brush
-            };
-
-            var panel = new StackPanel { Margin = new Thickness(16) };
-            panel.Children.Add(new TextBlock { Text = EngineLocalization.Get("备份名称（无需输入 .sql）："), Margin = new Thickness(0, 0, 0, 8) });
-            var textBox = new TextBox { Text = currentName, MinWidth = 360, Margin = new Thickness(0, 0, 0, 12) };
-            panel.Children.Add(textBox);
-
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-            var okButton = new Button { Content = EngineLocalization.Get("确定"), IsDefault = true, MinWidth = 72, Margin = new Thickness(0, 0, 8, 0) };
-            okButton.Click += (_, _) => dialog.DialogResult = true;
-            buttons.Children.Add(okButton);
-            buttons.Children.Add(new Button { Content = EngineLocalization.Get("取消"), IsCancel = true, MinWidth = 72 });
-            panel.Children.Add(buttons);
-
-            dialog.Content = panel;
-            dialog.ApplyCaption();
-            dialog.Loaded += (_, _) =>
-            {
-                textBox.Focus();
-                textBox.SelectAll();
-            };
-
-            return dialog.ShowDialog() == true ? textBox.Text : null;
-        }
-
         private void OpenCleanupWindow_Click(object sender, RoutedEventArgs e)
         {
             DatabaseCleanupWindow.OpenWindow();
-        }
-
-        private async void UpdateFlowNodes_Click(object sender, RoutedEventArgs e)
-        {
-            MySqlConfig config = MySqlDatabaseMaintenanceService.CloneConfig(MySqlSetting.Instance.MySqlConfig, MySqlSetting.Instance.MySqlConfig.Database);
-            var log = log4net.LogManager.GetLogger(typeof(MySqlToolWindow));
-            UpdateFlowNodesButton.IsEnabled = false;
-            UpdateFlowNodesStatus.Visibility = Visibility.Visible;
-            UpdateFlowNodesStatus.Text = EngineLocalization.Format($"正在更新数据库 {config.Database} 的流程节点，请稍候。");
-            try
-            {
-                string summary = await Task.Run(() => MySqlLocalServicesManager.RunDatabaseMaintenance(() =>
-                {
-                    string lastMessage = string.Empty;
-                    MySqlDatabaseMaintenanceService.UpdateRestoredFlowNodes(config, message =>
-                    {
-                        log.Info(message);
-                        lastMessage = message;
-                    });
-                    return lastMessage;
-                }));
-                UpdateFlowNodesStatus.Text = $"{config.Database}：{summary}\n{EngineLocalization.Get("重新加载流程后生效。")}";
-            }
-            catch (Exception ex)
-            {
-                log.Error("流程节点更新失败", ex);
-                UpdateFlowNodesStatus.Text = EngineLocalization.Format($"流程节点更新失败：{ex.Message}");
-            }
-            finally
-            {
-                UpdateFlowNodesButton.IsEnabled = true;
-            }
         }
 
         private async void InitializeTables_Click(object sender, RoutedEventArgs e)

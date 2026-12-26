@@ -8,6 +8,8 @@ using ColorVision.Engine.Services.POI;
 using ColorVision.Engine.Templates.POI;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Draw;
+using ColorVision.ImageEditor.Draw.Rasterized;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLightBeads;
 using ColorVision.ImageEditor.Output;
 using FlowEngineLib.Algorithm;
 using FlowEngineLib;
@@ -31,6 +33,42 @@ namespace ColorVision.UI.Tests;
 
 public sealed class LocalLightBeadsTests
 {
+    [Fact]
+    public Task BrightOnlyOverlayFitsMarkersWithoutMovingTheMeasurementPoints() => WpfTestHost.Invoke<Task>(async () =>
+    {
+        var previous = ConfigService.Instance;
+        try
+        {
+            TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
+            using var view = CalibratedRawDisplayTests.CreateView();
+            const int size = 72;
+            var pixels = new byte[size * size];
+            foreach (int y in new[] { 32, 39 })
+                for (int dy = -1; dy <= 1; dy++)
+                    Array.Fill(pixels, (byte)200, (y + dy) * size + 31, 3);
+            var source = new WriteableBitmap(size, size, 96, 96, PixelFormats.Gray8, null);
+            source.WritePixels(new Int32Rect(0, 0, size, size), pixels, size, 0);
+            view.SetImageSource(source, false, false);
+            var context = view.EditorContext;
+            var locator = new FindLightBeads(context.ProcessingContext, context.DrawEditorContext);
+            foreach (bool fit in new[] { true, false })
+            {
+                var config = new FindLightBeadsConfig { InspectDefects = false, AutoFitRadius = fit, Radius = 20, PoiDiameter = 3 };
+                await locator.ExecuteAsync(config, default, (_, _, _, _) => { });
+                var layer = Assert.Single(context.DrawCanvas.Visuals.OfType<RasterizedPoiLayer>());
+                Assert.Equal(new[] { new RasterizedPoiPoint(32, 32, "LED00001"), new RasterizedPoiPoint(32, 39, "LED00002") }, layer.Points.ToArray());
+                Assert.Equal(new Size(3, 3), layer.SampleSize);
+                var bitmap = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(layer);
+                var row = new byte[size * 4];
+                bitmap.CopyPixels(new Int32Rect(0, 32, size, 1), row, row.Length, 0);
+                Assert.Equal(fit, row[34 * 4 + 3] > 0);
+                Assert.Equal(!fit, row[51 * 4 + 3] > 0);
+            }
+        }
+        finally { TestEnvironment.SetConfig(previous); }
+    });
+
     // The handles are branch-local while their payload is run-owned; stale/cross-run handles must never fall back to SQL.
     [Fact]
     public void PointSetsStayOutOfMessagesAndExpireWithTheirRun()
@@ -217,13 +255,13 @@ public sealed class LocalLightBeadsTests
     }
 
     [Fact]
-    public void PersistedImageFallbackUsesTheFlowDatabaseAfterReconnect()
+    public void PersistedImageFallbackUsesTheFlowDatabase()
     {
         const string serial = "led-persisted-input";
         string databasePath = Path.Combine(Path.GetTempPath(), $"cv-led-source-{Guid.NewGuid():N}.db");
-        string originalImage = Path.ChangeExtension(databasePath, ".cvraw");
+        string imagePath = Path.ChangeExtension(databasePath, ".cvraw");
         string connectionString = $"Data Source={databasePath};Pooling=False";
-        SqlSugarClient OpenOriginalDatabase() => new(new ConnectionConfig
+        SqlSugarClient OpenDatabase() => new(new ConnectionConfig
         {
             ConnectionString = connectionString, DbType = DbType.Sqlite,
             IsAutoCloseConnection = true, InitKeyType = InitKeyType.Attribute,
@@ -231,13 +269,13 @@ public sealed class LocalLightBeadsTests
 
         try
         {
-            using var db = OpenOriginalDatabase();
+            using var db = OpenDatabase();
             db.CodeFirst.InitTables<MeasureResultImgModel>();
-            int imageId = db.Insertable(new MeasureResultImgModel { BatchId = 1, FileUrl = originalImage }).ExecuteReturnIdentity();
-            var retired = new MySqlConnectedEndpoint(_ => false, OpenOriginalDatabase);
+            int imageId = db.Insertable(new MeasureResultImgModel { BatchId = 1, FileUrl = imagePath }).ExecuteReturnIdentity();
+            var endpoint = new MySqlConnectedEndpoint(_ => true, OpenDatabase);
             var action = new CVStartCFC(serial);
             using var resources = action.RuntimeResources;
-            new FlowMeasurementBatch(serial, 1, connectionString, Stopwatch.GetTimestamp(), retired).Bind(resources);
+            new FlowMeasurementBatch(serial, 1, connectionString, Stopwatch.GetTimestamp(), endpoint).Bind(resources);
             action.MasterValue(null, imageId, (int)CVCommCore.CVResultType.Camera_Img);
 
             using var execution = new ImagePathReaderNode().CreateCompatibilityExecution(new CVMQTTRequest
@@ -247,7 +285,7 @@ public sealed class LocalLightBeadsTests
             execution.Bind(action);
             execution.Execute();
 
-            Assert.Equal(originalImage, JObject.FromObject(execution.Complete(action)!).Value<string>("Path"));
+            Assert.Equal(imagePath, JObject.FromObject(execution.Complete(action)!).Value<string>("Path"));
         }
         finally
         {
@@ -280,7 +318,7 @@ public sealed class LocalLightBeadsTests
             using var db = OpenDatabase();
             db.CodeFirst.InitTables<MeasureResultImgModel>();
             int imageId = db.Insertable(new MeasureResultImgModel { BatchId = 1, FileUrl = imagePath }).ExecuteReturnIdentity();
-            var endpoint = new MySqlConnectedEndpoint(_ => false, OpenDatabase);
+            var endpoint = new MySqlConnectedEndpoint(_ => true, OpenDatabase);
             var action = new CVStartCFC(serial);
             using var resources = action.RuntimeResources;
             new FlowMeasurementBatch(serial, 1, connectionString, Stopwatch.GetTimestamp(), endpoint).Bind(resources);
@@ -310,6 +348,10 @@ public sealed class LocalLightBeadsTests
             Assert.True(output.TryGetCurrentFrame(out LocalFlowFrame? current));
             Assert.Equal(imageId, current!.MasterId);
             Assert.Equal(imagePath, current.ResolveResultImageFilePath());
+            Assert.Null(points.Inspection);
+            var poi = Assert.Single(points.CreateTemplate(current).PoiPoints);
+            Assert.Equal("LED00001", poi.Name);
+            Assert.Equal((8d, 6d), (poi.PixX, poi.PixY));
         }
         finally
         {

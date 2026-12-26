@@ -18,12 +18,14 @@ internal sealed class DeviceCreationDraft
     internal DeviceCreationDraft(IDeviceServiceFactory factory)
     {
         Factory = factory;
-        Config = factory.CreateConfig(new DeviceServiceCreateContext(string.Empty, string.Empty, string.Empty, string.Empty));
+        Config = factory.CreateConfig(new DeviceServiceCreateContext(string.Empty, string.Empty));
+        if (Config is ConfigSMU) SmuDisplay = new DisplaySMUConfig();
         original = JObject.FromObject(Config);
     }
 
     internal IDeviceServiceFactory Factory { get; }
     internal DeviceServiceConfig Config { get; }
+    internal DisplaySMUConfig? SmuDisplay { get; }
 
     internal void InitializeCameraLicense(string serial)
     {
@@ -37,11 +39,11 @@ internal sealed class DeviceCreationDraft
         var changes = JObject.FromObject(Config);
         changes.Remove(nameof(BaseConfig.Name));
         changes.Remove(nameof(BaseConfig.Code));
-        changes.Remove(nameof(BaseConfig.SendTopic));
-        changes.Remove(nameof(BaseConfig.SubscribeTopic));
-        changes.Remove(nameof(BaseConfig.ServiceToken));
         foreach (var entry in original)
             if (JToken.DeepEquals(entry.Value, changes[entry.Key])) changes.Remove(entry.Key);
+        // A manually chosen value can equal the original driver's default but differ from the new driver's.
+        if (Config is ConfigSMU { SupportsNplc: true } smu && changes.ContainsKey(nameof(ConfigSMU.DevType)))
+            changes[nameof(ConfigSMU.Nplc)] = smu.Nplc;
         return changes;
     }
 

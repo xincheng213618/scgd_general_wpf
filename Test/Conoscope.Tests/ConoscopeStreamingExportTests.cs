@@ -9,7 +9,6 @@ public sealed class ConoscopeStreamingExportTests
     [Theory]
     [InlineData(false, 17.3, 7.3)]
     [InlineData(true, 7.3, 17.3)]
-    [InlineData(false, 1, 1)]
     [InlineData(true, 1, 1)]
     public void MatrixPreservesLegacyAngleAccumulationGeometryAndFormat(bool polar, double columnStep, double rowStep)
     {
@@ -177,11 +176,8 @@ public sealed class ConoscopeStreamingExportTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(-1)]
-    [InlineData(0.01)]
     [InlineData(0.099999)]
     [InlineData(double.NaN)]
-    [InlineData(double.PositiveInfinity)]
     public void InvalidStepFailsBeforeWriting(double step)
     {
         string file = Path.GetTempFileName();

@@ -21,7 +21,6 @@ internal sealed class EditorTypingAssistance : IDisposable, IBackgroundRenderer
     private EditorCodeModel _model = EditorCodeModel.Empty;
     private ITextSourceVersion? _version;
     internal EditorCodeModel Model => ReferenceEquals(_version, _editor.Document?.Version) ? _model : EditorCodeModel.Empty;
-    internal CompletionWindow? Completion => _completion;
     public KnownLayer Layer => KnownLayer.Selection;
 
     internal EditorTypingAssistance(AvalonTextEditor editor, EditorPreferences preferences, Func<string?> language)

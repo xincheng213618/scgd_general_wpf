@@ -1,10 +1,26 @@
+using ColorVision.UI.ServiceHost;
+using System.IO;
 using System.Text;
 
 namespace ColorVision.Update;
 
-/// <summary>Preserves DLLs still mapped by shell thumbnail hosts before the bulk update copies files.</summary>
+/// <summary>Prepares application files for incremental updates and snapshot restores.</summary>
 public static class ApplicationUpdateFilePreparation
 {
+    // Older desktop builds compare their bundled ServiceHost byte-for-byte with the machine service.
+    // Keep the whole newer package together, including its dependencies and maintenance tasks.
+    public static bool ShouldKeepNewerServiceHost(string stageDirectory, string programDirectory, string installedServiceDirectory)
+    {
+        string stagedHost = Path.Combine(stageDirectory, "ServiceHost");
+        if (!Directory.Exists(stagedHost))
+            return false;
+
+        Version? incoming = ServiceHostProtocol.GetExecutableVersion(Path.Combine(stagedHost, ServiceHostProtocol.ExecutableName));
+        Version? bundled = ServiceHostProtocol.GetExecutableVersion(Path.Combine(programDirectory, "ServiceHost", ServiceHostProtocol.ExecutableName));
+        Version? installed = ServiceHostProtocol.GetExecutableVersion(Path.Combine(installedServiceDirectory, ServiceHostProtocol.ExecutableName));
+        return incoming == null ? bundled != null || installed != null : bundled > incoming || installed > incoming;
+    }
+
     public static void AppendToBatch(StringBuilder builder)
     {
         string command = Convert.ToBase64String(Encoding.Unicode.GetBytes(Script));

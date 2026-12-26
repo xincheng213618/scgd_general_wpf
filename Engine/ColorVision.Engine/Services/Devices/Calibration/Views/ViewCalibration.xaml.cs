@@ -121,6 +121,7 @@ namespace ColorVision.Engine.Services.Devices.Calibration.Views
             _isInitialized = true;
             ImageView.StatusBarItemsChanged += ImageView_StatusBarItemsChanged;
             listView1.ItemsSource = ViewResults;
+            listView1.ContextMenuOpening += ResultRowContextMenu.OnOpening;
 
             if (listView1.View is GridView gridView)
             {
@@ -182,7 +183,7 @@ namespace ColorVision.Engine.Services.Devices.Calibration.Views
 
             bool CanApply() => !_isDisposed && !owner.IsDisposed && ReferenceEquals(Device, owner) && ReferenceEquals(owner.DService, service)
                 && owner.ViewRegistration.IsVisible && string.Equals(owner.Config.Code, message.DeviceCode, StringComparison.Ordinal)
-                && ReferenceEquals(owner.ResultDatabaseEndpoint, endpoint) && endpoint.IsCurrent;
+                && endpoint.IsCurrent;
             // Older rows may omit device_code. Local flow rows can carry the linked camera code.
             bool MatchesDevice(string? storedCode) => string.IsNullOrEmpty(storedCode)
                 || string.Equals(storedCode, message.DeviceCode, StringComparison.Ordinal)
@@ -214,16 +215,6 @@ namespace ColorVision.Engine.Services.Devices.Calibration.Views
             if (sender is ContextMenu contextMenu && contextMenu.Items.Count == 0&& listView1.View is GridView gridView)
                 GridViewColumnVisibility.GenContentMenuGridViewColumn(contextMenu, gridView.Columns, GridViewColumnVisibilitys);
         }
-
-        private void Button_Click_ShowResultGrid(object sender, RoutedEventArgs e)
-        {
-            if (sender is ToggleButton button)
-            {
-                Visibility visibility = button.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-                listView1.Visibility = visibility;
-            }
-        }
-
 
         private void listView1_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
@@ -308,9 +299,7 @@ namespace ColorVision.Engine.Services.Devices.Calibration.Views
                     GenericQueryWindow.ShowFor(query, new()
                     {
                         Title = $"{Properties.Resources.ServiceType_Calibration} · {Device.Code}",
-                        QuickFields = [nameof(MeasureResultImgModel.BatchId), nameof(MeasureResultImgModel.ZIndex)],
-                        PreviewFields = [nameof(MeasureResultImgModel.Id), nameof(MeasureResultImgModel.BatchId), nameof(MeasureResultImgModel.ZIndex),
-                            nameof(MeasureResultImgModel.DeviceCode), nameof(MeasureResultImgModel.ResultCode), nameof(MeasureResultImgModel.CreateDate)]
+                        QuickFields = [nameof(MeasureResultImgModel.BatchId), nameof(MeasureResultImgModel.ZIndex)]
                     });
                 }
                 finally { finishQuery(); }
@@ -326,7 +315,7 @@ namespace ColorVision.Engine.Services.Devices.Calibration.Views
             finishQuery = () => FinishHistoryQuery(cancellation);
             try
             {
-                var query = new GenericQuery<MeasureResultImgModel, ViewResultImage>(db, ViewResults, row => CreateHistoryResult(row, target.Endpoint))
+                var query = new GenericQuery<MeasureResultImgModel, ViewResultImage>(db, ViewResults, row => new ViewResultImage(row))
                 {
                     IsReadOnly = true,
                     CreateBaseQuery = client =>
@@ -374,7 +363,6 @@ namespace ColorVision.Engine.Services.Devices.Calibration.Views
             && ReferenceEquals(Device, target.Owner) && ReferenceEquals(target.Owner.Config, target.Config)
             && ReferenceEquals(target.Owner.DService, target.Service) && target.ConfigurationTarget.IsCurrent(target.Owner)
             && !string.IsNullOrWhiteSpace(target.DeviceCode) && string.Equals(target.Owner.Code, target.DeviceCode, StringComparison.Ordinal)
-            && ReferenceEquals(target.Owner.ResultDatabaseEndpoint, target.Endpoint) && target.Endpoint.IsCurrent
             && target.Owner.ViewRegistration.IsVisible && (!target.Docked || ReferenceEquals(target.Owner.ViewRegistration.Current, this));
 
         private void RequireHistoryTarget(HistoryTarget target)
@@ -389,12 +377,9 @@ namespace ColorVision.Engine.Services.Devices.Calibration.Views
             {
                 cancellation.ThrowIfCancellationRequested();
                 RequireHistoryTarget(target);
-                yield return CreateHistoryResult(row, target.Endpoint);
+                yield return new ViewResultImage(row);
             }
         }
-
-        private static ViewResultImage CreateHistoryResult(MeasureResultImgModel row, MySqlConnectedEndpoint endpoint) =>
-            new(row) { DatabaseEndpoint = endpoint };
 
         private CancellationToken BeginHistoryQuery()
         {

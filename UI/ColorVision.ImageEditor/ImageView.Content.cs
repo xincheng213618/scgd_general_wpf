@@ -20,6 +20,8 @@ public partial class ImageView
     private bool _publishingDecodedContent;
     private long _cameraRecordContentVersion = -1;
     public Task ImageOpenCompletion { get; private set; } = Task.CompletedTask;
+    /// <summary>The file request has replaced the metadata, but the canvas still holds the preceding pixels.</summary>
+    public bool IsDisplayingPreviousImage => _document.RetainedSnapshotMetadata.HasValue;
     public IImageContentCapability? ImageContentCapability => _document.Capability;
     public DecodedImageContent? ImageContent => _document.Content;
     public long ContentVersion => _document.ContentVersion;
@@ -94,7 +96,7 @@ public partial class ImageView
             {
                 WriteableBitmap publishedSource = displaySource is WriteableBitmap writable ? writable : new WriteableBitmap(displaySource);
                 long revision = _document.Revision;
-                SetImageSource(publishedSource);
+                SetImageSourceCore(publishedSource, EnableEditorImageServices, true, ImageDocumentMutationKind.ImageSourceReplaced, filePath: content.FilePath);
                 cancellationToken.ThrowIfCancellationRequested();
                 // Source publication can synchronously clear or replace this content, even
                 // with the same bitmap and path. Only our own single replacement may proceed.
@@ -300,7 +302,11 @@ public partial class ImageView
     private void ResetFileOpenMetadata(string path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        Config.ClearProperties();
+        // A second open can supersede the first after its selector has already been cleared.
+        bool keepChannel = (SelectedLayer?.SourceChannelIndex != null || (SelectedLayer == null && IsDisplayingPreviousImage))
+            && !EditorContext.ProcessingContext.HasActiveAlgorithmPreview;
+        using (keepChannel ? Presentation.PreserveDisplayForFileOpen() : null)
+            Config.ClearProperties();
         token.ThrowIfCancellationRequested();
         IEditorToolFactory.ApplyImageOpenTools(null);
         token.ThrowIfCancellationRequested();

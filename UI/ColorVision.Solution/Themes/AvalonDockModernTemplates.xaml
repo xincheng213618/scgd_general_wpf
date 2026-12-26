@@ -471,10 +471,18 @@
                         <MultiDataTrigger>
                             <MultiDataTrigger.Conditions>
                                 <Condition Binding="{Binding Model.ChildrenCount, RelativeSource={RelativeSource Self}}" Value="0" />
+                                <Condition Binding="{Binding Model.IsHostedInFloatingWindow, RelativeSource={RelativeSource Self}}" Value="False" />
                                 <Condition Binding="{Binding Model.Root.Manager, RelativeSource={RelativeSource Self}, Converter={StaticResource WorkspaceNewTabButtonEnabledConverter}}" Value="True" />
                             </MultiDataTrigger.Conditions>
                             <Setter TargetName="TabStripSurface" Property="Visibility" Value="Visible" />
                             <Setter TargetName="DocumentPaneBorder" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="PART_SelectedContentHost" Property="ContentTemplate">
+                                <Setter.Value>
+                                    <DataTemplate>
+                                        <workspace:WorkspaceStartPage DataContext="{Binding RelativeSource={RelativeSource AncestorType=controls:LayoutDocumentPaneControl}}" />
+                                    </DataTemplate>
+                                </Setter.Value>
+                            </Setter>
                         </MultiDataTrigger>
                         <DataTrigger Binding="{Binding Model.ShowHeader, RelativeSource={RelativeSource Self}}" Value="False">
                             <!-- At startup the items host must materialize the selected

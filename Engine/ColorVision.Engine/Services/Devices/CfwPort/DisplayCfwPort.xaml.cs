@@ -145,6 +145,8 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
         {
             var status = DService.DeviceStatus;
             PositionActions.IsEnabled = !portCommandPending && status != DeviceStatusType.Busy && DeviceCfwPort.HasOpenConnection(status);
+            DiagnosticActions.Visibility = Device.CfwBackend.LocalOwned && DeviceCfwPort.HasOpenConnection(status)
+                ? Visibility.Visible : Visibility.Collapsed;
             SwitchPositionButton.IsEnabled = CanSwitch(CombPort);
             FirstWheelSwitch.IsEnabled = CanSwitch(FirstWheelTarget);
             SecondWheelSwitch.IsEnabled = CanSwitch(SecondWheelTarget);
@@ -233,30 +235,85 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
 
         private void GetPort_Click(object sender, RoutedEventArgs e) => RunPortCommand(null);
 
+        private async void Diagnostic_Click(object sender, RoutedEventArgs e)
+        {
+            if (!PositionActions.IsEnabled || sender is not Button { Content: string command }) return;
+            var wheel = Device;
+            var ownsCommand = wheel.CapturePortCommandOwnership(wheel.DService);
+            bool OwnsWheel() => !disposed && ReferenceEquals(wheel, Device) && ownsCommand();
+            string title = $"{wheel.LocalConnection.PortName} · {command}";
+            var owner = Application.Current.GetActiveWindow();
+            if (command == "RESET" && MessageBox.Show(owner, EngineLocalization.Get("复位会让滤色轮重新定位，可能改变当前光路。确认发送 RESET？"),
+                title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            if (!OwnsWheel() || !PositionActions.IsEnabled) return;
+
+            var notify = command == "RESET" ? CaptureSpectrumUpdate(OwnsWheel, false) : null;
+            portCommandPending = true;
+            RefreshPositionActions();
+            try
+            {
+                var (reply, port) = await wheel.RunLocalDiagnosticAsync(command);
+                if (!OwnsWheel()) return;
+                if (port is int actual)
+                {
+                    notify?.Invoke(actual);
+                    reply = EngineLocalization.Format($"已发送 RESET。NOW 读回孔位 {actual}（{HoleName(actual)}）。");
+                    if (actual != 0) reply += "\n" + EngineLocalization.Get("未读到初始孔位 0，请检查滤轮是否支持复位并确认实际位置。");
+                }
+                else
+                {
+                    reply = command == "VRS" ? EngineLocalization.Format($"固件版本回包：{reply}") : EngineLocalization.Format($"孔位数回包：{reply}");
+                }
+                MessageBox.Show(owner, reply, title, MessageBoxButton.OK,
+                    port is > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
+            }
+            catch (Exception error)
+            {
+                if (OwnsWheel()) MessageBox.Show(owner, error.Message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            finally
+            {
+                portCommandPending = false;
+                if (!disposed) RefreshPositionActions();
+            }
+        }
+
         private void RunPortCommand(int? requestedPort)
         {
             if (!PositionActions.IsEnabled) return;
             DeviceCfwPort wheel = Device;
             MQTTCfwPort service = wheel.DService;
             Func<bool> wheelOwnsCommand = wheel.CapturePortCommandOwnership(service);
-            ServiceManager? manager = ServiceManager.Current;
-            string wheelCode = wheel.Code;
-            var recipients = manager?.DeviceServices.OfType<DeviceSpectrum>()
-                .Where(spectrum => string.Equals(spectrum.Config.NDConfig.NDBindDeviceCode, wheelCode, StringComparison.Ordinal))
-                .Select(spectrum => (Spectrum: spectrum, Target: spectrum.CaptureConfigurationTarget(), Binding: spectrum.Config.NDConfig,
-                    Shared: spectrum.Config.NDConfig.IsBingNDDevice))
-                .ToArray() ?? [];
-
             bool OwnsWheel() => !disposed && ReferenceEquals(wheel, Device) && wheelOwnsCommand();
+            var notify = CaptureSpectrumUpdate(OwnsWheel, requestedPort.HasValue);
             portCommandPending = true;
             RefreshPositionActions();
             RunCommand(() => requestedPort is int port ? service.SetPort(port) : service.GetPort(), record =>
             {
                 int actualPort = MQTTCfwPort.ReadPortReply(record, requestedPort)
                     ?? throw new InvalidOperationException("滤色轮未返回有效孔位。");
+                notify(actualPort);
+            }, OwnsWheel, () =>
+            {
+                portCommandPending = false;
+                if (!disposed) RefreshPositionActions();
+            });
+        }
+
+        private Action<int> CaptureSpectrumUpdate(Func<bool> ownsWheel, bool forceRestart)
+        {
+            ServiceManager? manager = ServiceManager.Current;
+            string wheelCode = Device.Code;
+            var recipients = manager?.DeviceServices.OfType<DeviceSpectrum>()
+                .Where(spectrum => string.Equals(spectrum.Config.NDConfig.NDBindDeviceCode, wheelCode, StringComparison.Ordinal))
+                .Select(spectrum => (Spectrum: spectrum, Target: spectrum.CaptureConfigurationTarget(), Binding: spectrum.Config.NDConfig,
+                    Shared: spectrum.Config.NDConfig.IsBingNDDevice))
+                .ToArray() ?? [];
+            return actualPort =>
+            {
                 foreach (var (spectrum, target, binding, shared) in recipients)
                 {
-                    bool OwnsBinding() => OwnsWheel() && ReferenceEquals(ServiceManager.Current, manager)
+                    bool OwnsBinding() => ownsWheel() && ReferenceEquals(ServiceManager.Current, manager)
                         && manager!.DeviceServices.Any(device => ReferenceEquals(device, spectrum))
                         && ReferenceEquals(spectrum.Config.NDConfig, binding)
                         && binding.IsBingNDDevice == shared
@@ -264,13 +321,9 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
                         && spectrum.IsConfigurationTargetCurrent(target);
                     if (!OwnsBinding()) continue;
                     spectrum.DisplayConfig.PortNum = actualPort;
-                    if (OwnsBinding()) spectrum.ApplyCalibrationGroupForND(actualPort, requestedPort.HasValue, target);
+                    if (OwnsBinding()) spectrum.ApplyCalibrationGroupForND(actualPort, forceRestart, target);
                 }
-            }, OwnsWheel, () =>
-            {
-                portCommandPending = false;
-                if (!disposed) RefreshPositionActions();
-            });
+            };
         }
 
         private void RunCommand(Func<MsgRecord> command, Action<MsgRecord>? success = null, Func<bool>? ownsReply = null,

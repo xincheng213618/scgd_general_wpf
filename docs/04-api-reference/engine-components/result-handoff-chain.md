@@ -2,9 +2,9 @@
 knowledge_id: "engine.results"
 knowledge_type: "topic"
 status: "current"
-summary: "算法结果交接、已加载批次主记录查询与叠加显示：区分本地中立 Geometry/Overlay、Engine 历史 handler 和客户业务导出，保留来源与文档/revision 生命周期。"
-aliases: ["结果交接","算法结果管理","算法视图配置","历史结果查询","保存数据列","自动保存数据列","结果白色底图","原图缺失","结果尺寸恢复","persistent overlay","overlay 注册句柄","结果CSV","结果列表清空","ResultMessageBus","AlgorithmResultDataSaver","ViewAlgorithmConfig","AutoRefreshView","AutoSaveSideData","AlgorithmResultImageDimensions","算法有结果为什么没有叠加层","ViewResultAlg","ResultHandleRegistry","IViewResult","IResultHandleBase","CanHandle1","AlgorithmOverlayManager","本地算法结果叠加","AlgorithmOverlayRenderer","AlgorithmGeometryArtifact","AlgorithmOverlayArtifact","批次详情","已加载批次结果","InspectLoadedBatchResults","inspect_loaded_batch_results"]
-code_paths: ["Engine/ColorVision.Engine/Services/Core/ViewResultAlg.cs","Engine/ColorVision.Engine/Services/ResultHandleRegistry.cs","Engine/ColorVision.Engine/Abstractions/IResultHandlers.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/Views/AlgorithmView.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/Views/AlgorithmView.xaml","Engine/ColorVision.Engine/Services/Devices/Algorithm/Views/ViewAlgorithmConfig.cs","Engine/ColorVision.Engine/Abstractions/ViewConfigBase.cs","Engine/ColorVision.Engine/Services/Results/ResultMessageBus.cs","Engine/ColorVision.Engine/Services/Results/AlgorithmResultPresenter.cs","Engine/ColorVision.Engine/Services/Results/AlgorithmResultDataSaver.cs","Engine/ColorVision.Engine/Services/Results/AlgorithmSideDataFiles.cs","Engine/ColorVision.Engine/Templates/POI/AlgorithmImp/PoiHistoryDetails.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/AlgorithmResultImageDimensions.cs","Engine/ColorVision.Engine/Services/Core/ResultImagePresentation.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/DisplayAlgorithmManager.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalFindCrossNode.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalFindLuminousAreaNode.cs","UI/ColorVision.Algorithms/AlgorithmResults.cs","UI/ColorVision.ImageEditor/Algorithms/AlgorithmOverlayRenderer.cs","UI/ColorVision.ImageEditor/Algorithms/AlgorithmOverlayManager.cs","UI/ColorVision.ImageEditor/Contexts/ImageProcessingContext.cs","UI/ColorVision.ImageEditor/ImageView.xaml.cs","UI/ColorVision.ImageEditor/Operations/ImageOperationCoordinator.cs","Engine/ColorVision.Engine/Dao/MeasureBatchPage.xaml.cs","Engine/ColorVision.Engine/Dao/CopilotLoadedBatchResultsReader.cs","Engine/ColorVision.Engine/Dao/CopilotMeasurementResultContextProvider.cs","Engine/ColorVision.Engine/Services/Core/ViewResultImage.cs","ColorVision/Copilot/Capabilities/CopilotLoadedBatchResultsInspectionService.cs","ColorVision/Copilot/Capabilities/CopilotLoadedBatchResultsInspectionService.Cursor.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotInspectLoadedBatchResultsTool.cs","ColorVision/Copilot/Mcp/CopilotMcpToolEnvironment.LoadedBatchResults.cs","ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.LoadedBatchResults.cs","ColorVision/Copilot/Skills/colorvision-database-operations/SKILL.md","UI/ColorVision.Common/Interfaces/Copilot/CopilotBusinessContextBuilder.cs"]
+summary: "算法结果交接、批次详情查询与叠加显示，覆盖本地几何结果、Engine 历史显示和客户业务导出。"
+aliases: ["结果交接","算法结果管理","算法视图配置","历史结果查询","保存数据列","自动保存数据列","结果白色底图","原图缺失","结果尺寸恢复","persistent overlay","overlay 注册句柄","结果CSV","结果列表清空","ResultMessageBus","AlgorithmResultDataSaver","ViewAlgorithmConfig","AutoRefreshView","AutoSaveSideData","AlgorithmResultImageDimensions","算法有结果为什么没有叠加层","ViewResultAlg","ResultHandleRegistry","IViewResult","IResultHandleBase","CanHandle1","AlgorithmOverlayManager","本地算法结果叠加","AlgorithmOverlayRenderer","AlgorithmGeometryArtifact","AlgorithmOverlayArtifact","批次详情"]
+code_paths: ["Engine/ColorVision.Engine/Services/Core/ViewResultAlg.cs","Engine/ColorVision.Engine/Services/ResultHandleRegistry.cs","Engine/ColorVision.Engine/Abstractions/IResultHandlers.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/Views/AlgorithmView.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/Views/AlgorithmView.xaml","Engine/ColorVision.Engine/Services/Devices/Algorithm/Views/ViewAlgorithmConfig.cs","Engine/ColorVision.Engine/Abstractions/ViewConfigBase.cs","Engine/ColorVision.Engine/Services/Results/ResultMessageBus.cs","Engine/ColorVision.Engine/Services/Results/AlgorithmResultPresenter.cs","Engine/ColorVision.Engine/Services/Results/AlgorithmResultDataSaver.cs","Engine/ColorVision.Engine/Services/Results/ResultRowContextMenu.cs","Engine/ColorVision.Engine/Services/Results/AlgorithmSideDataFiles.cs","Engine/ColorVision.Engine/Templates/POI/AlgorithmImp/PoiHistoryDetails.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/AlgorithmResultImageDimensions.cs","Engine/ColorVision.Engine/Services/Core/ResultImagePresentation.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/DisplayAlgorithmManager.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalFindCrossNode.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalFindLuminousAreaNode.cs","UI/ColorVision.Algorithms/AlgorithmResults.cs","UI/ColorVision.ImageEditor/Algorithms/AlgorithmOverlayRenderer.cs","UI/ColorVision.ImageEditor/Algorithms/AlgorithmOverlayManager.cs","UI/ColorVision.ImageEditor/Contexts/ImageProcessingContext.cs","UI/ColorVision.ImageEditor/ImageView.xaml.cs","UI/ColorVision.ImageEditor/Operations/ImageOperationCoordinator.cs","Engine/ColorVision.Engine/Dao/MeasureBatchPage.xaml","Engine/ColorVision.Engine/Dao/MeasureBatchPage.xaml.cs","Engine/ColorVision.Engine/Services/Core/ViewResultImage.cs"]
 related: ["engine.index","engine.mqtt","engine.devices","ui.image-editor","algorithms.platform","algorithms.find-cross","algorithms.find-light-area","algorithms.arvr"]
 ---
 
@@ -26,18 +26,19 @@ related: ["engine.index","engine.mqtt","engine.devices","ui.image-editor","algor
 
 ## 接收结果与查询历史
 
-`AlgorithmView` 关联 `DeviceAlgorithm` 时订阅 `ResultMessageBus`。手动 MQTT 算法和旧 Flow 的持久化结果由原请求在成功完成时发布，通知携带设备实例和请求时的数据库来源。无设备参数的视图用于历史查询。
+`AlgorithmView` 关联 `DeviceAlgorithm` 时订阅 `ResultMessageBus`。手动回执、旧 Flow 和后台推送都按窗口的“自动保存数据列”设置处理新增结果。无设备参数的视图用于历史查询。
 
 | 入口 | 接受与加载条件 |
 | --- | --- |
-| 远端回包 | 原请求匹配回复路由和消息 ID，明确返回 `Code=0` 并给出正数 `Data.MasterId` 时，才通知对应设备的结果视图 |
+| 手动计算回包 | 匹配本次请求的最终回包带正整数 `Data.MasterId` 时，按提交时的结果库回查。失败命令仍为 `Fail`，列表显示已入库的失败记录和原因 |
+| 其他远端通知 | 本设备的成功或失败回包带正整数 `Data.MasterId` 时，按接收时的结果库回查。忽略 `Code=102` 进度通知 |
 | 本地结果消息 | ResultKind 为 `algorithm`。Route 为 `local-flow` 时跨算法页显示，Route 为 `algorithm` 时要求设备 Code 精确匹配。视图按通知携带的数据库与 MasterId 查询主表 |
 | 工具栏 **查询** | 按主表 ID 降序取最近 50 条，覆盖当前数据库的所有设备和批次 |
 | **高级查询** | 打开主结果表的通用查询窗口；按用户条件和查询数量完整加载，与实时消息筛选分开，不受实时结果保留上限限制 |
 
-实时回查找不到主记录时记日志。后台读表后通过 Dispatcher 插入列表，查库和插入之前都复核设备与数据库来源。同一连接来源的主记录 ID 只插入一次。切库后，新库同 ID 的实时记录会替换列表里的旧记录。通知到达、数据库可读、列表插入和选中展示各有完成时点。本地消息的 `Code=0` 是固定信封值，算法成败看主记录 `ResultCode`。
+实时回查找不到主记录时记日志。后台读表后通过 Dispatcher 插入列表，同一设备的同一主记录只插入一次。通知到达、数据库可读、列表插入和选中展示各有完成时点。本地消息的 `Code=0` 是固定信封值，算法成败看主记录 `ResultCode`。
 
-切库后会丢弃旧连接的实时通知。普通查询和高级查询在打开时固定数据库连接，读到的主记录都携带该来源。内置处理器用主记录的连接读取明细、批次编号和底图尺寸，自动保存的数据列也使用这份明细。
+普通查询和高级查询都按主记录读取明细、批次编号和底图尺寸，自动保存的数据列也使用这份明细。
 
 纯本地算法和文件节点不绑定设备：结果主表的设备代码为空，通知使用 `ResultRoutes.LocalFlow`（`local-flow`），保留 `SerialNumber`、`NodeId`、`ZIndex` 和主结果引用。`LocalPoiNode` 等纯本地算法完成并发布持久化结果后，已订阅的算法详情（包括默认算法）自动新增记录，沿用自动选中、去重和实时保留规则。详情尚未显示也能接收。本地算法通知不按设备 Code 过滤，也不修改主表设备归属；文件节点的图像通知不进入算法列表。从流程批次结果或普通历史查询加载时仍使用同一套 DAO 和 handler。相机、校正及服务节点继续采用各自的设备路由。
 
@@ -49,13 +50,13 @@ related: ["engine.index","engine.mqtt","engine.devices","ui.image-editor","algor
 | `AutoSaveSideData` | false；开启后，实时新增结果在刷新步骤后调用数据列保存。保存失败记录结果 ID 和目标目录，后续结果继续处理 |
 | `SaveSideDataDirPath` | 桌面；只给自动数据列保存提供目标目录，不代表每个 handler 都会写出有效数据 |
 
-图像下方的结果列表显示主记录，右侧数据列显示当前选中记录的明细。结果列表和数据列各由工具栏上的按钮展开或收起，分隔条分别调整列表高度和数据列宽度。
+图像下方的结果列表显示主记录，右侧数据列显示当前选中记录的明细。工具栏按钮分别控制两者的展开与收起，分隔条调整列表高度和数据列宽度。算法视图和批次详情的算法列表都不显示批次号，历史查询和工具栏 CSV 仍保留批次信息。
 
 设备控制管理中的隐藏同时关闭对应详情页，隐藏期间不维护该页的结果列表或绘图；重新显示创建新页面，后续结果正常进入，已有历史记录可手动查询。`AutoSaveSideData` 属于页面自动导出，依赖 handler 的 `Load(ViewResultContext, result)`；关闭或隐藏页面后随界面订阅暂停，不作为独立后台导出任务。此操作不停止设备的 MQTT 通信、结果持久化和流程自身的输出。
 
 手动查询直接填充列表，不走实时新增的自动选中/自动保存流程。清空按钮和删除键只修改内存列表，不删除数据库记录或原文件，之后查询仍可能看到这些结果。
 
-相机和算法的实时列表固定保留最近 500 条。高级查询可以加载更多记录，下一条实时结果加入时按最小主记录 ID 淘汰，直到列表不超过 500 条。淘汰选中行会解除选择并清理侧栏和图像，自动刷新开启时再选择新结果。右键菜单与命令按需创建，释放视图时清空驻留结果与去重索引。
+相机和算法的实时列表固定保留最近 500 条。高级查询可以加载更多记录，下一条实时结果加入时按最小主记录 ID 淘汰，直到列表不超过 500 条。淘汰选中行会解除选择并清理侧栏和图像，自动刷新开启时再选择新结果。释放视图时清空驻留结果与去重索引。相机、校正、算法和批次详情的结果列表在打开行菜单时按当前行取用菜单。滚动列表不会逐行创建菜单，部分算法在选中结果时会添加调试或结果文件命令。
 
 ## Engine 历史结果契约
 
@@ -71,23 +72,7 @@ related: ["engine.index","engine.mqtt","engine.devices","ui.image-editor","algor
 
 主结果经 `AlgResultMasterModel → ViewResultAlg → ResultHandleRegistry/CanHandle1 → Load/DAO → IViewResult → Handle/表格/图元` 交给显示视图。集合顺序决定匹配到的第一个 handler，找不到匹配项时清空图像。设备算法视图切换选择时先清空明细和侧边文本，仍可复用兼容位图。批次详情切换时先清空该页的算法图像和明细，初次加载由选择事件显示首行，取消选择或离开页面时清除该结果的展示。匹配、加载、图像准备、处理或当前图像打开失败时，清除底图、图元和明细，并显示失败记录 ID。日志记录该 ID、批次、结果类型和失败阶段。同一路径的多条设备结果可以接续同一次图像打开。较早选择的失败回调只处理仍归它所有的结果和图像。
 
-Copilot 的 `InspectLoadedBatchResults`／`inspect_loaded_batch_results` 只读取已打开并注册的 `MeasureBatchPage` 详情页内存主记录。自动上下文已提供完整有效 `source_ref`／`expected_source_instance_id` 对时，优先原样用于该页读取；否则省略 `source_ref` 分页发现全部已注册来源，再用目录返回的精确绑定读取。需要单条记录时再传该来源返回的 `result_ref`。这些32位十六进制对象引用不是批次 ID、结果 ID、名称或文件路径，不能从当前激活窗口、选中行或其他业务编号猜测，也不回退到另一个批次。该范围不包括未打开的历史数据库记录、设备算法视图的全部结果或客户项目判定。
-
-批次详情使用该批次绑定的数据库读取图像和算法主记录，并把连接传给算法明细、底图尺寸恢复和数据列导出。旧入口传入未绑定批次时，首次可用的已验证连接成为该批次的读取来源。切库后重新打开原批次仍查询原库，原库不可用时显示可读取的记录并记日志。
-
-自动测量结果上下文在两类主记录都查询成功时提供明细数量，真实空批次显示零。任一类查询失败时，页面保留已读到的记录，上下文标明查询失败并省略整批结果计数。重新加载同一批次会再次查询原库。
-
-`max_items` 默认40、范围1–100；非空 `cursor` 最多4,096字符，须原样续传。`source_ref` 必须同时提供 `expected_source_instance_id`，目录查询也可传该标识以绑定注册表；`result_ref` 必须属于所选来源，且不能与 cursor 并用。目录与结果行分别按 `source_ref`／`result_ref` Ordinal 升序分页，游标绑定注册表来源、查询模式、对应对象集合 revision、所选批次身份和实际交付末行，分页大小可以改变。每页最多18,000字符完整 JSON，预算不足时只移除尚未交付的尾行，再从实际末行续读。
-
-根对象的 `source=registered_loaded_batch_details`，`mode` 区分 `directory`、`results` 与 `focus`；`source_instance_id` 是应原样传回的注册表标识，`sources_revision`／`inventory_revision` 描述对应对象集合。目录行包含 `source_ref`、`batch_id` 及已加载图像／算法数量，结果行包含 `result_ref`、`kind`、`internal_id`、`type_code`、已脱敏有界 `template_name`、`result_code`、耗时与创建时间。`sources`／`results` 仅承载本页实际交付行，按 `has_more`／`next_cursor` 继续相应流；末页不包含前页，coverage 的 `all_matched_sources_returned`／`all_matched_results_returned` 也只评价当前响应。无注册详情页可以得到真实空目录，不代表数据库没有历史结果。
-
-精确来源或记录已不存在时为 NotFound，不回退到当前页面或相同内部 ID；cursor／注册表绑定不匹配或游标绑定集合变化为 Validation，须重新发现。采集期间来源变化也明确返回 Validation、不给出本次窗口，重试时由正式绑定检查判断原 cursor 是否仍可用。页面卸载、关闭或批次模型引用／ID 改变会撤销旧来源，只有已有成功加载／注册边界才能重新提供来源，不把旧 rows 重标成新批次。源不可读或不一致明确失败，不能当成空结果。跨页读取不承诺冻结显示 metadata，也不证明数据库或执行历史完整。
-
-结果 metadata 保留种类、内部 ID、类型、原始可空结果码、耗时和记录时间；同一数字 ID 在图像与算法结果中不代表同一个对象。未知结果码保持未知，非零码或批次状态不替代客户 PASS／FAIL 判定。`recorded_duration_ms` 保留原始带符号耗时，`duration_ms` 仅在非负有效时提供，否则为 null；coverage 的 `unknown_result_code_rows`、`unknown_duration_rows`、`invalid_duration_rows` 只统计已交付行，不能把缺失或负耗时补成0。图像耗时直接读取数值来源，不从界面的 `mm:ss` 展示文本反向解析；`created_at` 保留原 `DateTime.Kind`，并由 `created_at_kind` 与 `unspecified_created_at_rows` 说明，不补造 UTC。`text_redacted`／`text_truncated`／`output_limited` 分别标明文本和整页预算边界。工具不交付 SN、路径、原始消息、参数、测量值或文件存在判断。
-
-正式读取不创建页面或结果 wrapper，不调用 DAO、handler 的 `Load/Handle`、图片或硬件入口，也不改变列表选择。来源通过弱引用登记，读取在排队前固定注册集合，再用同一个 UI Dispatcher 回调采集全部页面，前后复核批次模型、集合引用和成员对象；不同 Dispatcher 的来源明确拒绝，不交付跨 UI 线程拼接的快照。采集期间注册变化使本次读取失败，但重试时仍有效的精确来源或游标可以继续使用：目录游标绑定来源集合，结果游标只绑定所选来源、原始批次 ID 和该来源的记录集合，其他页面注册变化不自动使它失效；新鲜的精确聚焦也不因其他记录增删而转向另一对象。自动测量结果上下文仍负责汇总与当前选中项，不能代替这条明确对象绑定的正式读取链。
-
-自动测量结果上下文的固定来源 ID 保持 `measurement-results`。有效详情页快照从已有 registration token 一次取得 `LoadedBatchSourceInstanceId`／`LoadedBatchSourceRef`，正文在固定说明之后、长 metadata 之前以 `Loaded batch result source: ` 加完整 JSON 输出对应工具参数对；历史列表、legacy 快照、半对或无效引用不输出绑定。采集引用不创建／重新注册来源；卸载、关闭或模型改变后也不能用旧 rows 重绑。历史聊天附件中的绑定可能已过期，须由正式工具再次核验，失效后重新发现，不能按批次 ID 回退。
+批次详情使用该批次绑定的数据库读取图像和算法主记录，并把连接传给算法明细、底图尺寸恢复和数据列导出。旧入口传入未绑定批次时，首次可用的已验证连接成为该批次的读取来源。数据库不可用时显示可读取的记录并记日志。
 
 本地 Flow 节点失败仍可能产生诊断主记录：`LocalFindLuminousAreaNode` / `LocalFindCrossNode` 在检测拒绝或结果校验失败时尝试保存非零 `ResultCode` 的主记录并发布，随后节点失败；不会把这条记录写成下游有效 `MasterValue`。前置错误、数据库或发布失败可能更早中断，不能保证每次失败都出现在结果页。成功/失败明细、文件和事务规则分别见[发光区定位](../algorithms/templates/find-light-area.md)与[十字定位](../algorithms/detectors/find-cross.md)。
 
@@ -113,7 +98,7 @@ Copilot 的 `InspectLoadedBatchResults`／`inspect_loaded_batch_results` 只读�
 
 尺寸可恢复时，`ResultImagePlaceholderCache` 提供白色矢量底图并保留坐标空间。它不是恢复出的原始像素，也不提供可重新计算算法的图像帧。文件缺失且尺寸恢复失败后仍会继续调用 `Handle`，所以不能从图像准备方法返回推断最终已经有图。
 
-历史结果完成切图后，右键本地算法取得的帧必须对应当前 `ViewBitmapSource`。ImageView 在取帧时会核对缓存所属的源图对象；源图已替换而缓存仍指向上一条结果时，先使旧 revision 失效并从当前位图重建帧。
+历史结果完成切图后，工作台与图元右键调用本地算法取得的帧必须对应当前 `ViewBitmapSource`。ImageView 在取帧时会核对缓存所属的源图对象；源图已替换而缓存仍指向上一条结果时，先使旧 revision 失效并从当前位图重建帧。
 
 `PoiHistoryDetails` 仅在数据库查询和整批明细转换成功后缓存 POI、实时 POI 和 KB 明细。明细不可用时仍显示该结果可读取的图像，同时提示检查数据库连接或运行日志。重新选择结果或保存数据列会重试。读取失败时不发布数据列，查询成功但没有明细时可按原格式导出表头。
 

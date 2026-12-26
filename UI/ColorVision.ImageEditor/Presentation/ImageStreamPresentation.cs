@@ -43,7 +43,6 @@ public sealed class ImageStreamPresentation : IDisposable
     private bool _publishing;
     private bool _disposed;
     private long _workerId;
-    private Task _completion = Task.CompletedTask;
 
     private sealed record FrameWork(WriteableBitmap Source, PseudoColorFrameRequest? Settings, int Channel, long Epoch, long Sequence, CancellationToken Lifetime);
 
@@ -59,7 +58,6 @@ public sealed class ImageStreamPresentation : IDisposable
     }
 
     public bool IsActive { get; private set; }
-    internal Task Completion => _completion;
     internal event Action<Guid, WriteableBitmap>? FramePresented;
 
     /// <summary>False while pseudo color or a channel replaces the source, so a producer can skip its display copy.</summary>
@@ -110,7 +108,7 @@ public sealed class ImageStreamPresentation : IDisposable
         _pending = new FrameWork(frozen, pseudoColorEnabled ? request : null, channel, _epoch, ++_sequence, lifetime);
         if (_running) return true;
         _running = true;
-        _completion = RunAsync(++_workerId);
+        _ = RunAsync(++_workerId);
         return true;
     }
 

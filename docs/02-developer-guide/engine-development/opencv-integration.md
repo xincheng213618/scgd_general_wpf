@@ -46,6 +46,16 @@ CUDA 是另一条边界：Core 通过 `OpenCvCudaBinary` 无条件打包 DLL；�
 
 两侧通过 `HImage` 的尺寸、位深、通道、步长和像素指针交换图像，不传递 `cv::Mat` 对象、OpenCvSharp 原生对象句柄或 C++ 容器。更换 C++ 版本须单独验证 ABI、校准结果和部署依赖。OpenCV 5 调整了最近邻缩放及仿射、透视、重映射插值，升级后这些算法的结果不保证与 4.x 逐像素一致，数值验收应使用实际输入及所属算法契约。
 
+### OpenCV 4.0.1 与 KB 的兼容性 {#opencv401-kb}
+
+`Engine/cvColorVision/cvColorVision.csproj` 将 `DLL/scgd_internal_dll/opencv_world401.dll` 复制到 `runtimes/win-x64/native`。相机、光谱、MTF 和 [KB](../../04-api-reference/projects/project-kb.md#kb-算法本地执行) 可能在同一进程中使用这个文件。KB 的 `CVAlgorithm.dll` 依赖 `cvOled.dll`，后者按名称导入 `cv::inpaint`。裁掉 `photo` 会导致其他设备先加载 OpenCV 后，KB 加载时报 `0x8007007F`。即使插件目录有完整版，同名的已加载模块仍可能先被选用。
+
+重建时取 [OpenCV 4.0.1 源码](https://codeload.github.com/opencv/opencv/zip/refs/tags/4.0.1)，ZIP 的 SHA-256 为 `B79CCDC4797A959C5AB17249A8A302C066248AE070E4D7010E2D77A625FDB30A`。使用 MSVC v145、CMake 4.3、Ninja、Release x64。移除 `3rdparty/openexr/IlmImf/ImfAttribute.cpp` 中 `NameCompare` 对已弃用的 `std::binary_function` 的继承，保留比较实现。配置要点如下。
+
+- 使用共享库和 `BUILD_opencv_world=ON`，`BUILD_LIST=world,core,imgproc,imgcodecs,calib3d,highgui,videoio,photo`，`CMAKE_POLICY_VERSION_MINIMUM=3.5`。
+- 关闭 IPP、FFmpeg、预编译头、测试、性能测试、示例、应用、Java 与 Python 绑定。启用 OpenCL、MSMF 和 DShow。
+- 设置 `CPU_BASELINE=SSE3` 和 `CPU_DISPATCH=SSE4_1,SSE4_2,FP16,AVX,AVX2`。构建 `opencv_world`，用 `dumpbin /exports` 对照原版具名导出，用 `dumpbin /imports:opencv_world401.dll` 对照随包原生库和本机 KB、MTF 插件的实际导入。分别验证设备先用和 KB 先用的顺序。
+
 ## 修改落点
 
 | 需求 | 首选落点 |

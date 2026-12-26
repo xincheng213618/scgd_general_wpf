@@ -2,6 +2,7 @@ using ColorVision.Algorithms;
 using ColorVision.Core;
 using System;
 using System.Buffers;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
@@ -87,6 +88,14 @@ namespace ColorVision.ImageEditor.Algorithms
 
         internal static async ValueTask<AlgorithmInput> AcquireForRingGhostAsync(ImageProcessingContext image, ImageSelectionScope? scope, CancellationToken cancellationToken)
         {
+            var calibrated = await TryAcquireLuminanceAsync(image, scope, cancellationToken);
+            if (calibrated != null) return calibrated;
+            var frame = AcquireCurrentFrame(image, null, preferOriginalFloat: true);
+            return ValidateScope(image, scope, CreateInput(frame, "source", frame.Image.Format.IsFloatingPoint() ? "relative-device-values" : "encoded-device-values"));
+        }
+
+        internal static async ValueTask<AlgorithmInput?> TryAcquireLuminanceAsync(ImageProcessingContext image, ImageSelectionScope? scope, CancellationToken cancellationToken)
+        {
             image.Dispatcher.VerifyAccess();
             cancellationToken.ThrowIfCancellationRequested();
             long revision = image.ImageRevision;
@@ -109,8 +118,63 @@ namespace ColorVision.ImageEditor.Algorithms
                     return ValidateScope(image, scope, CreateInput((luminance, revision), "source", AlgorithmInput.CieLuminance));
                 }
             }
-            var frame = AcquireCurrentFrame(image, null, preferOriginalFloat: true);
-            return ValidateScope(image, scope, CreateInput(frame, "source", frame.Image.Format.IsFloatingPoint() ? "relative-device-values" : "encoded-device-values"));
+            return null;
+        }
+
+        /// <summary>Read only the requested original pixels, independent of the selected display layer.</summary>
+        internal static async ValueTask<AlgorithmInput?> TryAcquireLuminanceRegionAsync(ImageProcessingContext image, Int32Rect region, CancellationToken cancellationToken)
+        {
+            image.Dispatcher.VerifyAccess();
+            cancellationToken.ThrowIfCancellationRequested();
+            var provider = image.LuminanceSource;
+            if (provider == null || image.ProfileMeasurementSources is not { Count: > 0 } sources) return null;
+            var scope = TransientRoiSelectionSession.CaptureSourceScope(image)
+                ?? throw new InvalidOperationException("当前图像没有可读取的亮度数据。");
+            if (region.X < 0 || region.Y < 0 || region.Width <= 0 || region.Height <= 0
+                || region.Width > scope.PixelWidth - region.X || region.Height > scope.PixelHeight - region.Y)
+                throw new ArgumentOutOfRangeException(nameof(region), "亮度取样区域须在原图内。");
+
+            // CVCIE offers a dedicated Y plane. CVRAW and embedded sources replay XYZ at the requested pixels.
+            var option = sources.FirstOrDefault(item => item.Name == "CIE Y") ?? sources[0];
+            byte[] data = await Task.Run(() => ReadLuminanceRegion(option, scope, region, cancellationToken), cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!TransientRoiSelectionSession.IsSourceScopeCurrent(image, scope)
+                || !ReferenceEquals(provider, image.LuminanceSource) || !ReferenceEquals(sources, image.ProfileMeasurementSources))
+                throw new OperationCanceledException("测量期间图像已切换。", cancellationToken);
+            var buffer = new AlgorithmImageBuffer(region.Width, region.Height, region.Width * sizeof(float),
+                AlgorithmImageFormat.Gray32Float, data, scope.DpiX, scope.DpiY);
+            return CreateInput((buffer, scope.SourceRevision), "source", AlgorithmInput.CieLuminance);
+        }
+
+        private static byte[] ReadLuminanceRegion(ImageProfileSourceOption option, ImageSelectionScope scope, Int32Rect region, CancellationToken token)
+        {
+            using var source = option.Open(token);
+            if (source.Width != scope.PixelWidth || source.Height != scope.PixelHeight)
+                throw new InvalidOperationException("校准亮度平面与当前图像尺寸不一致。");
+            // Case is significant: CIE y is chromaticity, and RGB-derived Luminance is not measured Y.
+            int channel = Enumerable.Range(0, source.ChannelNames.Count).FirstOrDefault(i => source.ChannelNames[i] == "CIE Y", -1);
+            if (channel < 0) throw new InvalidOperationException("当前剖面数据缺少校准亮度 Y。");
+            int channels = source.RawChannelCount;
+            byte[] data = GC.AllocateUninitializedArray<byte>(checked(region.Width * region.Height * sizeof(float)));
+            Span<float> luminance = MemoryMarshal.Cast<byte, float>(data.AsSpan());
+            var pixels = new (int X, int Y)[Math.Min(1024, luminance.Length)];
+            var samples = new double[checked(pixels.Length * channels)];
+            for (int first = 0; first < luminance.Length; first += pixels.Length)
+            {
+                token.ThrowIfCancellationRequested();
+                int count = Math.Min(pixels.Length, luminance.Length - first);
+                for (int i = 0; i < count; i++)
+                    pixels[i] = (region.X + (first + i) % region.Width, region.Y + (first + i) / region.Width);
+                if (source is IBatchedImageProfileMeasurementSource batch)
+                    batch.ReadPixels(pixels.AsMemory(0, count), samples.AsMemory(0, count * channels));
+                else
+                    for (int i = 0; i < count; i++)
+                        for (int c = 0; c < channels; c++)
+                            samples[i * channels + c] = source.Read(pixels[i].X, pixels[i].Y, c);
+                for (int i = 0; i < count; i++)
+                    luminance[first + i] = (float)source.GetChannelValue(channel, samples.AsSpan(i * channels, channels));
+            }
+            return data;
         }
 
         /// <summary>

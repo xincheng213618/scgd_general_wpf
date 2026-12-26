@@ -158,6 +158,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 result = HikCameraIpRecovery.Open(handle, cameraId, cameraType.Model, cameraType.Mode, useHikMvs, approvedIp);
                 if (result != cvErrorDefine.CV_ERR_SUCCESS) throw CreateOpenException("CM_Open", cameraId, result, GetCameraIds);
                 OpenedCalibrationRoi = ReadCalibrationRoi(cameraConfig);
+                ReportUsbVersion(handle, cameraId, cameraType.Model, cameraType.Mode, useHikMvs);
                 return result;
             }
             catch (Exception error)
@@ -168,6 +169,23 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                     catch (Exception cleanup) { throw new LocalCameraStartupCleanupException(error, cleanup); }
                 }
                 throw;
+            }
+        }
+
+        internal static void ReportUsbVersion(IntPtr handle, string cameraId, CameraModel model, CameraMode mode, bool useHikMvs)
+        {
+            if (model != CameraModel.QHY_USB && !(model == CameraModel.HK_USB && useHikMvs && mode != CameraMode.CV_MODE)) return;
+            // Use the opened handle. A second SDK enumeration can interfere with acquisition.
+            if (System.Windows.Application.Current?.Dispatcher is not { HasShutdownStarted: false } dispatcher) return;
+            try
+            {
+                int? version = cvCameraCSLib.CM_GetComputerUsbType(handle, out int usb) == cvErrorDefine.CV_ERR_SUCCESS
+                    && usb is 2 or 3 ? usb : null;
+                dispatcher.InvokeAsync(() => PhyCameras.PhyCameraManager.Current?.ReportOpenedUsbVersion(model, cameraId, version));
+            }
+            catch (Exception error)
+            {
+                MQTTServiceBase.log.Warn("读取相机 USB 版本失败，保留已打开的相机会话。", error);
             }
         }
 

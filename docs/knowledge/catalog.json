@@ -161,7 +161,7 @@
       "knowledge_id": "algorithms.display-metrology",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "本地显示图案计量的入口、共享输入与 RGB 套色、外部鬼影、屏体缺陷、灰尘、双目和 Eyebox 等口径；十字 RGB、白框横向色差与圆环鬼影另有独立主题。",
+      "summary": "本地显示图案计量的入口、共享输入与 RGB 套色、外部鬼影、五点重影间距、方块拖尾宽度、屏体缺陷、灰尘、双目和 Eyebox 等口径。十字 RGB、白框横向色差与圆环鬼影另有独立主题。",
       "aliases": [
         "RGB套色",
         "RGB分通道",
@@ -171,6 +171,12 @@
         "灰尘检测",
         "脏污检测",
         "DustDetectionParameters",
+        "方块拖尾宽度",
+        "拖影宽度",
+        "TrailingWidthParameters",
+        "五点重影间距",
+        "LineGhost",
+        "LineGhostParameters",
         "显示计量",
         "全视场清晰度",
         "左右眼对准",
@@ -180,7 +186,18 @@
       "code_paths": [
         "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/DisplayMetrologyEditorTool.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchImageInputEditor.cs",
         "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/PointProfileReview.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/TrailingWidthProfileWindow.xaml",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/TrailingWidthProfileWindow.xaml.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/DisplayCurveReview.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MeasurementCurveWindow.xaml",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MeasurementCurveWindow.xaml.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalTrailingWidthNode.cs",
+        "Engine/ColorVision.Engine/Templates/Jsons/TrailingWidth",
+        "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalLineGhostNode.cs",
+        "Engine/ColorVision.Engine/Templates/Jsons/LineGhost",
         "Scripts/generate_display_metrology_samples.py"
       ],
       "related": [
@@ -192,6 +209,7 @@
         "algorithms.ring-ghost"
       ],
       "code_scopes": [
+        "Engine/ColorVision.Engine",
         "Scripts",
         "UI/ColorVision.ImageEditor"
       ],
@@ -352,7 +370,9 @@
         "Engine/ColorVision.Engine/PropertyEditor/CameraDegreesPropertiesEditor.cs",
         "Engine/ColorVision.Engine/Templates/Jsons/FOV2",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/AlgorithmResultOverlay.cs",
-        "UI/ColorVision.ImageEditor/Draw/FovOverlayRenderer.cs"
+        "UI/ColorVision.ImageEditor/Draw/FovOverlayRenderer.cs",
+        "UI/ColorVision.ImageEditor/EditorContext.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchRegion.cs"
       ],
       "related": [
         "algorithms.find-light-area",
@@ -412,7 +432,12 @@
       "code_paths": [
         "UI/ColorVision.ImageEditor/Algorithms/GeometricTransformAlgorithmProvider.cs",
         "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs",
-        "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs"
+        "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs",
+        "UI/ColorVision.ImageEditor/Algorithms/GeometricTransformParameters.cs",
+        "UI/ColorVision.ImageEditor/Algorithms/GeometricTransformPresetSerializer.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/GeometricTransform",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImagingCorrection/CorrectionApplication.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchCorrectionEditor.cs"
       ],
       "related": [
         "algorithms.platform",
@@ -457,6 +482,7 @@
         "UI/ColorVision.Core/GridDistortionOpticalModel.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/GridDistortion",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/AlgorithmResultOverlay.cs",
+        "UI/ColorVision.ImageEditor/Draw/GridDistortionOverlayRenderer.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalGridDistortionNode.cs",
         "Engine/ColorVision.Engine/Templates/Jsons/Distortion2",
         "Projects/ProjectARVRPro/Process/Distortion"
@@ -487,7 +513,7 @@
       "knowledge_id": "algorithms.image-comparison",
       "knowledge_type": "reference",
       "status": "current",
-      "summary": "图像比较的操作、参数范围、ROI、差分/SSIM/对齐结果和PNG/JSON/CSV导出；对齐预检使用有硬采样预算的均匀网格，192MiB仅限制图像输出。",
+      "summary": "图像比较的操作、参数范围、ROI、差分、SSIM、对齐预检和 PNG/JSON/CSV 导出。全幅图像输出按需分配，无固定总字节上限。",
       "aliases": [
         "图像比较",
         "ImageComparison",
@@ -536,7 +562,12 @@
         "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmInputFactory.cs",
         "UI/ColorVision.ImageEditor/Algorithms/AlgorithmPixelRoi.cs",
         "UI/ColorVision.ImageEditor/Algorithms/AlgorithmResultExporter.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImageComparison"
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImageComparison",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchTool.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchRegion.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchImageInputEditor.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchFileRow.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchMeasurement.cs"
       ],
       "related": [
         "algorithms.platform",
@@ -557,7 +588,7 @@
       "knowledge_id": "algorithms.image-profile",
       "knowledge_type": "reference",
       "status": "current",
-      "summary": "灰度/RGB、CVCIE 及带校正参数 CVRAW 的多通道叠加剖面、主题适配、统计和完整 JSON/CSV 导出；包含精度、单位、失效规则及预算。",
+      "summary": "灰度/RGB、CVCIE 及带校正参数 CVRAW 的多通道叠加剖面、主题适配、统计和完整 JSON/CSV 导出；包含精度、单位、失效规则及采样数量设置。",
       "aliases": [
         "CIE Y",
         "CIE Yxy",
@@ -594,10 +625,7 @@
         "ImageProfileParameters.Interpolation",
         "profile_path_required",
         "profile_path_degenerate",
-        "profile_path_point_limit_exceeded",
         "profile_sample_limit_exceeded",
-        "profile_execution_sample_budget_exceeded",
-        "profile_result_budget_exceeded",
         "profile_sample_out_of_bounds",
         "profile_no_samples"
       ],
@@ -615,6 +643,10 @@
         "UI/ColorVision.ImageEditor/Algorithms/AlgorithmImageInterop.cs",
         "UI/ColorVision.ImageEditor/Algorithms/AlgorithmResultExporter.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImageProfile",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchTool.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchSession.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchRegion.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchPanel.Regions.cs",
         "UI/ColorVision.ImageEditor/TransientRoiSelectionSession.cs",
         "UI/ColorVision.ImageEditor/EditorToolFactory.cs",
         "UI/ColorVision.ImageEditor/Draw/Line/ProfileDataExtractor.cs",
@@ -655,7 +687,12 @@
       "code_paths": [
         "UI/ColorVision.ImageEditor/Algorithms/ImageRegistrationAlgorithmProvider.cs",
         "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs",
-        "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs"
+        "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs",
+        "UI/ColorVision.ImageEditor/Algorithms/ImageRegistrationParameters.cs",
+        "UI/ColorVision.ImageEditor/Algorithms/ImageRegistrationPresetSerializer.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImageRegistration",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchCorrectionEditor.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchMeasurement.cs"
       ],
       "related": [
         "algorithms.platform",
@@ -674,7 +711,7 @@
       "knowledge_id": "algorithms.imaging-correction",
       "knowledge_type": "reference",
       "status": "current",
-      "summary": "成像校正的参考图、固定阶段、参数/preset、执行并提交、mask与PNG/CSV/JSON保存；明确Alpha裁剪、无效样本、精确复制和批量只保存主图的边界。",
+      "summary": "成像校正的参考图、固定阶段、工作台预设与应用、mask与PNG/CSV/JSON保存；明确Alpha裁剪、无效样本、精确复制和批量只保存主图的边界。",
       "aliases": [
         "成像校正",
         "暗场校正",
@@ -692,8 +729,8 @@
         "BadPixelCorrection",
         "ImagingCorrectionAlgorithmProvider",
         "ImagingCorrectionParameters",
-        "ImagingCorrectionEditorTool",
-        "ImagingCorrectionParametersWindow",
+        "WorkbenchCorrectionEditor",
+        "CorrectionApplication",
         "ImagingCorrectionResultWindow",
         "ImagingCorrectionPresetSerializer",
         "AlgorithmReferenceImageLoader",
@@ -739,7 +776,9 @@
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/AlgorithmsContextMenu.cs",
         "UI/ColorVision.ImageEditor/BatchProcessing/BatchImageAlgorithms.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Algorithms/LocalFlowImageAlgorithmAdapter.cs",
-        "Native/opencv_helper/algorithm/calibration/calibration_basic.cpp"
+        "Native/opencv_helper/algorithm/calibration/calibration_basic.cpp",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchCorrectionEditor.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchFileRow.cs"
       ],
       "related": [
         "algorithms.platform",
@@ -830,8 +869,7 @@
         "algorithms.template-management",
         "engine.host",
         "engine.template-design",
-        "engine.results",
-        "copilot.tool-contracts"
+        "engine.results"
       ],
       "code_scopes": [
         "Engine/ColorVision.Engine",
@@ -889,7 +927,12 @@
       "code_paths": [
         "UI/ColorVision.ImageEditor/Algorithms/LensDistortionCorrectionAlgorithmProvider.cs",
         "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs",
-        "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs"
+        "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs",
+        "UI/ColorVision.ImageEditor/Algorithms/LensDistortionCorrectionParameters.cs",
+        "UI/ColorVision.ImageEditor/Algorithms/LensDistortionCorrectionPresetSerializer.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/LensDistortionCorrection",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImagingCorrection/CorrectionApplication.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchCorrectionEditor.cs"
       ],
       "related": [
         "algorithms.platform",
@@ -914,7 +957,7 @@
         "坏点坐标",
         "LightBeadsInspector",
         "LocalLightBeadsNode",
-        "DensePointVisual",
+        "RasterizedPoiLayer",
         "FindLightBeads",
         "M_FindLightBeads",
         "FindLightBeadsConfig",
@@ -930,7 +973,7 @@
       "code_paths": [
         "UI/ColorVision.Core/LightBeadsDetection.cs",
         "UI/ColorVision.Core/LightBeadsInspection.cs",
-        "UI/ColorVision.ImageEditor/Draw/DensePointVisual.cs",
+        "UI/ColorVision.ImageEditor/Draw/Rasterized/RasterizedPoiLayer.cs",
         "UI/ColorVision.ImageEditor/Draw/ImageDrawingPresentation.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/FindLightBeads/LightBeadsResultWindow.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalLightBeadsNode.cs",
@@ -995,7 +1038,7 @@
       "knowledge_id": "algorithms.local-native-analysis",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "本地 Ghost、旋转模板匹配和双目标定融合的直接 native 操作、结果显示与生命周期限制；灯珠定位由独立主题维护。",
+      "summary": "ImageView 在算法分析台运行本地 Ghost、表面缺陷（Mura）、旋转模板匹配和双目标定融合时的参数、选区与结果生命周期。",
       "aliases": [
         "直接native分析",
         "P2",
@@ -1012,10 +1055,17 @@
         "Ghost 本地分析",
         "设为旋转匹配模板",
         "运行融合",
-        "P2 复制结果"
+        "P2 复制结果",
+        "表面缺陷检测（Mura）",
+        "M_DetectSurfaceDefects",
+        "框选模板"
       ],
       "code_paths": [
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/P2",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/DefectConfigurationEditor.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/SurfaceDefect",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchDefectEditor.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchP2Editor.cs",
         "UI/ColorVision.ImageEditor/EditorToolFactory.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/AlgorithmsContextMenu.cs",
         "UI/ColorVision.ImageEditor/ImageView.xaml.cs",
@@ -1072,6 +1122,8 @@
         "UI/ColorVision.Core/TemplateMatching.cs",
         "UI/ColorVision.Core/TemplateMatchingFile.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/P2/TemplateMatchingWindow.xaml.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/P2/TemplateMatchingEditor.xaml.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchP2Editor.cs",
         "Native/opencv_helper/algorithm/matching/rotated_template_matching.cpp",
         "Native/opencv_helper/algorithm/matching/rotated_template_matching.h"
       ],
@@ -1170,9 +1222,9 @@
         "ImageAlgorithmPreviewSession",
         "StartForCatalogPreview",
         "ImageAlgorithmApplier",
-        "BasicAdjustmentWindow",
-        "WhiteBalanceWindow",
-        "ThresholdWindow",
+        "WorkbenchImageProcessing",
+        "AnalysisWorkbenchTool",
+        "WorkbenchRegion",
         "算法预览",
         "应用与保存",
         "基础调整",
@@ -1206,15 +1258,6 @@
         "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmApplier.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/README.md",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/AlgorithmsContextMenu.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/AlgorithmParameterInputs.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/BasicAdjustmentWindow.xaml.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/WhiteBalanceWindow.xaml.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/ThresholdWindow.xaml.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/GaussianBlurWindow.xaml.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MedianBlurWindow.xaml.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/EdgeDetectionWindow.xaml.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/FilterDenoiseWindow.xaml.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MorphologyWindow.xaml.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/InvertEditorTool.cs",
         "Engine/ColorVision.Engine/Media/CVRawBatchImageLoader.cs",
         "ColorVision/Copilot/Agent/Tools/Application/CopilotConvertBatchImagesTool.cs",
@@ -1222,7 +1265,16 @@
         "ColorVision/Copilot/Skills/colorvision-batch-image-conversion",
         "Engine/ColorVision.Engine/FlowProcessing/Algorithms/LocalFlowImageAlgorithmAdapter.cs",
         "UI/ColorVision.ImageEditor/Operations/ImageOperationCoordinator.cs",
-        "UI/ColorVision.ImageEditor/Contexts/ImageProcessingContext.cs"
+        "UI/ColorVision.ImageEditor/Contexts/ImageProcessingContext.cs",
+        "UI/ColorVision.ImageEditor/Tooling/ImageContextMenuComposer.cs",
+        "UI/ColorVision.ImageEditor/Algorithms/AlgorithmMenuGroups.cs",
+        "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmAnalysisSession.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchPanel.xaml.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchImageProcessing.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchToneEditor.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchToolEditor.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchCorrectionEditor.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchTool.cs"
       ],
       "related": [
         "algorithms.index",
@@ -1352,6 +1404,8 @@
         "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayRgbCross.cs",
         "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/RgbCrossMeasurementExporter.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/RgbCrossConfigurationDraft.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/RgbCrossConfigurationEditor.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/JsonParameterEditor.xaml",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/RgbCrossConfigurationWindow.xaml",
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalRgbCrossNode.cs",
         "Scripts/validate_rgb_cross.ps1",
@@ -1490,6 +1544,10 @@
         "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmInputFactory.cs",
         "UI/ColorVision.ImageEditor/Algorithms/AlgorithmResultExporter.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/RoiStatistics",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchTool.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchSession.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchRegion.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchPanel.Regions.cs",
         "UI/ColorVision.ImageEditor/TransientRoiSelectionSession.cs",
         "UI/ColorVision.Algorithms/AlgorithmInvocation.cs",
         "UI/ColorVision.Algorithms/AlgorithmResults.cs",
@@ -1535,6 +1593,8 @@
       "code_paths": [
         "UI/ColorVision.ImageEditor/Algorithms/Mtf",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/Mtf",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MeasurementCurveWindow.xaml",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MeasurementCurveWindow.xaml.cs",
         "Engine/ColorVision.Engine/PropertyEditor/LocalMtfConfigurationEditor.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalMtfNode.cs",
         "Engine/ColorVision.Engine/Services/Devices/Algorithm/LocalMtf"
@@ -1725,7 +1785,9 @@
         "Engine/ColorVision.Engine/Templates/TemplateControl.cs",
         "Engine/ColorVision.Engine/Abstractions/IDisplayAlgorithm.cs",
         "Engine/ColorVision.Engine/Services/Devices/Algorithm/DisplayAlgorithmManager.cs",
-        "Engine/ColorVision.Engine/Services/Devices/Algorithm/DisplayAlgorithmControl.xaml.cs"
+        "Engine/ColorVision.Engine/Services/Devices/Algorithm/DisplayAlgorithmControl.xaml.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Algorithm/DisplayAlgorithmPreferences.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Algorithm/DisplayAlgorithmConfiguration.cs"
       ],
       "related": [
         "algorithms.index",
@@ -1933,7 +1995,6 @@
         "ColorVision/Copilot/Agent/Tools/Files/CopilotListDirectoryTool.cs",
         "ColorVision/Copilot/Agent/Tools/Search/CopilotSearchFilesTool.cs",
         "ColorVision/Copilot/Agent/Tools/Search/CopilotGrepTextTool.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotFlowGraphTools.cs",
         "ColorVision/Copilot/Agent/CopilotAgentTaskHost.cs",
         "ColorVision/Copilot/Agent/CopilotProviderRetryChatClient.cs",
         "ColorVision/Copilot/Agent/CopilotProviderConnectionRecoveryChatClient.cs",
@@ -2004,34 +2065,24 @@
         "外部 MCP 如何授权",
         "Hook 能否绕过审批",
         "图像上下文包含像素吗",
-        "模板JSON上下文是否完整",
         "CopilotAgentExtensionRegistry",
         "ICopilotModuleTool",
-        "EditTemplateJson",
         "AskCopilotAboutImage",
         "ICopilotModuleToolExecutionHook",
         "ICopilotModuleToolPermissionRequestHook",
-        "异步Hook"
+        "异步Hook",
+        "Copilot 业务工具退役与恢复"
       ],
       "code_paths": [
         "UI/ColorVision.Common/Interfaces/Copilot/CopilotAgentExtensionRegistry.cs",
         "UI/ColorVision.Common/Interfaces/Copilot/CopilotModuleToolExecutionHook.cs",
-        "Engine/ColorVision.Engine/Services/ServiceManager.cs",
-        "Engine/ColorVision.Engine/Services/CopilotDeviceContextProvider.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Integration/CopilotFlowContextProvider.cs",
         "ColorVision/Copilot/Agent/CopilotMcpToolProvider.cs",
         "ColorVision/Copilot/Agent/CopilotToolExecution.Hooks.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowEngineManager.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Integration/FlowCopilotService.cs",
-        "Engine/ColorVision.Engine/Services/DeviceService.cs",
-        "Engine/ColorVision.Engine/Templates/Jsons/EditTemplateJson.xaml.cs",
         "UI/ColorVision.ImageEditor/EditorTools/AppCommand/ZoomEditorToolContextMenu.cs",
         "UI/ColorVision.Common/Interfaces/Copilot/CopilotBusinessContextBuilder.cs",
         "ColorVision/Copilot/Agent/CopilotMcpToolAdapter.cs",
-        "Engine/ColorVision.Engine/Services/CopilotDeviceContextFactory.cs",
-        "Engine/ColorVision.Engine/Dao/MeasureBatchPage.xaml.cs",
-        "Engine/ColorVision.Engine/Dao/CopilotLoadedBatchResultsReader.cs",
-        "Engine/ColorVision.Engine/Dao/CopilotMeasurementResultContextProvider.cs"
+        "UI/ColorVision.Scheduler/CopilotSchedulerContextProvider.cs",
+        "UI/ColorVision.Common/Interfaces/Copilot/CopilotBusinessContextCoordinator.cs"
       ],
       "related": [
         "copilot.runtime",
@@ -2042,9 +2093,9 @@
       ],
       "code_scopes": [
         "ColorVision/Copilot",
-        "Engine/ColorVision.Engine",
         "UI/ColorVision.Common",
-        "UI/ColorVision.ImageEditor"
+        "UI/ColorVision.ImageEditor",
+        "UI/ColorVision.Scheduler"
       ],
       "domain": "copilot",
       "title": "Copilot 扩展、MCP 与 Hook",
@@ -2194,7 +2245,6 @@
         "ColorVision 本地 MCP",
         "Local MCP",
         "Codex 如何连接 ColorVision",
-        "MCP 工具能否执行流程",
         "CopilotMcpServer",
         "CopilotMcpRequestHandler",
         "CopilotMcpClientSessionStore",
@@ -2213,33 +2263,10 @@
         "workspace_scope_changed",
         "no_allowed_roots",
         "execute_menu",
-        "create_flow",
         "Copy Codex Config",
         "Copy Token Command",
-        "ListFlowIncidents",
-        "list_flow_incidents",
-        "inspect_flow_incident",
-        "InspectRecordedFlowTemplate",
-        "inspect_recorded_flow_template",
-        "InspectFlowRunHistory",
-        "inspect_flow_run_history",
-        "CompareRecordedFlowTemplates",
-        "compare_recorded_flow_templates",
-        "留存流程配置差异",
         "ReadAlgorithmHelp",
-        "read_algorithm_help",
-        "InspectFlowRunEvents",
-        "inspect_flow_run_events",
-        "ValidateFlowGraph",
-        "validate_flow_graph",
-        "ListFlowRuns",
-        "list_flow_runs",
-        "InspectFlowRunAttempts",
-        "inspect_flow_run_attempts",
-        "InspectDeviceServices",
-        "inspect_device_services",
-        "InspectLoadedBatchResults",
-        "inspect_loaded_batch_results"
+        "read_algorithm_help"
       ],
       "code_paths": [
         "ColorVision/Copilot/Mcp",
@@ -2250,33 +2277,17 @@
         "ColorVision/Copilot/CopilotSettingsViewModel.cs",
         "ColorVision/Copilot/CopilotSettingsViewModel.McpProperties.cs",
         "ColorVision/Copilot/CopilotSettingsViewModel.McpOperations.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotListFlowIncidentsTool.cs",
-        "Engine/ColorVision.Engine/Services/FlowDiagnostics/FlowIncidentInspectionReader.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotInspectRecordedFlowTemplateTool.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotInspectFlowRunHistoryTool.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotCompareRecordedFlowTemplatesTool.cs",
         "ColorVision/Copilot/Agent/Tools/Application/CopilotReadAlgorithmHelpTool.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotInspectFlowRunEventsTool.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotValidateFlowGraphTool.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotListFlowRunsTool.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotInspectFlowRunAttemptsTool.cs",
-        "Engine/ColorVision.Engine/Services/CopilotDeviceServicesReader.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotInspectDeviceServicesTool.cs",
-        "Engine/ColorVision.Engine/Dao/CopilotLoadedBatchResultsReader.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotInspectLoadedBatchResultsTool.cs",
-        "UI/ColorVision.Common/Interfaces/Copilot/CopilotBusinessContextBuilder.cs"
+        "ColorVision/Copilot/Capabilities/CopilotAlgorithmHelpReadingService.cs"
       ],
       "related": [
         "copilot.runtime",
         "copilot.extensions",
         "copilot.configuration",
-        "copilot.tool-contracts",
-        "flow.diagnostics"
+        "copilot.tool-contracts"
       ],
       "code_scopes": [
-        "ColorVision/Copilot",
-        "Engine/ColorVision.Engine",
-        "UI/ColorVision.Common"
+        "ColorVision/Copilot"
       ],
       "domain": "copilot",
       "title": "ColorVision 本地 MCP",
@@ -2335,7 +2346,6 @@
         "CopilotAgentTaskEventJournal",
         "GetRecentLog",
         "CopilotRecentLogSupport",
-        "QueryFlowExecutionStats",
         "QueryDatabaseSql",
         "ExecuteDatabaseSql",
         "rows_returned",
@@ -2372,7 +2382,6 @@
         "ColorVision/Copilot/Capabilities/CopilotRecentLogSupport.cs",
         "ColorVision/Copilot/Capabilities/CopilotAgentCapabilityServices.cs",
         "ColorVision/Copilot/Capabilities/CopilotDatabaseSqlCapability.cs",
-        "ColorVision/Copilot/Capabilities/CopilotFlowExecutionStatisticsCapability.cs",
         "ColorVision/Copilot/Agent/Tools/Application/CopilotDatabaseSqlTools.cs",
         "ColorVision/Copilot/Skills/colorvision-database-operations",
         "ColorVision/Copilot/Agent/CopilotToolDispatchWindow.cs",
@@ -2431,7 +2440,6 @@
         "CopilotAgentSkillOverrideConfig",
         "CopilotAgentSkillUsageStore",
         "Skill MCP 依赖",
-        "colorvision-flow-diagnostics",
         "colorvision-script-automation"
       ],
       "code_paths": [
@@ -2476,42 +2484,23 @@
       "knowledge_id": "copilot.tool-contracts",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "Copilot 工具结果、事件、审批恢复和 Flow 编辑必须遵守的执行契约。",
+      "summary": "Copilot 工具结果、事件、审批和恢复约定。",
       "aliases": [
         "工具返回成功是否代表任务完成",
         "审批和恢复怎样绑定调用",
         "临时授权能自动运行Shell吗",
         "自动审查拒绝后如何重试",
-        "模板补丁会自动保存吗",
         "CopilotToolExecutionContracts",
         "CopilotToolRegistry",
         "CopilotAgentAccessContext",
         "CopilotAgentTaskEventJournalRegistry",
         "CopilotAutomaticApprovalReviewer",
         "approvals_reviewer",
-        "/approve",
-        "TemplatePatch",
-        "ApplyTemplatePatch",
-        "preview_id",
-        "current_json",
-        "InspectFlowGraph",
-        "SearchFlowNodeCatalog",
-        "PreviewFlowPatch",
-        "ApplyFlowPatch",
-        "colorvision-flow-authoring",
-        "ValidateFlowGraph",
-        "validate_flow_graph",
-        "当前流程静态校验",
-        "断开连线",
-        "disconnect",
-        "改线"
+        "/approve"
       ],
       "code_paths": [
         "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.ApplicationPanels.cs",
         "ColorVision/Copilot/Agent/ICopilotTool.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Integration/FlowCopilotService.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Editor/CameraNodeCreationDefaults.cs",
-        "UI/ColorVision.Common/Interfaces/Copilot/CopilotBusinessContextBuilder.cs",
         "ColorVision/Copilot/Agent/Tools/Files/CopilotWorkspacePatchEnvelopeTools.cs",
         "ColorVision/Copilot/Agent/CopilotToolExecution.Support.cs",
         "ColorVision/Copilot/State/CopilotChatState.cs",
@@ -2537,53 +2526,16 @@
         "ColorVision/Copilot/CopilotChatViewModel.LocalCommandWorkflows.cs",
         "ColorVision/Copilot/CopilotChatViewModel.Permissions.cs",
         "ColorVision/Copilot/Agent/CopilotSharedCapabilityCatalog.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotFlowGraphTools.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowPatch.cs",
-        "ColorVision/Copilot/Skills/colorvision-flow-authoring",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.TemplatePatch.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.TemplatePatchSupport.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotApplyTemplatePatchTool.cs",
         "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.Confirmation.cs",
         "ColorVision/Copilot/Mcp/CopilotMcpToolModels.cs",
-        "Engine/ColorVision.Engine/Templates/Jsons/EditTemplateJson.xaml.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Editor/FlowValidator.cs",
-        "UI/ColorVision.Common/Interfaces/Copilot/CopilotFlowValidationSnapshot.cs",
-        "ColorVision/Copilot/Capabilities/CopilotFlowGraphValidationService.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolEnvironment.FlowGraphValidation.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowGraphValidation.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotValidateFlowGraphTool.cs",
-        "ColorVision/Copilot/Capabilities/CopilotFlowGraphInspectionService.cs",
-        "ColorVision/Copilot/Capabilities/CopilotFlowGraphInspectionService.Cursor.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowRead.cs",
-        "ColorVision/Copilot/Capabilities/CopilotFlowGraphInspectionService.Format.cs",
-        "Engine/ST.Library.UI/NodeEditor/STNodeOption.cs",
-        "Engine/ST.Library.UI/NodeEditor/STNodeEditor.Edit.cs",
-        "ColorVision/Copilot/Capabilities/CopilotFlowParameterRedaction.cs",
-        "ColorVision/Copilot/Mcp/CopilotFlowPatchPreviewFormatter.cs",
         "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.ContextFormatting.cs",
         "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.DiagnosticsFormatting.cs",
         "ColorVision/Copilot/Mcp/CopilotMcpAuditLogger.cs",
         "UI/ColorVision.Common/Interfaces/Copilot/CopilotSensitiveTextRedactor.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotListFlowRunsTool.cs",
-        "ColorVision/Copilot/Skills/colorvision-flow-diagnostics",
         "ColorVision/Copilot/Capabilities/CopilotApplicationCapabilityInvoker.cs",
         "ColorVision/Copilot/Mcp/CopilotMcpToolResultContract.cs",
         "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.Invocation.cs",
         "ColorVision/Copilot/Agent/CopilotToolResultContract.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotInspectFlowRunAttemptsTool.cs",
-        "Engine/ColorVision.Engine/Services/CopilotDeviceServicesReader.cs",
-        "ColorVision/Copilot/Capabilities/CopilotDeviceServicesInspectionService.cs",
-        "ColorVision/Copilot/Capabilities/CopilotDeviceServicesInspectionService.Cursor.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotInspectDeviceServicesTool.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolEnvironment.DeviceServices.cs",
-        "Engine/ColorVision.Engine/Services/CopilotDeviceContextFactory.cs",
-        "Engine/ColorVision.Engine/Services/DeviceService.cs",
-        "Engine/ColorVision.Engine/Dao/CopilotLoadedBatchResultsReader.cs",
-        "ColorVision/Copilot/Capabilities/CopilotLoadedBatchResultsInspectionService.cs",
-        "ColorVision/Copilot/Capabilities/CopilotLoadedBatchResultsInspectionService.Cursor.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotInspectLoadedBatchResultsTool.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolEnvironment.LoadedBatchResults.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.LoadedBatchResults.cs",
         "ColorVision/Copilot/Skills/colorvision-database-operations/SKILL.md"
       ],
       "related": [
@@ -2596,8 +2548,6 @@
       ],
       "code_scopes": [
         "ColorVision/Copilot",
-        "Engine/ColorVision.Engine",
-        "Engine/ST.Library.UI",
         "UI/ColorVision.Common"
       ],
       "domain": "copilot",
@@ -2882,8 +2832,13 @@
       "knowledge_id": "delivery.backend-accounts",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "Backend注册、角色权限、改密与找回、数据库Session撤销；配置管理员不走auth_version，跨服务安全操作可能部分成功。",
+      "summary": "Web 注册、权限、可选两步验证、改密与找回、登录会话及撤销。配置管理员和数据库账号的凭据与撤销机制不同。",
       "aliases": [
+        "两步验证",
+        "2FA",
+        "TOTP",
+        "动态验证码",
+        "恢复码",
         "Web账号",
         "公开注册",
         "public_registration_enabled",
@@ -2899,13 +2854,18 @@
         "password_changed_at",
         "用户账号",
         "登录会话",
+        "保持登录",
+        "登录有效期",
+        "登录跳转",
         "个人中心"
       ],
       "code_paths": [
         "Web/Backend/routes/public_pages.py",
         "Web/Backend/routes/admin_api.py",
         "Web/Backend/services/auth_service.py",
+        "Web/Backend/services/two_factor_service.py",
         "Web/Backend/services/session_service.py",
+        "Web/Backend/services/browser_session.py",
         "Web/Backend/services/permission_service.py",
         "Web/Backend/services/account_settings.py",
         "Web/Backend/services/config_persistence.py",
@@ -2917,11 +2877,16 @@
         "Web/Backend/config_loader.py",
         "Web/Backend/db/schema_version.py",
         "Web/Backend/db_cache.py",
+        "Web/Frontend/src/hooks/useAuthSession.ts",
+        "Web/Frontend/src/layouts/PublicLayout.tsx",
+        "Web/Frontend/src/pages/LoginPage.tsx",
+        "Web/Frontend/src/utils/registrationPolicy.ts",
         "Web/Frontend/src/layouts/AccountLayout.tsx",
         "Web/Frontend/src/pages/AccountPage.tsx",
         "Web/Frontend/src/utils/accountNavigation.ts",
         "Web/Frontend/src/components/AccountSessionsCard.tsx",
         "Web/Frontend/src/components/AccountPasswordCard.tsx",
+        "Web/Frontend/src/components/AccountTwoFactorCard.tsx",
         "Web/Frontend/src/pages/UsersPage.tsx",
         "Web/Frontend/src/components/UserDetailsDrawer.tsx",
         "Web/Frontend/src/services/auth.ts"
@@ -3036,7 +3001,7 @@
       "knowledge_id": "delivery.backend-feedback",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "反馈提交按服务端账号归属，普通用户只读本人记录，研发只读账号/API key可下载全部诊断附件，管理员独立更新状态；新目录使用北京时间和机器标识。",
+      "summary": "桌面和网页反馈的采集、续传、回执与账号归属。后台按权限检索完整描述、对照历史处理记录和预览诊断附件，脚本按服务端接收时间下载与核验。",
       "aliases": [
         "反馈收件箱",
         "我的反馈",
@@ -3056,7 +3021,13 @@
         ".admin.json",
         "反馈设备",
         "scope=own",
-        "feedback-devices"
+        "feedback-devices",
+        "诊断预览",
+        "反馈筛选",
+        "相同描述",
+        "feedback-queue",
+        "反馈回执",
+        "feedback_attachment_preview"
       ],
       "code_paths": [
         "Web/Backend/feedback_service.py",
@@ -3073,7 +3044,25 @@
         "UI/ColorVision.UI.Desktop/Feedback",
         "Web/Frontend/src/pages/PersonalFeedbackPage.tsx",
         "Web/Frontend/src/components/FeedbackSubmitter.tsx",
-        "Web/Frontend/src/components/AccountFeedbackDevices.tsx"
+        "Web/Frontend/src/components/AccountFeedbackDevices.tsx",
+        "Web/Backend/services/feedback_queue.py",
+        "Web/Backend/services/feedback_preview.py",
+        "Web/Backend/routes/public_pages.py",
+        "Web/Frontend/src/components/FeedbackQueueControls.tsx",
+        "Web/Frontend/src/components/FeedbackQueueTable.tsx",
+        "Web/Frontend/src/components/FeedbackReview.tsx",
+        "Web/Frontend/src/components/RelatedFeedback.tsx",
+        "Web/Frontend/src/components/FeedbackHandlingCard.tsx",
+        "Web/Frontend/src/components/FeedbackPreview.tsx",
+        "Web/Frontend/src/components/FeedbackCompose.tsx",
+        "Web/Frontend/src/services/feedbackPreview.ts",
+        "Web/Frontend/src/services/feedbackUpload.ts",
+        "Web/Frontend/src/utils/feedback.ts",
+        "Web/Frontend/src/utils/feedbackHandling.ts",
+        "Web/Frontend/src/utils/feedbackPreview.ts",
+        "Web/Frontend/src/components/FeedbackMessagePreview.tsx",
+        "Web/Frontend/src/components/FeedbackCopy.tsx",
+        "Web/Frontend/src/utils/clipboard.ts"
       ],
       "related": [
         "delivery.backend",
@@ -3658,7 +3647,8 @@
         "Web/Frontend/src/components/TransferPanel.tsx",
         "Web/Frontend/src/services/transferUpload.ts",
         "Web/Frontend/src/services/transferShares.ts",
-        "Web/Frontend/src/utils/transferAccess.ts"
+        "Web/Frontend/src/utils/transferAccess.ts",
+        "Web/Frontend/src/utils/clipboard.ts"
       ],
       "related": [
         "delivery.backend",
@@ -4014,11 +4004,19 @@
       "knowledge_id": "delivery.update",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "检查更新、重新安装与程序备份入口，以及主程序和插件的检查复用、下载安装、失败回退与启动恢复。",
+      "summary": "检查更新、已下载版本回退、程序快照与重新安装，以及更新包确认、静默安装、插件事务和故障恢复。",
       "aliases": [
         "检查更新",
         "变更日志",
+        "历史版本",
+        "已下载版本",
+        "版本回退",
+        "程序快照",
         "程序备份",
+        ".cvxp",
+        "--silent",
+        "StartupUpdatePackageHandler",
+        "ApplicationVersionHistory",
         "更新前创建程序快照",
         "正常启动后自动存档",
         "自动更新",
@@ -4064,6 +4062,9 @@
       "code_paths": [
         "ColorVision/Update",
         "ColorVision/Recovery",
+        "ColorVision/SingleInstanceCommandLineTransport.cs",
+        "ColorVision/MainWindow.Setting.cs",
+        "UI/ColorVision.UI.Desktop/Download/Infrastructure/DownloadTaskStore.cs",
         "UI/ColorVision.UI.Desktop/Update",
         "UI/ColorVision.UI/Marketplace/MarketplaceConfig.cs",
         "Scripts/export_offline_updates.py",
@@ -4083,6 +4084,7 @@
         "delivery.backend-observability"
       ],
       "code_scopes": [
+        "ColorVision",
         "ColorVision/Recovery",
         "ColorVision/Update",
         "Scripts",
@@ -4575,14 +4577,7 @@
         "ViewCamera",
         "ViewSpectrum",
         "AlgorithmView",
-        "ViewCalibration",
-        "InspectDeviceServices",
-        "inspect_device_services",
-        "已加载设备目录",
-        "设备缓存状态",
-        "HeartbeatObservationKnown",
-        "UnknownDevices",
-        "心跳未观测"
+        "ViewCalibration"
       ],
       "code_paths": [
         "Engine/ColorVision.Engine/Dao/SysResourceModel.cs",
@@ -4599,6 +4594,8 @@
         "Engine/ColorVision.Engine/Services/WindowService.xaml",
         "Engine/ColorVision.Engine/Services/DevicePropertyWindow.xaml",
         "Engine/ColorVision.Engine/Services/DevicePropertyWindow.xaml.cs",
+        "Engine/ColorVision.Engine/Services/DeviceDetails.xaml",
+        "Engine/ColorVision.Engine/Services/DeviceCardConverter.cs",
         "Engine/ColorVision.Engine/Services/Devices/DeviceServiceFactory.cs",
         "Engine/ColorVision.Engine/Services/Type/TypeService.cs",
         "Engine/ColorVision.Engine/Services/DeviceService.cs",
@@ -4616,22 +4613,11 @@
         "Engine/ColorVision.Engine/Services/Devices/Calibration/DeviceCalibration.cs",
         "Engine/ColorVision.Engine/Services/Devices/Calibration/DisplayCalibration.xaml.cs",
         "Engine/ColorVision.Engine/Services/Devices/Calibration/Views/ViewCalibration.xaml.cs",
-        "UI/ColorVision.UI/Display/DisPlayManager.cs",
-        "UI/ColorVision.UI/Display/DisplayPinButton.xaml",
-        "UI/ColorVision.UI/Display/DisplayPinButton.xaml.cs",
-        "UI/ColorVision.UI/Display/DisPlayControlPanel.cs",
+        "UI/ColorVision.UI/Display",
         "UI/ColorVision.UI/Docking/DockPanelTitleAction.cs",
         "UI/ColorVision.UI/Views/DockViewManager.cs",
         "UI/ColorVision.Solution/Workspace/DockViewManager.cs",
-        "Engine/ColorVision.Engine/Services/CopilotDeviceServicesReader.cs",
-        "ColorVision/Copilot/Capabilities/CopilotDeviceServicesInspectionService.cs",
-        "ColorVision/Copilot/Capabilities/CopilotDeviceServicesInspectionService.Cursor.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotInspectDeviceServicesTool.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolEnvironment.DeviceServices.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.DeviceServices.cs",
-        "ColorVision/Copilot/Skills/colorvision-flow-diagnostics/references/checklist.md",
-        "Engine/ColorVision.Engine/Services/CopilotDeviceContextFactory.cs",
-        "UI/ColorVision.Common/Interfaces/Copilot/CopilotBusinessContextBuilder.cs"
+        "UI/ColorVision.Common/Utilities/SensitivePropertyNames.cs"
       ],
       "related": [
         "engine.index",
@@ -4653,7 +4639,6 @@
         "ui.database"
       ],
       "code_scopes": [
-        "ColorVision/Copilot",
         "Engine/ColorVision.Engine",
         "UI/ColorVision.Common",
         "UI/ColorVision.Database",
@@ -4853,6 +4838,8 @@
         "Engine/ColorVision.Engine/Services/Devices/MQTTDeviceService.cs",
         "Engine/FlowEngineLib/MQTTHelper.cs",
         "Engine/ColorVision.Engine/Services/Core/MQTTServiceBase.cs",
+        "Engine/ColorVision.Engine/Messages/MsgReturn.cs",
+        "Engine/ColorVision.Engine/Services/Results/MeasurementFailure.cs",
         "Engine/ColorVision.Engine/Messages/MsgRecordDataBaseHelper.cs",
         "Engine/FlowEngineLib/MQTTClientPool.cs"
       ],
@@ -4937,7 +4924,7 @@
       "knowledge_id": "engine.mysql-recovery",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "MySQL恢复后更新流程节点标识，再同步配置和重启注册中心；支持独立更新按钮。SQL导入不回滚，迁移备份不含结果。",
+      "summary": "MySQL 工具中的备份文件管理、SQL 导入后的配置同步和注册中心重启、重置时的资源保留与失败边界。",
       "aliases": [
         "MySQL数据库恢复",
         "加载SQL备份",
@@ -4945,9 +4932,10 @@
         "资源迁移备份",
         "恢复失败但数据已改变",
         "恢复后重启",
-        "更新流程节点",
-        "UpdateRestoredFlowNodes",
-        "FlowNodeIdentityNormalizer",
+        "MySQL工具",
+        "备份重命名",
+        "在文件夹中显示",
+        "MySqlToolWindow",
         "Sensor字典ID重映射",
         "MySqlDatabaseMaintenanceService",
         "RestoreAndRestartAsync",
@@ -4968,7 +4956,6 @@
         "Engine/ColorVision.Engine/Mysql/MySqlRestoreProgressWindow.xaml.cs",
         "Engine/ColorVision.Engine/Mysql/MySqlToolWindow.xaml",
         "Engine/ColorVision.Engine/Mysql/MySqlToolWindow.xaml.cs",
-        "Engine/ColorVision.Engine/Templates/Flow/FlowNodeIdentityNormalizer.cs",
         "Engine/ColorVision.Engine/Mysql/SensorTemplateMigrationSqlBuilder.cs",
         "Engine/ColorVision.Engine/Services/RC/RCInitializer.cs",
         "UI/ColorVision.Database/MySqlControl.cs",
@@ -4982,7 +4969,8 @@
         "plugins.windows-service",
         "platform.service-host",
         "operations.data",
-        "engine.template-design"
+        "engine.template-design",
+        "flow.runtime"
       ],
       "code_scopes": [
         "Engine/ColorVision.Engine",
@@ -5313,7 +5301,7 @@
       "knowledge_id": "engine.results",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "算法结果交接、已加载批次主记录查询与叠加显示：区分本地中立 Geometry/Overlay、Engine 历史 handler 和客户业务导出，保留来源与文档/revision 生命周期。",
+      "summary": "算法结果交接、批次详情查询与叠加显示，覆盖本地几何结果、Engine 历史显示和客户业务导出。",
       "aliases": [
         "结果交接",
         "算法结果管理",
@@ -5345,10 +5333,7 @@
         "AlgorithmOverlayRenderer",
         "AlgorithmGeometryArtifact",
         "AlgorithmOverlayArtifact",
-        "批次详情",
-        "已加载批次结果",
-        "InspectLoadedBatchResults",
-        "inspect_loaded_batch_results"
+        "批次详情"
       ],
       "code_paths": [
         "Engine/ColorVision.Engine/Services/Core/ViewResultAlg.cs",
@@ -5361,6 +5346,7 @@
         "Engine/ColorVision.Engine/Services/Results/ResultMessageBus.cs",
         "Engine/ColorVision.Engine/Services/Results/AlgorithmResultPresenter.cs",
         "Engine/ColorVision.Engine/Services/Results/AlgorithmResultDataSaver.cs",
+        "Engine/ColorVision.Engine/Services/Results/ResultRowContextMenu.cs",
         "Engine/ColorVision.Engine/Services/Results/AlgorithmSideDataFiles.cs",
         "Engine/ColorVision.Engine/Templates/POI/AlgorithmImp/PoiHistoryDetails.cs",
         "Engine/ColorVision.Engine/Services/Devices/Algorithm/AlgorithmResultImageDimensions.cs",
@@ -5374,17 +5360,9 @@
         "UI/ColorVision.ImageEditor/Contexts/ImageProcessingContext.cs",
         "UI/ColorVision.ImageEditor/ImageView.xaml.cs",
         "UI/ColorVision.ImageEditor/Operations/ImageOperationCoordinator.cs",
+        "Engine/ColorVision.Engine/Dao/MeasureBatchPage.xaml",
         "Engine/ColorVision.Engine/Dao/MeasureBatchPage.xaml.cs",
-        "Engine/ColorVision.Engine/Dao/CopilotLoadedBatchResultsReader.cs",
-        "Engine/ColorVision.Engine/Dao/CopilotMeasurementResultContextProvider.cs",
-        "Engine/ColorVision.Engine/Services/Core/ViewResultImage.cs",
-        "ColorVision/Copilot/Capabilities/CopilotLoadedBatchResultsInspectionService.cs",
-        "ColorVision/Copilot/Capabilities/CopilotLoadedBatchResultsInspectionService.Cursor.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotInspectLoadedBatchResultsTool.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolEnvironment.LoadedBatchResults.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.LoadedBatchResults.cs",
-        "ColorVision/Copilot/Skills/colorvision-database-operations/SKILL.md",
-        "UI/ColorVision.Common/Interfaces/Copilot/CopilotBusinessContextBuilder.cs"
+        "Engine/ColorVision.Engine/Services/Core/ViewResultImage.cs"
       ],
       "related": [
         "engine.index",
@@ -5397,10 +5375,8 @@
         "algorithms.arvr"
       ],
       "code_scopes": [
-        "ColorVision/Copilot",
         "Engine/ColorVision.Engine",
         "UI/ColorVision.Algorithms",
-        "UI/ColorVision.Common",
         "UI/ColorVision.ImageEditor"
       ],
       "domain": "engine",
@@ -5419,12 +5395,16 @@
         "通用传感器模板",
         "通用传感器 PG 基础模板",
         "控制器TCP指令",
-        "LocalSensorNode"
+        "LocalSensorNode",
+        "CommonSensorNode",
+        "TempCommonSensorNode"
       ],
       "code_paths": [
         "Engine/ColorVision.Engine/Services/Devices/Sensor",
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalSensorNode.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Sensor/TempCommonSensorNode.cs"
+        "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Sensor",
+        "Engine/FlowEngineLib/CommSensorData.cs",
+        "Engine/FlowEngineLib/TempCommSensorData.cs"
       ],
       "related": [
         "engine.devices",
@@ -5435,7 +5415,8 @@
         "ui.property-grid"
       ],
       "code_scopes": [
-        "Engine/ColorVision.Engine"
+        "Engine/ColorVision.Engine",
+        "Engine/FlowEngineLib"
       ],
       "domain": "engine",
       "title": "本地通用传感器与模板",
@@ -5732,30 +5713,7 @@
         "RunRecovered",
         "流程分析",
         "阶段耗时",
-        "FlowNodeTiming",
-        "InspectFlowIncident",
-        "inspect_flow_incident",
-        "诊断选中事故",
-        "ListFlowIncidents",
-        "list_flow_incidents",
-        "InspectRecordedFlowTemplate",
-        "inspect_recorded_flow_template",
-        "留存流程模板",
-        "InspectFlowRunHistory",
-        "inspect_flow_run_history",
-        "流程运行历史对照",
-        "CompareRecordedFlowTemplates",
-        "compare_recorded_flow_templates",
-        "留存流程配置差异",
-        "InspectFlowRunEvents",
-        "inspect_flow_run_events",
-        "流程运行事件续读",
-        "ListFlowRuns",
-        "list_flow_runs",
-        "留存流程运行发现",
-        "InspectFlowRunAttempts",
-        "inspect_flow_run_attempts",
-        "运行节点尝试续读"
+        "FlowNodeTiming"
       ],
       "code_paths": [
         "Engine/ColorVision.Engine/FlowProcessing/Diagnostics",
@@ -5765,52 +5723,17 @@
         "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowRunFinalizer.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalFlowNodeBase.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalFindLuminousAreaNode.cs",
-        "Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalFrameFileService.cs",
-        "Engine/ColorVision.Engine/Services/FlowDiagnostics",
-        "ColorVision/Copilot/Capabilities/CopilotFlowIncidentInspectionService.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotInspectFlowIncidentTool.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowIncident.cs",
-        "UI/ColorVision.Common/Interfaces/Copilot/CopilotFlowIncidentContext.cs",
-        "ColorVision/Copilot/Capabilities/CopilotFlowIncidentQueryService.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotListFlowIncidentsTool.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowIncidents.cs",
-        "ColorVision/Copilot/Capabilities/CopilotRecordedFlowTemplateInspectionService.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotInspectRecordedFlowTemplateTool.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.RecordedFlowTemplate.cs",
-        "ColorVision/Copilot/Capabilities/CopilotFlowRunHistoryInspectionService.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotInspectFlowRunHistoryTool.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowRunHistory.cs",
-        "ColorVision/Copilot/Capabilities/CopilotRecordedFlowTemplateComparisonService.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotCompareRecordedFlowTemplatesTool.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.RecordedFlowTemplateComparison.cs",
-        "ColorVision/Copilot/Capabilities/CopilotRecordedFlowTemplateComparisonService.Cursor.cs",
-        "ColorVision/Copilot/Capabilities/CopilotFlowRunEventInspectionService.cs",
-        "ColorVision/Copilot/Capabilities/CopilotFlowRunEventInspectionService.Cursor.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotInspectFlowRunEventsTool.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowRunEvents.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Integration/FlowCopilotService.cs",
-        "UI/ColorVision.Common/Interfaces/Copilot/CopilotSensitiveTextRedactor.cs",
-        "ColorVision/Copilot/Capabilities/CopilotFlowRunQueryService.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotListFlowRunsTool.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowRuns.cs",
-        "ColorVision/Copilot/Skills/colorvision-flow-diagnostics",
-        "ColorVision/Copilot/Capabilities/CopilotFlowRunAttemptInspectionService.cs",
-        "ColorVision/Copilot/Capabilities/CopilotFlowRunAttemptInspectionService.Cursor.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotInspectFlowRunAttemptsTool.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowRunAttempts.cs"
+        "Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalFrameFileService.cs"
       ],
       "related": [
         "flow.session",
         "flow.templates",
         "flow.measurement",
         "operations.data",
-        "ui.sqlite-storage",
-        "copilot.mcp-server"
+        "ui.sqlite-storage"
       ],
       "code_scopes": [
-        "ColorVision/Copilot",
-        "Engine/ColorVision.Engine",
-        "UI/ColorVision.Common"
+        "Engine/ColorVision.Engine"
       ],
       "domain": "flow",
       "title": "Flow 运行诊断、中断恢复与 Incident 处置",
@@ -5997,12 +5920,6 @@
         "Engine/FlowEngineLib/FlowNodeDocumentationAttribute.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Editor/FlowNodeDocumentationPresenter.cs",
         "UI/ColorVision.UI.Desktop/Help",
-        "UI/ColorVision.Common/Interfaces/Copilot/CopilotBusinessContextBuilder.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Integration/FlowCopilotService.cs",
-        "ColorVision/Copilot/Capabilities/CopilotAlgorithmHelpReadingService.cs",
-        "ColorVision/Copilot/Agent/Tools/Application/CopilotReadAlgorithmHelpTool.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.AlgorithmHelp.cs",
-        "ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowRead.cs",
         "docs/.vitepress/scripts/algorithm-help.mjs",
         "docs/.vitepress/algorithm-help/sources.json",
         "Engine/ST.Library.UI/NodeEditor/STNodeOption.cs",
@@ -6015,11 +5932,9 @@
         "ui.property-grid"
       ],
       "code_scopes": [
-        "ColorVision/Copilot",
         "Engine/ColorVision.Engine",
         "Engine/FlowEngineLib",
         "Engine/ST.Library.UI",
-        "UI/ColorVision.Common",
         "UI/ColorVision.UI.Desktop",
         "docs/.vitepress"
       ],
@@ -6049,6 +5964,12 @@
         "FlowStatus",
         "CVStartCFC",
         "弃用节点兼容",
+        "流程中存在重复的结点标识",
+        "缺失节点",
+        "旧流程连线",
+        "STMissingNode",
+        "LegacyNodePortLayouts",
+        "STNodeLegacyConnections",
         "合规验证旧流程",
         "AlgComplianceMathNode",
         "AlgComplianceContrastNode",
@@ -6061,7 +5982,15 @@
       "code_paths": [
         "Engine/FlowEngineLib",
         "Engine/ST.Library.UI/NodeEditor/STNodeTypeRegistry.cs",
-        "Engine/ST.Library.UI/NodeEditor/STNodeTreeView.cs"
+        "Engine/ST.Library.UI/NodeEditor/STNodeTreeView.cs",
+        "Engine/ST.Library.UI/NodeEditor/STNodeCanvasReader.cs",
+        "Engine/ST.Library.UI/NodeEditor/STNodeSavedState.cs",
+        "Engine/ST.Library.UI/NodeEditor/STNodeLegacyConnections.cs",
+        "Engine/ST.Library.UI/NodeEditor/STNodeConnectionRestorer.cs",
+        "Engine/ST.Library.UI/NodeEditor/STNodeHubPorts.cs",
+        "Engine/ST.Library.UI/NodeEditor/STNodeHubOption.cs",
+        "Engine/ST.Library.UI/NodeEditor/STMissingNode.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/Compilation/StnV1NeutralCodec.cs"
       ],
       "related": [
         "flow.architecture",
@@ -6073,6 +6002,7 @@
         "flow.node-extension"
       ],
       "code_scopes": [
+        "Engine/ColorVision.Engine",
         "Engine/FlowEngineLib",
         "Engine/ST.Library.UI"
       ],
@@ -6169,6 +6099,7 @@
       "code_paths": [
         "Engine/ColorVision.Engine/Templates/TemplateControl.cs",
         "Engine/ColorVision.Engine/Templates/Flow/TemplateFlow.cs",
+        "Engine/ColorVision.Engine/Templates/Flow/FlowTemplatePresets.cs",
         "Engine/ColorVision.Engine/Templates/Flow/LocalFlowTemplateStorage.cs",
         "Engine/ColorVision.Engine/Templates/Flow/FlowParam.cs",
         "Engine/ColorVision.Engine/Templates/Flow/FlowTemplateSaveCondition.cs",
@@ -6723,6 +6654,12 @@
       "status": "current",
       "summary": "终端与设备配置引用、创建、保存、重启和删除清理；保存不保证远端已应用配置，未保存的活对象改动可影响运行，删除不保证显示项和通信对象一并释放。",
       "aliases": [
+        "自动连接",
+        "服务自动连接",
+        "设备自动连接",
+        "LocalAutoConnect",
+        "IsAutoOpen",
+        "IsAutoStart",
         "创建设备",
         "添加设备",
         "保存设备",
@@ -6747,6 +6684,14 @@
         "Engine/ColorVision.Engine/Dao/SysResourceModel.cs",
         "Engine/ColorVision.Engine/Services/DeviceService.cs",
         "Engine/ColorVision.Engine/Services/DeviceConfigurationAudit.cs",
+        "Engine/ColorVision.Engine/Services/ServiceInitializer.cs",
+        "Engine/ColorVision.Engine/Services/Devices/ILocalAutoConnect.cs",
+        "Engine/ColorVision.Engine/Services/DisplayConfigManager.cs",
+        "Engine/ColorVision.Engine/Services/DeviceCreationFields.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/CameraAcquisitionSettingsDraft.cs",
+        "Engine/ColorVision.Engine/Services/Devices/CfwPort/CfwPortConfigurationDraft.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Spectrum/SpectrumConfigurationDraft.cs",
+        "Engine/ColorVision.Engine/Services/Devices/SMU/SmuConfigurationDraft.cs",
         "Engine/ColorVision.Engine/Services/Core/ServiceObjectBaseExtensions.cs",
         "Engine/ColorVision.Engine/Services/Core/MQTTServiceBase.cs",
         "Engine/ColorVision.Engine/Services/Devices/MQTTDeviceService.cs",
@@ -8514,9 +8459,11 @@
       ],
       "code_paths": [
         "SDK/ColorVision.Plugin.SDK.md",
+        "SDK/ColorVision.PluginKit/AGENTS.md",
         "SDK/ColorVision.PluginKit/README.md",
         "SDK/ColorVision.PluginKit/docs/ColorVision.Plugin.SDK.md",
         "SDK/ColorVision.PluginKit/examples/YoloWpfDemo.Commands.md",
+        "SDK/ColorVision.PluginKit/scripts/package_sdk.py",
         "SDK/ColorVision.PluginKit/scripts/package_cvxp.py",
         "SDK/ColorVision.PluginKit/scripts/shared_manifest.py",
         "SDK/ColorVision.PluginKit/cvplugin.spec",
@@ -8907,6 +8854,8 @@
         "LUX Legacy",
         "LUX_Current_CSV",
         "LUX_Legacy_CSV",
+        "SZ_CSV",
+        "狮子报表",
         "旧Lux导出",
         "CSV导出格式",
         "保存客户报表",
@@ -8914,6 +8863,7 @@
       ],
       "code_paths": [
         "Projects/ProjectARVRPro/Exports/Lux",
+        "Projects/ProjectARVRPro/Exports/Sz",
         "Projects/ProjectARVRPro/Exports/CustomTestResultExportService.cs",
         "Projects/ProjectARVRPro/Exports/ITestResultCustomExporter.cs",
         "Projects/ProjectARVRPro/Exports/CustomTestResultExportOptions.cs",
@@ -9186,7 +9136,7 @@
       "knowledge_id": "projects.kb",
       "knowledge_type": "reference",
       "status": "current",
-      "summary": "ProjectKB 的宿主/独立启动依赖、Modbus/MES、Recipe 判定、背光修正、CSV 与按天生产统计和运行内查询记忆。",
+      "summary": "ProjectKB 的启动依赖、KB 算法本地执行与校正接线、Modbus/MES、Recipe 判定、背光修正、CSV 和生产统计。",
       "aliases": [
         "Modbus 写 1 不触发 KB 测试",
         "KB MES 返回 N 是成功吗",
@@ -9208,13 +9158,20 @@
         "Projects/ProjectKB/KBItemMasterExtensions.cs",
         "Projects/ProjectKB/Modbus",
         "Projects/ProjectKB/MesDll.cs",
-        "Projects/ProjectKB"
+        "Projects/ProjectKB",
+        "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Algorithm/AlgorithmKBNode.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Algorithm/Local/LocalKeyboardExecution.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Algorithm/Local/KeyboardAlgorithmLibrary.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Algorithm/Local/KeyboardLayout.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Algorithm/Local/KeyboardCalculation.cs",
+        "Engine/ColorVision.Engine/Templates/Jsons/KB/AlgorithmKB.cs"
       ],
       "related": [
         "projects.index",
         "projects.capabilities"
       ],
       "code_scopes": [
+        "Engine/ColorVision.Engine",
         "Projects/ProjectKB"
       ],
       "domain": "projects",
@@ -9581,7 +9538,9 @@
         "UI/ColorVision.Core/ColorVision.Core.csproj",
         "UI/ColorVision.Core/README.md",
         "UI/ColorVision.Core/BmwSfrAnalyzer.cs",
-        "UI/ColorVision.Core/SfrChromaticAberration.cs"
+        "UI/ColorVision.Core/SfrChromaticAberration.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/SFR/BmwSfrDrawingContextMenu.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/SFR/BmwSfrOverlay.cs"
       ],
       "related": [
         "ui.index",
@@ -9591,7 +9550,8 @@
         "ui.image-frames"
       ],
       "code_scopes": [
-        "UI/ColorVision.Core"
+        "UI/ColorVision.Core",
+        "UI/ColorVision.ImageEditor"
       ],
       "domain": "ui",
       "title": "ColorVision.Core",
@@ -9652,7 +9612,7 @@
       "knowledge_id": "ui.database-query",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "通用查询支持常用字段、日期范围、同批结果预览与最近查询。保留调用方范围、后台读取和只读模式，表维护作用于整表。",
+      "summary": "高级查询按常用字段和日期范围筛选，结果回到原列表，窗口显示条数、耗时和 SQL。支持最近查询、后台读取和只读模式，表维护作用于整表。",
       "aliases": [
         "通用查询",
         "高级查询",
@@ -9673,7 +9633,7 @@
         "GenericQueryBaseConfig",
         "GenericQueryViewOptions",
         "最近查询",
-        "查询结果预览",
+        "查询结果摘要",
         "整天查询"
       ],
       "code_paths": [
@@ -10160,6 +10120,7 @@
         "UI/ColorVision.ImageEditor/EditorTools/FullScreen",
         "UI/ColorVision.ImageEditor/ImageView.xaml",
         "UI/ColorVision.ImageEditor/ImageView.xaml.cs",
+        "UI/ColorVision.ImageEditor/Layers",
         "UI/ColorVision.ImageEditor/ImageViewLifecycleEventArgs.cs",
         "UI/ColorVision.ImageEditor/ImageView.Snapshot.cs",
         "UI/ColorVision.ImageEditor/EditorContext.cs",
@@ -10191,7 +10152,8 @@
         "UI/ColorVision.ImageEditor/Navigation",
         "UI/ColorVision.ImageEditor/Draw/ImageDrawingPresentation.cs",
         "UI/ColorVision.ImageEditor/Tooling/ImageContextMenuComposer.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench"
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench",
+        "UI/ColorVision.ImageEditor/ImageView.Content.cs"
       ],
       "related": [
         "ui.discovery",
@@ -10301,6 +10263,8 @@
       "status": "current",
       "summary": "图像设置的作用范围、默认值与标定档案保存、视图隔离和扩展入口。",
       "aliases": [
+        "ImageViewPreferences",
+        "ConfigurationCode",
         "图像设置",
         "当前有效",
         "全局与当前",
@@ -10313,6 +10277,8 @@
         "ImageSettingsSession"
       ],
       "code_paths": [
+        "UI/ColorVision.ImageEditor/ImageViewPreferences.cs",
+        "UI/ColorVision.ImageEditor/Tif/TifOpenConfig.cs",
         "UI/ColorVision.ImageEditor/Settings",
         "UI/ColorVision.ImageEditor/ImageView.xaml.cs",
         "UI/ColorVision.ImageEditor/ImageView.Configuration.cs",
@@ -11104,7 +11070,9 @@
       "code_paths": [
         "UI/ColorVision.SocketProtocol",
         "src/ColorVisionServiceHost/FirewallCommandService.cs",
-        "ColorVision/App.xaml.cs"
+        "ColorVision/App.xaml.cs",
+        "SDK/ColorVision.FlowPoi.Client.Net48",
+        "Scripts/package_flow_poi_demo.ps1"
       ],
       "related": [
         "ui.index",
@@ -11116,6 +11084,8 @@
       ],
       "code_scopes": [
         "ColorVision",
+        "SDK/ColorVision.FlowPoi.Client.Net48",
+        "Scripts",
         "UI/ColorVision.SocketProtocol",
         "src/ColorVisionServiceHost"
       ],

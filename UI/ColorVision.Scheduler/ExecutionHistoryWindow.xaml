@@ -6,7 +6,7 @@
         xmlns:local="clr-namespace:ColorVision.Scheduler"
         xmlns:properties="clr-namespace:ColorVision.Scheduler.Properties"
         mc:Ignorable="d"
-        Title="{x:Static properties:Resources.Sched_HistoryTitle}" Height="600" Width="900" Background="{StaticResource GlobalBackground}">
+        Title="{x:Static properties:Resources.Sched_HistoryTitle}" Height="600" Width="900" Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}">
     <Grid Margin="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>

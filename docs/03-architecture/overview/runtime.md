@@ -18,11 +18,11 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 
 | 阶段 | 行为与分支 |
 | --- | --- |
-| 进程入口 | 消费故障重启参数及 `--wait-for-process`，等待原进程退出，建立计时、参数和早期日志。创建 App 和任何 WPF 窗口前，按 `--software-rendering` 和当前用户保存的偏好设置进程渲染模式 |
-| 更新交接 | App 先检查同安装目录的活动更新；已有交接可推迟本次启动。解析维护参数后，将当前工作目录设为应用基础目录，再处理 `input` 中的更新包 |
+| 进程入口 | 处理故障重启和 `--wait-for-process`，通常按 `--software-rendering` 或保存的偏好渲染。直开单张 CVRAW/CVCIE 时，日志与启动检查并行，临时 STA 线程预热 WPF 渲染通道，UI 线程建立通道后临时线程退出。首窗用软件渲染。已有预览时，在构造编辑器前恢复渲染偏好。没有预览时，等首次打开结束再恢复。窗口已关闭时跳过恢复 |
+| 更新交接 | App 先检查同安装目录的活动更新。普通启动可推迟，安装包请求遇到活动更新会失败。手动更新包相对路径按调用方目录解析，早于普通单实例替换和配置装载 |
 | 本次启动记录 | `StartupRegistryChecker.CheckAndSet()` 收集未完成尝试并创建当前记录；此时还没有加载主配置和内置模块 |
-| 基础装配 | 配置维护重置规则，创建 `ModuleCatalog`，由 `BuiltInModules.Register` 显式登记内置模块；随后加载主配置、暂关自动保存，应用日志、主题和界面语言 |
-| 独立文件路径 | `export` 处理后结束常规启动路径；`input` 的 `.cvraw` / `.cvcie` 被独立打开路由接管时也提前返回。普通 PNG、JPEG、TIFF 继续常规启动，详见[文件启动与验证](../../00-getting-started/first-steps.md) |
+| 基础装配 | 配置维护重置规则，由 `BuiltInModules.Register` 登记内置模块。加载配置、暂关自动保存，应用日志和界面语言。常规启动同步应用主题 |
+| 独立文件路径 | `export` 优先。`StartupFileOpenPolicy` 将 `.cvraw` / `.cvcie` 交给独立窗口。读图、建窗和预加载内置类型与算法并行。可直显的 RAW 先在黑底画布显示原图，编辑器接管时恢复窗口模板。PNG、JPEG、TIFF 继续常规启动，详见[文件启动与验证](../../00-getting-started/first-steps.md) |
 | 单实例与宿主入口 | 根据调试器和多实例配置决定是否替换较早实例；完成交接后处理配置重载/自动保存；此时尚未装配 MCP 与 LAN 运维入口 |
 | 恢复选择 | 上次尝试未完成、更新中断、显式请求 `recovery` 或无参数启动时单独按住 Shift，均在外部插件装载前显示恢复窗口。继续时应用渲染选择、插件跳过和向导策略 |
 | 外部扩展与窗口 | 先显示 `StartWindow`，首帧后装配宿主与允许的插件，或记录 `PluginsSkipped`；宿主阶段之间和各插件之间让出 UI，封存模块目录后进入向导或初始化器。向导完成后再进入常规初始化器，不重复装载插件 |
@@ -90,7 +90,7 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 
 | 日志计时 | 覆盖范围与限制 |
 | --- | --- |
-| `Startup to first render completed` | 由 `ProgramTimer.StopAndReport` 输出；正常主程序路径从 `ProgramTimer.Start` 计时，到主窗口首次 `ContentRendered` 停止，包含基础装配、实例交接、插件、初始化器和首帧前 UI 工作，不代表所有异步主窗口初始化器或隐藏详情已经完成 |
+| `Startup to first render completed` | 从 `ProgramTimer.Start` 到主窗口首次 `ContentRendered`，独立看图计至首张图的 WPF 布局与渲染调度。桌面实际显示、工具可用和异步初始化完成需分别测量 |
 | `Startup core setup completed` | 覆盖启动参数、启动记录、内置模块、主配置、日志、主题与语言。满 1 秒或启用启动跟踪时附加入口与恢复记录、模块、配置与日志、主题与语言四段耗时 |
 | `Startup before host setup took` | 基础装配结束到宿主准备开始，满 1 秒或启用启动跟踪时记录。依次统计实例交接与恢复选择、启动窗口构造、显示与画面就绪、预读剩余等待。`Presentation` 含预读调度、Show 和 Dispatcher 等待，`PreloadWait` 只计尚未重叠的等待 |
 | `Startup RBAC, MCP and LAN host setup` / `Startup plugin loading` | 分别覆盖运行宿主装配和外部插件加载。宿主耗时达到 1 秒时，同一行附加阶段提示和使用统计、两次 UI 让出等待、MCP 与前置对象、LAN 构造、重启交接与提供器、LAN 配置应用的分段毫秒数。插件逐项日志保留英文动作和清单原名 |
@@ -150,7 +150,7 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 | 主程序更新 | 检查主程序更新计划，有计划时执行更新交接 | 先完成下节的任务检查与文档准备，再启动更新 |
 | 完整安装包修复 | 确认后下载当前版本的完整安装程序；无新版或检查失败时也保留修复入口 | 同样先检查并准备文档；入口可用不代表网络/安装包可用 |
 | 验证并回退 | 核对当前安装及备份内容，准备外部目录替换和重启 | 先检查并准备文档，再验证和执行回退 |
-| 程序备份、日志 | 打开对应窗口/目录，不清除故障来源 | 浏览本身不做文档收尾；执行快照还原时才检查与准备 |
+| 历史版本、日志 | 通过“应用恢复”打开已下载版本与程序快照，或查看日志。浏览保留故障来源 | 执行版本回退或快照还原时检查任务并准备文档 |
 | 退出 / 关闭窗口 | 终止本次常规启动 | 只关闭恢复对话框 |
 
 恢复窗口只检查主程序版本，不执行普通“检查更新”窗口的主程序/插件合并检查。修复、插件备份与快照的制品和还原规则见[更新与程序备份](../../02-developer-guide/deployment/auto-update.md)。健康状态下主动进入的页面使用维护说明，不宣称上次启动失败。

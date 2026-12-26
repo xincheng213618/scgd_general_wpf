@@ -2,6 +2,7 @@ using ColorVision.Common.MVVM;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 
 namespace ColorVision.ImageEditor.Algorithms.Mtf;
@@ -16,7 +17,15 @@ public enum StripeMtfPattern
 public enum StripeMtfMethod
 {
     [Description("明暗两端均值")] TailMean = 0,
-    [Description("去噪后最亮 / 最暗")] TrimmedExtrema = 1
+    [Description("去噪后最亮 / 最暗")] TrimmedExtrema = 1,
+    [Description("条纹周期剖面（推荐）")] PeriodProfile = 2
+}
+
+// Keep saved CalcMethod values independent of the order in the property editor.
+internal sealed class StripeMtfMethodEditor : EnumPropertiesEditor
+{
+    protected override IEnumerable<Enum> GetValues(Type enumType) =>
+        [StripeMtfMethod.PeriodProfile, StripeMtfMethod.TailMean, StripeMtfMethod.TrimmedExtrema];
 }
 
 /// <summary>Shared editable settings for ImageView and Flow. No database template or vendor DLL is required.</summary>
@@ -35,22 +44,9 @@ public sealed class StripeMtfParameters : ViewModelBase
         }
     }
     [Browsable(false), JsonIgnore] public bool IsFourPart => Pattern == StripeMtfPattern.FourPart;
-    private bool showAdvanced;
-    [Category("条纹 MTF"), DisplayName("高级设置"), JsonIgnore, Description("展开计算、去噪及当前图案的定位参数。关闭仅收起参数，计算仍使用已配置的值。")]
-    public bool ShowAdvanced
-    {
-        get => showAdvanced;
-        set
-        {
-            if (!SetProperty(ref showAdvanced, value)) return;
-            OnPropertyChanged(nameof(ShowFourPartSettings));
-            OnPropertyChanged(nameof(ShowTailRatio));
-        }
-    }
-    [Browsable(false), JsonIgnore] public bool ShowFourPartSettings => ShowAdvanced && IsFourPart;
-    [Browsable(false), JsonIgnore] public bool ShowTailRatio => ShowAdvanced && IsTailMean;
-    private StripeMtfMethod method;
-    [Category("条纹 MTF"), DisplayName("计算方式"), PropertyVisibility(nameof(ShowAdvanced), false), Description("均值法对明暗两端取样；极值法取去噪后的端点。两者均计算 (亮−暗)/(亮+暗)。")]
+    private StripeMtfMethod method = StripeMtfMethod.PeriodProfile;
+    [Category("条纹 MTF"), DisplayName("计算方式"), PropertyEditorType(typeof(StripeMtfMethodEditor))]
+    [Description("周期剖面法逐周期计算峰谷对比度，建议框住至少三对明暗条纹。均值法和极值法按整框灰度取样。")]
     public StripeMtfMethod Method
     {
         get => method;
@@ -59,14 +55,31 @@ public sealed class StripeMtfParameters : ViewModelBase
             if (!SetProperty(ref method, value)) return;
             OnPropertyChanged(nameof(IsTailMean));
             OnPropertyChanged(nameof(ShowTailRatio));
+            OnPropertyChanged(nameof(ShowNoiseRatios));
         }
     }
+    private bool showAdvanced;
+    [Category("条纹 MTF"), DisplayName("高级设置"), JsonIgnore, Description("展开当前方法的取样、输出单位和图案定位参数。")]
+    public bool ShowAdvanced
+    {
+        get => showAdvanced;
+        set
+        {
+            if (!SetProperty(ref showAdvanced, value)) return;
+            OnPropertyChanged(nameof(ShowFourPartSettings));
+            OnPropertyChanged(nameof(ShowTailRatio));
+            OnPropertyChanged(nameof(ShowNoiseRatios));
+        }
+    }
+    [Browsable(false), JsonIgnore] public bool ShowFourPartSettings => ShowAdvanced && IsFourPart;
+    [Browsable(false), JsonIgnore] public bool ShowTailRatio => ShowAdvanced && IsTailMean;
+    [Browsable(false), JsonIgnore] public bool ShowNoiseRatios => ShowAdvanced && Method != StripeMtfMethod.PeriodProfile;
     [Browsable(false), JsonIgnore] public bool IsTailMean => Method == StripeMtfMethod.TailMean;
     [Category("条纹 MTF"), DisplayName("两端取样比例"), PropertyVisibility(nameof(ShowTailRatio), false), Description("均值法每端使用的像素比例；0 < 比例 ≤ 0.5。")]
     public double TailRatio { get; set; } = 0.1;
-    [Category("条纹 MTF"), DisplayName("舍弃最亮比例"), PropertyVisibility(nameof(ShowAdvanced), false)]
+    [Category("条纹 MTF"), DisplayName("舍弃最亮比例"), PropertyVisibility(nameof(ShowNoiseRatios), false)]
     public double WhiteNoiseRatio { get; set; } = 0.01;
-    [Category("条纹 MTF"), DisplayName("舍弃最暗比例"), PropertyVisibility(nameof(ShowAdvanced), false)]
+    [Category("条纹 MTF"), DisplayName("舍弃最暗比例"), PropertyVisibility(nameof(ShowNoiseRatios), false)]
     public double BlackNoiseRatio { get; set; } = 0.01;
     [Category("条纹 MTF"), DisplayName("输出百分数"), PropertyVisibility(nameof(ShowAdvanced), false), Description("关闭输出比例，开启输出百分数；下游判定限必须使用相同单位。")]
     public bool PercentageDisplay { get; set; }
@@ -90,10 +103,9 @@ public sealed class StripeMtfParameters : ViewModelBase
     public void Validate()
     {
         if (!Enum.IsDefined(Pattern) || !Enum.IsDefined(Method)) throw new ArgumentException("MTF 图案或计算方式无效。");
-        if (!double.IsFinite(WhiteNoiseRatio) || WhiteNoiseRatio < 0 || WhiteNoiseRatio >= .5
-            || !double.IsFinite(BlackNoiseRatio) || BlackNoiseRatio < 0 || BlackNoiseRatio >= .5
-            || (Method == StripeMtfMethod.TailMean && (!double.IsFinite(TailRatio) || TailRatio <= 0 || TailRatio > .5
-                || 2 * TailRatio + WhiteNoiseRatio + BlackNoiseRatio > 1)))
+        if (Method != StripeMtfMethod.PeriodProfile && (WhiteNoiseRatio is not (>= 0 and < .5) || BlackNoiseRatio is not (>= 0 and < .5)))
+            throw new ArgumentException("MTF 两端舍弃比例均须大于等于 0 且小于 0.5。");
+        if (IsTailMean && (TailRatio is not (> 0 and <= .5) || 2 * TailRatio + WhiteNoiseRatio + BlackNoiseRatio > 1))
             throw new ArgumentException("MTF 取样比例无效：去噪及明暗取样区域不得重叠。");
         if (IsFourPart && (Threshold < 0 || Threshold > 65535 || MinimumArea <= 0 || DistanceToRect <= 0
             || RectWidth <= 0 || RectHeight <= 0)) throw new ArgumentException("MTF 四部定位参数无效。");
@@ -119,7 +131,8 @@ public sealed class StripeMtfParameters : ViewModelBase
             throw new ArgumentException("本地 MTF 不支持旧模板的额外 Mask 或 sensorRatio 校正，请使用明确的测量矩形。");
         StripeMtfParameters result = new();
         result.Pattern = (StripeMtfPattern)(value.Value<int?>("pattern") ?? (int)result.Pattern);
-        result.Method = (StripeMtfMethod)(value.Value<int?>("CalcMethod") ?? (int)result.Method);
+        // Existing workflows can store just {} for the original histogram defaults.
+        result.Method = (StripeMtfMethod)(value.Value<int?>("CalcMethod") ?? (int)StripeMtfMethod.TailMean);
         result.TailRatio = value.Value<double?>("dRatio") ?? result.TailRatio;
         result.PercentageDisplay = value.Value<bool?>("PercentageDisplay") ?? result.PercentageDisplay;
         result.WhiteNoiseRatio = value["NoiseRatio"]?.Value<double?>("white") ?? result.WhiteNoiseRatio;

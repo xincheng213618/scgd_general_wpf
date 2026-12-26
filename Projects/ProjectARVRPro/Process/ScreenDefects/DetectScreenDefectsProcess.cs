@@ -186,7 +186,7 @@ namespace ProjectARVRPro.Process.ScreenDefects
                 && master.TName.Contains(Config.TemplateName, StringComparison.OrdinalIgnoreCase);
         }
 
-        private string GetOutputName()
+        internal string GetOutputName()
         {
             return string.IsNullOrWhiteSpace(Config.Name) ? "ScreenDefects" : Config.Name.Trim();
         }

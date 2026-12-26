@@ -9,7 +9,7 @@
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance local:SpectrometerManager}"
         Title="{display:DisplayText Key='生成幅值标定文件'}" Width="750" Height="600"
-        Background="{DynamicResource GlobalBackground}"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
         Initialized="Window_Initialized">
     <Window.Resources>
         <Style TargetType="TextBlock">
@@ -50,6 +50,6 @@
         <ScottPlot:WpfPlot x:Name="AmplitudePlot" Grid.Row="1" Margin="0,5,0,5" />
 
         <!--  Bottom: Status  -->
-        <TextBlock x:Name="StatusText" Grid.Row="2" Margin="0,5,0,0" Foreground="Gray" Text="{display:DisplayText Key='就绪'}" />
+        <TextBlock x:Name="StatusText" Grid.Row="2" Margin="0,5,0,0" Foreground="{DynamicResource CV.Text.Secondary}" Text="{display:DisplayText Key='就绪'}" />
     </Grid>
 </Window>

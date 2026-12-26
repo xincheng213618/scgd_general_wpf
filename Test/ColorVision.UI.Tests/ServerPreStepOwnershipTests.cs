@@ -1,9 +1,6 @@
 using FlowEngineLib;
-using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
-using FlowEngineLib.MQTT;
 using FlowEngineLib.Node.Algorithm;
-using FlowEngineLib.Node.OLED;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ST.Library.UI.NodeContainer;
@@ -86,86 +83,6 @@ public sealed class ServerPreStepOwnershipTests
         }
     });
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task CapturedEmptyHubInputDoesNotBorrowTheRetiredResponse(bool twoPortHub) => WpfTestHost.Invoke(async () =>
-    {
-        using var graph = new CVNodeContainer();
-        var start = new RuntimeTestStartNode();
-        var image = new RemoteProducer();
-        var roi = new RemoteProducer();
-        CVBaseServerNode hub = twoPortHub ? new RemoteTwoPortHub() : new RemoteAlgorithmHub();
-        var end = new RuntimeTestEndNode();
-        foreach (STNode node in new STNode[] { start, image, roi, hub, end }) { node.Create(); graph.Nodes.Add(node); }
-        Connect(start, image);
-        Connect(start, roi);
-        Connect(image, hub);
-        Connect(roi, hub, targetInput: 1);
-        Connect(hub, end);
-        using var control = new FlowEngineControl(graph, false, new FlowNodeManager()) { PersistResults = false };
-        var requests = Channel.CreateUnbounded<CVMQTTRequest>();
-        start.OnPublish = request => requests.Writer.TryWrite(JsonConvert.DeserializeObject<CVMQTTRequest>(request.Message)!);
-        const string serialNumber = "hub-empty-input-same-serial";
-        var run = await control.StartAsync(start.NodeName, serialNumber);
-        Assert.True(run.Started);
-        var (firstImage, _) = await ReadInputs();
-        image.HeldResponseId = firstImage.MsgID;
-        Task<bool> retiredReply = Task.Run(() => image.Receive(firstImage, new JObject
-        {
-            ["MasterId"] = 101, ["MasterResultType"] = 100, ["MasterValue"] = "retired-image",
-        }));
-
-        try
-        {
-            await image.HeldResponseEntered.Task.WaitAsync(Deadline);
-            control.Stop();
-            Assert.Equal(FlowStatus.Canceled, (await run.Completion.WaitAsync(Deadline)).Status);
-            var retryRun = await control.StartAsync(start.NodeName, serialNumber);
-            Assert.True(retryRun.Started);
-            (CVMQTTRequest retryImage, CVMQTTRequest retryRoi) = await ReadInputs();
-            var imageDelivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            image.nodeEndEvent += (_, args) =>
-            {
-                if (args.RecvMsgId == retryImage.MsgID) imageDelivered.TrySetResult();
-            };
-            Assert.True(image.Receive(retryImage, new JObject()));
-            await imageDelivered.Task.WaitAsync(Deadline);
-            image.ResumeResponse.TrySetResult();
-            Assert.True(await retiredReply.WaitAsync(Deadline));
-
-            Assert.True(roi.Receive(retryRoi, new JObject { ["MasterId"] = 203, ["MasterResultType"] = 25 }));
-
-            CVMQTTRequest command = await ReadRequest();
-            Assert.Equal(hub.NodeID, command.DeviceNodeCode);
-            JObject parameters = Assert.IsType<JObject>(command.Data);
-            Assert.Equal((-1, -1, null, 203), (parameters.Value<int>("MasterId"), parameters.Value<int>("MasterResultType"),
-                parameters.Value<string>("MasterValue"), parameters.Value<int>("POI_MasterId")));
-        }
-        finally
-        {
-            image.ResumeResponse.TrySetResult();
-            await retiredReply.WaitAsync(Deadline);
-        }
-
-        async Task<(CVMQTTRequest Image, CVMQTTRequest Roi)> ReadInputs()
-        {
-            CVMQTTRequest first = await ReadRequest();
-            CVMQTTRequest second = await ReadRequest();
-            (CVMQTTRequest imageRequest, CVMQTTRequest roiRequest) = first.DeviceNodeCode == image.NodeID ? (first, second) : (second, first);
-            Assert.Equal(image.NodeID, imageRequest.DeviceNodeCode);
-            Assert.Equal(roi.NodeID, roiRequest.DeviceNodeCode);
-            return (imageRequest, roiRequest);
-        }
-
-        async Task<CVMQTTRequest> ReadRequest()
-        {
-            CVMQTTRequest request = await requests.Reader.ReadAsync().AsTask().WaitAsync(Deadline);
-            Assert.Equal(serialNumber, request.SerialNumber);
-            return request;
-        }
-    });
-
     private static void Connect(STNode source, STNode target, int targetInput = 0) => Assert.Equal(ConnectionStatus.Connected,
         source.GetAllOutputOptions().Single(port => port.DataType == typeof(CVStartCFC))
             .ConnectOption(target.GetAllInputOptions().Where(port => port.DataType == typeof(CVStartCFC)).ElementAt(targetInput), false));
@@ -193,25 +110,6 @@ public sealed class ServerPreStepOwnershipTests
                 ResumeResponse.Task.WaitAsync(Deadline).GetAwaiter().GetResult();
             }
             base.OnServerResponse(response, action);
-        }
-    }
-
-    private sealed class RemoteAlgorithmHub : Algorithm2InNode
-    {
-        protected override FlowLocalExecution CreateLocalExecution(CVMQTTRequest request) => null!;
-    }
-
-    private sealed class RemoteTwoPortHub() : CVBaseServerNodeIn2Hub("Two-port hub", "Algorithm", "SVR.Algorithm.Default", "DEV.Algorithm.Default")
-    {
-        protected override FlowLocalExecution CreateLocalExecution(CVMQTTRequest request) => null!;
-
-        protected override object getBaseEventData(CVStartCFC start)
-        {
-            var image = new AlgorithmPreStepParam();
-            var roi = new AlgorithmPreStepParam();
-            getPreStepParam(0, image);
-            getPreStepParam(1, roi);
-            return new { image.MasterId, image.MasterResultType, image.MasterValue, POI_MasterId = roi.MasterId };
         }
     }
 

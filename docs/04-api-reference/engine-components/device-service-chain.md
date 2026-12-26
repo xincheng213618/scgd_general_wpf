@@ -3,8 +3,8 @@ knowledge_id: "engine.devices"
 knowledge_type: "topic"
 status: "current"
 summary: "设备工厂、资源重载、显示装配与详情视图按需初始化；旧对象释放、集合重建和显示替换并非一个事务，记录存在、界面可见、服务在线和动作完成分别判断。"
-aliases: ["设备打不开","本地滤轮设备","本地滤色轮","相机直控滤轮","设备服务","设备连接","设备资源有记录却不出现","如何新增设备服务","设备资源重载","设备资源过滤","设备类型字典","组关联资源","空设备树","管理员服务配置","进入采集窗口","LastSelectIndex","运行对象生命周期","显示集合","ServiceManager","t_scgd_sys_resource","t_scgd_sys_resource_group","DeviceServiceFactoryRegistry","ServiceTypes","LoadServices","LastGenControl","设备控制分组","CreateGroupCommand","设备行置顶","取消置顶","DisplayPinButton","设备详情按需初始化","ViewShell","EnsureInitialized","ViewCamera","ViewSpectrum","AlgorithmView","ViewCalibration","InspectDeviceServices","inspect_device_services","已加载设备目录","设备缓存状态","HeartbeatObservationKnown","UnknownDevices","心跳未观测"]
-code_paths: ["Engine/ColorVision.Engine/Dao/SysResourceModel.cs","Engine/ColorVision.Engine/Dao/SysDictionaryModel.cs","Engine/ColorVision.Engine/Dao/SysResourceGoupModel.cs","Engine/ColorVision.Engine/Dao/VSysResourceDao.cs","UI/ColorVision.Database/BaseTableDao.cs","Engine/ColorVision.Engine/Services/WorkstationConfiguration.cs","Engine/ColorVision.Engine/Services/LocalConfigurationDao.cs","Engine/ColorVision.Engine/Services/ServiceManager.cs","Engine/ColorVision.Engine/Services/ServiceInitializer.cs","Engine/ColorVision.Engine/Services/DeviceImageRuntime.cs","Engine/ColorVision.Engine/Services/WindowService.xaml.cs","Engine/ColorVision.Engine/Services/WindowService.xaml","Engine/ColorVision.Engine/Services/DevicePropertyWindow.xaml","Engine/ColorVision.Engine/Services/DevicePropertyWindow.xaml.cs","Engine/ColorVision.Engine/Services/Devices/DeviceServiceFactory.cs","Engine/ColorVision.Engine/Services/Type/TypeService.cs","Engine/ColorVision.Engine/Services/DeviceService.cs","Engine/ColorVision.Engine/Services/Devices/CfwPort","Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalCameraWheelBinding.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DeviceCamera.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DisplayCamera.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Views/ViewCamera.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Spectrum/DeviceSpectrum.cs","Engine/ColorVision.Engine/Services/Devices/Spectrum/DisplaySpectrum.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Spectrum/Views/ViewSpectrum.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/DeviceAlgorithm.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/DisplayAlgorithm.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/Views/AlgorithmView.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Calibration/DeviceCalibration.cs","Engine/ColorVision.Engine/Services/Devices/Calibration/DisplayCalibration.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Calibration/Views/ViewCalibration.xaml.cs","UI/ColorVision.UI/Display/DisPlayManager.cs","UI/ColorVision.UI/Display/DisplayPinButton.xaml","UI/ColorVision.UI/Display/DisplayPinButton.xaml.cs","UI/ColorVision.UI/Display/DisPlayControlPanel.cs","UI/ColorVision.UI/Docking/DockPanelTitleAction.cs","UI/ColorVision.UI/Views/DockViewManager.cs","UI/ColorVision.Solution/Workspace/DockViewManager.cs","Engine/ColorVision.Engine/Services/CopilotDeviceServicesReader.cs","ColorVision/Copilot/Capabilities/CopilotDeviceServicesInspectionService.cs","ColorVision/Copilot/Capabilities/CopilotDeviceServicesInspectionService.Cursor.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotInspectDeviceServicesTool.cs","ColorVision/Copilot/Mcp/CopilotMcpToolEnvironment.DeviceServices.cs","ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.DeviceServices.cs","ColorVision/Copilot/Skills/colorvision-flow-diagnostics/references/checklist.md","Engine/ColorVision.Engine/Services/CopilotDeviceContextFactory.cs","UI/ColorVision.Common/Interfaces/Copilot/CopilotBusinessContextBuilder.cs"]
+aliases: ["设备打不开","本地滤轮设备","本地滤色轮","相机直控滤轮","设备服务","设备连接","设备资源有记录却不出现","如何新增设备服务","设备资源重载","设备资源过滤","设备类型字典","组关联资源","空设备树","管理员服务配置","进入采集窗口","LastSelectIndex","运行对象生命周期","显示集合","ServiceManager","t_scgd_sys_resource","t_scgd_sys_resource_group","DeviceServiceFactoryRegistry","ServiceTypes","LoadServices","LastGenControl","设备控制分组","CreateGroupCommand","设备行置顶","取消置顶","DisplayPinButton","设备详情按需初始化","ViewShell","EnsureInitialized","ViewCamera","ViewSpectrum","AlgorithmView","ViewCalibration"]
+code_paths: ["Engine/ColorVision.Engine/Dao/SysResourceModel.cs","Engine/ColorVision.Engine/Dao/SysDictionaryModel.cs","Engine/ColorVision.Engine/Dao/SysResourceGoupModel.cs","Engine/ColorVision.Engine/Dao/VSysResourceDao.cs","UI/ColorVision.Database/BaseTableDao.cs","Engine/ColorVision.Engine/Services/WorkstationConfiguration.cs","Engine/ColorVision.Engine/Services/LocalConfigurationDao.cs","Engine/ColorVision.Engine/Services/ServiceManager.cs","Engine/ColorVision.Engine/Services/ServiceInitializer.cs","Engine/ColorVision.Engine/Services/DeviceImageRuntime.cs","Engine/ColorVision.Engine/Services/WindowService.xaml.cs","Engine/ColorVision.Engine/Services/WindowService.xaml","Engine/ColorVision.Engine/Services/DevicePropertyWindow.xaml","Engine/ColorVision.Engine/Services/DevicePropertyWindow.xaml.cs","Engine/ColorVision.Engine/Services/DeviceDetails.xaml","Engine/ColorVision.Engine/Services/DeviceCardConverter.cs","Engine/ColorVision.Engine/Services/Devices/DeviceServiceFactory.cs","Engine/ColorVision.Engine/Services/Type/TypeService.cs","Engine/ColorVision.Engine/Services/DeviceService.cs","Engine/ColorVision.Engine/Services/Devices/CfwPort","Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalCameraWheelBinding.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DeviceCamera.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DisplayCamera.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Views/ViewCamera.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Spectrum/DeviceSpectrum.cs","Engine/ColorVision.Engine/Services/Devices/Spectrum/DisplaySpectrum.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Spectrum/Views/ViewSpectrum.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/DeviceAlgorithm.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/DisplayAlgorithm.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/Views/AlgorithmView.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Calibration/DeviceCalibration.cs","Engine/ColorVision.Engine/Services/Devices/Calibration/DisplayCalibration.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Calibration/Views/ViewCalibration.xaml.cs","UI/ColorVision.UI/Display","UI/ColorVision.UI/Docking/DockPanelTitleAction.cs","UI/ColorVision.UI/Views/DockViewManager.cs","UI/ColorVision.Solution/Workspace/DockViewManager.cs","UI/ColorVision.Common/Utilities/SensitivePropertyNames.cs"]
 related: ["engine.index","platform.runtime","operations.device-configuration","engine.mqtt","engine.rc-registration","engine.results","engine.spectrum-device","engine.pg-device","operations.camera","operations.motor","operations.smu","operations.calibration","operations.file-server","operations.flow-device","flow.session","ui.property-grid","ui.database"]
 ---
 
@@ -41,15 +41,15 @@ related: ["engine.index","platform.runtime","operations.device-configuration","e
 | 阶段 | 当前边界 |
 | --- | --- |
 | 读取配置 | 先取得字典、资源和组关联。重连触发的读取在后台执行，远程资源固定使用本次已验证的连接对象 |
-| 清理旧对象 | 读取成功且请求仍是最新时，在界面线程清理设备 Copilot 上下文与映射并释放旧设备。释放失败记录警告后继续 |
+| 清理旧对象 | 读取成功且请求仍是最新时，在界面线程清理显示控件与设备的映射并释放旧设备。释放失败记录警告后继续 |
 | 清理上次生成集合 | `LastGenControl?.Clear()` 在应用新配置时执行。它可能引用 `DeviceServices` 或 `GenControl(collection)` 的调用者集合 |
 | 重建 | 释放旧终端 MQTT 订阅，重建类型、终端、设备与子资源，最后发布 `ServiceChanged` |
 
 字典或资源读取异常会记录失败并保留当前服务对象和集合。成功读到的空字典仍按空配置装配。重连时晚到的旧请求及来源已改变的结果会被丢弃。装配阶段发生异常时可能留下部分新集合，设备句柄及事件释放取决于具体实现。 [设备配置契约](../../01-user-guide/devices/configuration.md#导入、导出与删除)
 
-构造器和显式 `LoadServices()` 同步读取并装配。本地工位跳过 MySQL 连接变更引起的目录重装，已打开的本地设备会话继续使用原设备实例。MySQL 工位在原库恢复时重新绑定配置连接，已有目录和设备实例继续使用。首次加载或显式重载才重建设备目录。连接到其他数据库时，配置读写等待原库恢复。
+构造器和显式 `LoadServices()` 同步读取并装配设备。MySQL 断线重连时可继续使用已打开的设备。
 
-新装配的设备继承读取资源时的连接对象。相机自动结果和超时回查、光谱数据库结果均使用设备持有的目标，在查询前和显示前复核连接代次。旧设备排队的结果会在连接切换后作废。本地帧和旧版光谱内联回包可直接从消息显示。 [数据库连接契约](../ui-components/ColorVision.Database.md)
+相机和光谱仪收到服务成功回包后按 `MasterId` 查库并显示结果。本地帧和旧版光谱内联回包可直接从消息显示。 [数据库连接契约](../ui-components/ColorVision.Database.md)
 
 ## 工厂存在不等于默认可见
 
@@ -65,27 +65,25 @@ related: ["engine.index","platform.runtime","operations.device-configuration","e
 
 ## 设备树与显示区
 
-打开 **工具 → 设备配置**（`WindowService`）查看设备平铺列表，选择设备即显示 `GetDeviceInfo()`。窗口隐藏服务层，运行时继续按类型、终端、设备的层级装配。点击 **创建设备** 选择设备类型并提交，父终端由配置库解析。 [创建设备](../../01-user-guide/devices/configuration.md#创建设备)
+打开 **工具 → 设备配置**（`WindowService`）查看设备平铺列表，选择设备即显示 `GetDeviceInfo()`。窗口隐藏服务层，运行时继续按类型、终端、设备的层级装配。点击顶部 **创建设备** 选择设备类型并提交，父终端由配置库解析。 [创建设备](../../01-user-guide/devices/configuration.md#创建设备)
 
 关闭窗口时比较打开时与当前资源树的设备和终端配置、实例身份和顺序，检测到配置变化才重新生成主显示区。各配置编辑器独立提交。显示更新失败时保留窗口并显示错误。
 
-选择设备时，窗口发布该设备的 Copilot 业务上下文；窗口重新激活时会再次发布仍选中的设备，避免用户从其他业务页面返回后继续使用后一个页面的 Live Context。重新激活时没有设备选择则清除本窗口此前发布的来源；关闭窗口后清理设备来源，并重新发布主显示区当前上下文。此刷新只改变 Copilot 上下文，不连接、重启或操作设备。
-
-自动设备上下文将心跳观测分为已观测 Online、已观测 Offline 和 Unknown。`DeviceService.IsAlive` 继续保持公开 `bool` 签名和默认 `false`；基类 setter 的显式 true／false 赋值记录观测，内部 `ObservedIsAlive` 为未观测保留 `null`，Factory 的 `HeartbeatObservation` 据此投影。未赋值时 Copilot 的单设备状态、runtime 字段及诊断上下文保持 Unknown，不能将默认 false 当作离线。时间戳可以作为原记录显示，但不产生心跳观测；MQTT 缓存 `OperationalStatus` 独立呈现，不转换为心跳状态，也不从 RC 终端时间合成设备存活或引入新的时间阈值。
-
-公共 `CopilotDeviceHealthContextSnapshot` 默认新行的 `HeartbeatObservationKnown=false`；显式初始化 `IsAlive=true` 或 `false` 沿用旧的已观测语义，显式 `HeartbeatObservationKnown=false` 则优先，且不依赖初始化或 JSON 属性顺序。Factory 先对全部设备计算已知在线、已知离线及 `UnknownDevices`，再限制最多60条展示行；只有未知数大于0时才增加 Unknown 计数，纯已知场景保留原文本。这个自动上下文的观测投影不改变正式查询只读取缓存状态的范围。
-
-`InspectDeviceServices`／`inspect_device_services` 通过 `CopilotDeviceServicesReader.CaptureCurrentAsync` 只读已加载的设备和可用的状态缓存。设备引用绑定当前对象和宿主，失效后须重新发现。插件对象仅提供资源信息，状态为 `unsupported`。缓存与心跳是独立证据，连通性和设备动作需现场核对。 [查询参数与输出](../../02-developer-guide/core-concepts/colorvision-mcp.md)
-
-设备卡片的 **属性** 通过 `DevicePropertyWindow` 打开设备详情，并复用 `GetDeviceInfo()`。
+设备卡片和右键菜单的 `PropertyCommand` 按属性页的可见命令判断入口。除标题旁的 `DeleteCommand` 外，仅剩 `EditCommand` 且可执行时直接编辑，否则打开自适应大小的 `DevicePropertyWindow`。它与 `WindowService` 共用 `DeviceDetails.xaml` 的删除按钮和操作卡片样式，**修改配置** 位于操作区。切换设备只刷新详情。物理光谱仪管理、应用当前分组、搜索光谱仪、自适应校零及其设置、SP100 暗电流设置仅在独立属性窗口显示对应卡片。
 
 滤色轮和光谱仪的主界面设备卡片在连接/状态行提供与 SMU 相同的配置齿轮。展开的卡片在未连接、离线或未授权时仍显示入口，点击直接执行该设备的 `EditCommand`，进入原有配置窗口；可执行性仍由原命令的管理员权限判断控制，确认后的保存沿用原设备逻辑。滤色轮服务模式的 SN 可选择相机或光谱仪许可证，“编辑”进入共用许可证管理；服务仍需能查询并验证所选 SN 的有效许可证，本地独立连接不使用此授权。
 
 服务回报 `Unauthorized` 时，设备卡片默认显示“未授权”。客户端从该设备所属连接的许可证表按绑定 SN 读取许可，匹配到的许可原文均明确到期时显示“许可证过期”。查询在后台执行，并在服务持续拒绝期间限频刷新。两种提示沿用同一设备不可用状态和原配置入口。
 
-滤色轮的 **修改配置** 在同一个 **设备与连接** 分组里编辑界面展示名称、本地开关、串口、总孔位数、超时和重试次数。选择服务模式时显示许可证 SN 和自动连接。**使用本地滤色轮** 保存在本机 `DisplayCfwPortConfig.UseLocalCfwPort`。创建设备时如果没有已存的本机偏好，独立滤色轮优先走本地。旧配置缺少该字段时继续走服务。只改本机偏好不会写入设备资源或重启服务。切换后端前先关闭当前连接。本地卡片加载不打开串口。可手动连接，`FWNode` 的独立滤色轮类别支持按需打开。**光谱仪+ND** 的本地转发见[主程序光谱仪](./spectrum-device.md)。
+滤色轮的 **修改配置** 在 **设备与连接** 分组编辑显示名称、本地开关、串口、总孔位数、超时和重试次数。服务模式显示许可证 SN 和 **服务自动连接**。本地模式显示 **自动连接**，开启后程序启动时连接并读位，不切位。**使用本地滤色轮** 保存在本机 `DisplayCfwPortConfig.UseLocalCfwPort`。创建设备时如果没有已存的本机偏好，独立滤色轮优先走本地。旧配置缺少该字段时继续走服务。只改本机偏好不会写入设备资源或重启服务。切换后端前先关闭当前连接。本地卡片加载不打开串口。可手动连接，`FWNode` 的独立滤色轮类别支持按需打开。**光谱仪+ND** 的本地转发见[主程序光谱仪](./spectrum-device.md)。
 
-本地滤色轮通过 `System.IO.Ports` 直连，串口与普通服务路径相同，使用 8N1，关闭握手、DTR 和 RTS。打开后主动发送 ASCII `NOW`，每次探测使用配置的超时。超时或孔位无效时按 `RetryCount` 在同一串口上重试，全部失败才关闭串口。只有返回的单字节孔位位于 0 到配置孔位数减一的范围内才发布已连接。切位后再次读回目标孔位才成功。`RetryCount` 表示首次探测、切位或读位失败后的额外尝试次数，旧配置中的 `Delay` 保留原值，只在本地切位后、读回前等待。新设备默认 0 毫秒，界面不再显示该项。单轮设备卡片一行依次显示固定宽度的孔位下拉框、切换按钮、已确认的孔位和刷新按钮。更改选项只保存下次切换的目标，点击切换后发送指令，刷新按钮只读位。流程编辑器的 `FWNode.Port` 在属性显示或展开下拉框时按设备及类别载入孔位名称，仍以整数保存位置。当前孔位提示来自设备已确认的状态，打开编辑器不发送设备指令。未绑定物理相机时保留默认六孔名称，12 孔额外显示位置 6–11，已绑定相机的自定义孔位映射继续优先。
+本地滤色轮通过 `System.IO.Ports` 直连，串口与普通服务路径相同，使用 8N1，关闭握手、DTR 和 RTS。打开后主动发送 ASCII `NOW`，只有返回的单字节孔位位于 0 到配置孔位数减一的范围内才发布已连接。探测超时或孔位无效时在同一串口上重试，全部失败才关闭串口。切位收到回执后还须读回目标孔位才成功。
+
+**手动串口测试**。本地连接后，滤色轮卡片右上角的 **VRS** 和 **MXP** 分别弹窗显示固件版本和孔位数回包，不改配置。**RESET** 可能改变光路。停止采集并确认后只发送一次，清空本次连接的孔位记录，稍后用 `NOW` 读位并按刷新规则同步关联标定。超时只重试读位。回读值仅代表控制器报告的位置，须核对实际镜片。命令支持取决于固件，启动与重连均不自动发送这三条指令。
+
+**超时与重试**。连接探测、切位和 `NOW` 读位的每次串口读写都使用 `Timeout`，默认 5000 毫秒。切位回执和到位读回分别计时。`RetryCount` 表示首次探测、切位或读位失败后的额外尝试次数，默认 1，设为 0 时只尝试一次。已有设备沿用保存值，修改后需重新连接。旧配置中的 `Delay` 保留原值，只在本地切位后、读回前等待。新设备默认 0 毫秒，界面不再显示该项。
+
+单轮设备卡片一行依次显示固定宽度的孔位下拉框、切换按钮、已确认的孔位和刷新按钮。更改选项只保存下次切换的目标，点击切换后发送指令，刷新按钮只读位。流程编辑器的 `FWNode.Port` 在属性显示或展开下拉框时按设备及类别载入孔位名称，仍以整数保存位置。当前孔位提示来自设备已确认的状态，打开编辑器不发送设备指令。未绑定物理相机时保留默认六孔名称，12 孔额外显示位置 6–11，已绑定相机的自定义孔位映射继续优先。
 
 **双轮显示**。独立滤色轮卡片默认显示一行。两只轮共用一个控制器并按连续孔号分组时，在卡片齿轮的 **设备与连接** 中把 **滤轮数量** 设为 2，填写两行名称及 **第二轮起始孔位**。例如总孔位数为 12，映射只使用 0–9 时，填 5 可将 0–4 分给 ND、5–9 分给光路。总孔位数仍按硬件配置。轮数和分组按设备保存在本机，确认后立即生效，无需重连。物理相机 CFW 页只配置一组三通道孔位。
 
@@ -93,7 +91,9 @@ related: ["engine.index","platform.runtime","operations.device-configuration","e
 
 **本地滤轮设备**。使用配套相机 SDK，物理串口只由独立滤色轮打开。先停采，依次关闭相机、光谱仪和滤轮。在滤轮的 **设备与连接** 开启 **使用本地滤色轮**，选物理串口。物理相机 **CFW → 控制方式** 选 **本地滤轮设备**，选取同一配置源中编码唯一的滤轮。保存前核对三通道映射，直连配置仅保存首组三通道，不再写入旧服务的 ND 档位和串口参数。光谱仪仍绑定独立滤轮。无需虚拟串口对。
 
-打开本地相机测量或从视频切到测量时，自动连接绑定的滤轮，已有本地连接则复用。初始化只读取当前位置。单独预览视频不连接滤轮。关闭相机后保留共享连接，手动断开滤轮后下次取图会重新连接。
+打开本地相机测量或从视频切到测量时，按需连接绑定的滤轮，初始化只读取当前位置。单独预览视频不连接滤轮。关闭相机后保留共享连接，手动断开滤轮后下次取图会重新连接。
+
+相机、光谱仪按实际绑定复用同一只本地滤轮，无需设置启动顺序。滤轮正在独立连接时，首次使用它的相机或光谱仪等待本次孔位确认。失败时返回原错误，释放占用，后续操作可重试。相机或光谱仪已占用时，滤轮跳过独立自动连接。切位、采集和校零仍互斥。
 
 直连时从取图前到恢复读位结束独占滤轮，期间不接受手动切换、流程切位、光谱校零或关闭请求。相机取图和光谱测量仍应顺序执行。缺少配套 SDK、串口被占用、绑定变更或读位失败时按提示处理，不能自动切到其他控制方式。切换控制方式前关闭相机。见 `LocalCameraWheelBinding.cs`、`DeviceCfwPort.Local.cs` 和 `LocalCfwPortSession.cs`。
 
@@ -113,7 +113,11 @@ related: ["engine.index","platform.runtime","operations.device-configuration","e
 
 `ReplaceControls` 清空并重新填充显示集合，恢复分组、顺序、置顶、隐藏和开合状态后，优先按稳定 `PersistenceKey` 恢复选中对象，旧配置才回退到 `LastSelectIndex`；索引越界或原对象已隐藏时选择第一个可见项。内置设备使用 `Config.Code` 作为稳定键，工作流程使用固定 `Flow` 键；第三方实现不提供该属性时仍回退到 `DisPlayName`。这只替换显示集合，不调用旧控件的 Dispose。
 
-显示控件装入设备控制面板时保留各自左右外边距，卡片下方留 1 DIP。卡片开合时标题文字和箭头位置固定，箭头方向指示状态。展开后的首行操作靠近标题，余下的留白放在卡片底部。分组标题和标题拖动能力继续保留；滚动内容底部不再创建“分组 / + 分组”页脚。主程序和 Engine 独立宿主都使用实现 `IDockPanelTitleActionProvider` 的 `DisPlayControlPanel`，标题栏的“+”由 `DisPlayManager.ManageControlsCommand` 打开统一管理窗口。该派生宿主显式解析原 `ScrollViewer` 的隐式主题，避免扩展标题动作后回退成系统默认的粗滚动条。各设备提供的 `IDisPlayControl` 无需实现标题命令，也不会多出自己的标题按钮。
+显示控件装入设备控制面板时保留各自左右外边距，卡片下方留 1 DIP。工作流程和设备卡片的标题使用 14 号字，选中时突出显示。收起时标题文字后常显右箭头，展开后鼠标悬停在卡片内任意位置时显示下箭头。分组内的卡片标题与组名左对齐，开合时文字位置保持不变。展开后的首行操作靠近标题，余下的留白放在卡片底部。
+
+创建自定义分组后，点击文件夹或组名展开、收起该组。悬停可查看完整组名和可见项数量。鼠标移入分组行时显示“…”菜单，自定义分组还可点铅笔重命名。用 Tab 导航时显示当前聚焦的按钮。拖动设备卡片标题到分组行即可移入该组，空组和收起的分组也能接收。
+
+主程序和 Engine 独立宿主共用实现 `IDockPanelTitleActionProvider` 的 `DisPlayControlPanel`。标题栏“+”用于添加或配置设备，齿轮通过 `DisPlayManager.ManageControlsCommand` 打开管理窗口。面板沿用 `ScrollViewer` 的隐式主题，各设备的 `IDisPlayControl` 无需实现标题命令。
 
 相机的打开与视频入口按内容宽度靠左排列，设置入口位于右侧。相机、滤光轮、光谱和传感器连接行下方的可选参数块自带上边距，收起参数块时一并收回该间距。
 
@@ -129,7 +133,9 @@ related: ["engine.index","platform.runtime","operations.device-configuration","e
 
 ### 设备行置顶与顺序
 
-同时提供属性和置顶的设备卡片通过 `DisplayControlHeaderActions` 交换两者的位置。未置顶时属性按钮在最右列，置顶后图钉在最右列。工作流程卡片只有图钉，始终在最右列。悬停设备行或键盘焦点进入该行时显示按钮，隐藏时保留按钮占位。已置顶的图钉常显并高亮，提示切换为“取消置顶”。图钉支持鼠标和键盘激活，点击时保留当前选中项和卡片开合状态。图钉与拖动和双击打开详情分别响应。
+悬停卡片时，`DisplayControlHeaderActions` 从左到右显示 **…** 和 **属性**，置顶后位置不变。工作流程标题只显示 **…**。移出卡片后按钮隐藏并保留占位，菜单打开时 **…** 保持高亮。用 Tab 导航时显示当前聚焦的按钮。
+
+点击 **…** 展开窗口内菜单，首项为 **置顶** 或 **取消置顶**，后面复用右键菜单的属性和设备专属命令。工作流程只有置顶操作。鼠标移开或截图工具接管焦点时菜单保持展开，执行操作、再次点击 **…**、点击窗口内其他位置或按 Esc 收起。打开菜单和切换置顶保留当前选中项和卡片开合状态，不触发拖动或双击打开详情。
 
 置顶只移动对应卡片，范围为所属分组，未建立分组时为整个设备列表。多项置顶保持原有相对顺序，可继续拖动调整，跨组拖动保留置顶状态。置顶不改变设备配置、连接或流程执行顺序。
 
@@ -152,13 +158,13 @@ related: ["engine.index","platform.runtime","operations.device-configuration","e
 
 `ViewShell` 通过注册对象先切换到 UI Dispatcher，再取得或创建当前详情，避免后台线程持有构造锁等待 UI。详情控件和内部图形内容始终在 UI 线程创建，不在 `Task.Run` 中构造后跨线程挂载。空详情控件可能在进入 Dock 树时已触发 WPF `Initialized`，因此 `EnsureInitialized` 在 `InitializeComponent` 后显式调用原初始化处理函数，由该处理函数的状态保护避免执行两次。显式访问公开 `Device.View` 仍可构造控件，但显示管理器不会把隐藏设备的控件挂回文档；自动结果入口不使用此路径重建隐藏页。
 
-相机、算法和校准详情在轻量构造时订阅 `ResultMessageBus`，远程持久化结果从匹配的原请求发布。相机详情另接收 MQTT 对焦进度。无设备参数的 `AlgorithmView` 用于历史查询。通知按设备、路由、结果类型及数据库来源过滤，再回到 UI Dispatcher 更新尚存在且允许显示的页面。未激活标签仍可接收结果，隐藏或关闭页面后停止追加和绘图。光谱、SMU 的 `PresentResult` 只为当前页面构造界面模型，执行排队回调前复核页面身份。结果的过滤和失败含义由设备主题及[结果交接链](./result-handoff-chain.md)维护。
+相机、算法和校准详情在轻量构造时订阅 `ResultMessageBus`，手动回执和后台设备通知均可发布持久化结果。相机详情另接收 MQTT 对焦进度。无设备参数的 `AlgorithmView` 用于历史查询。通知按设备、路由、结果类型及数据库来源过滤，再回到 UI Dispatcher 更新尚存在且允许显示的页面。未激活标签仍可接收结果，隐藏或关闭页面后停止追加和绘图。光谱、SMU 的 `PresentResult` 只为当前页面构造界面模型，执行排队回调前复核页面身份。结果的过滤和失败含义由设备主题及[结果交接链](./result-handoff-chain.md)维护。
 
 这五类详情释放时解除自身的显示、配置、主题及结果订阅，清理其图像或图表、驻留结果和配置中可能保留页面的列引用；未初始化内容安全跳过。后续显示或排队回调不会重新初始化已释放详情。兼容的旧 `UserControl` 注册路径只撤下文档，实例仍由原 owner 管理；尤其工作流程页与运行图共享对象，隐藏不销毁流程图、不取消正在执行的流程。此边界不代表设备所有资源或第三方页面都有同等释放保证。
 
 相机、算法和校准详情的底部结果列表提供 **在新窗口中打开图像**，对右键点击的结果行生效。算法和校准的结果工具栏也可打开选中行的图像。只有能取得实际图像的记录可单独打开。
 
-算法设备卡片的手动计算下拉框隐藏 FOV2.0、MTF2.0、Ghost2.0、键盘检测和十字定位（`FindCross`）。旧配置若选中其中一项，卡片打开时改选列表首项。图像右键重算和历史结果调试继续使用已登记的服务算法。
+算法设备卡片的手动计算下拉框不提供 FOV2.0、MTF2.0、Ghost2.0、键盘检测、十字定位（`FindCross`）、[亚像素级灯珠检测](../algorithms/templates/led-detection.md#亚像素级灯珠检测)和[屏幕缺陷检测](../algorithms/templates/arvr-template.md#flow-接入)。旧配置若选中其中一项，卡片打开时改选列表首项。需要手动计算时，在算法分析台的 **服务** 页选择算法并点击 **运行**。流程计算、结果解析和历史结果调试继续使用已登记的算法。
 
 ## 各模块的独立契约
 

@@ -33,13 +33,6 @@ namespace ColorVision.Copilot
         string StandardError,
         TimeSpan Duration);
 
-    internal interface ICopilotWorkspaceValidationRunner
-    {
-        Task<CopilotWorkspaceValidationProcessResult> RunAsync(
-            CopilotWorkspaceValidationCommand command,
-            CancellationToken cancellationToken);
-    }
-
     internal sealed class CopilotWorkspaceValidationService
     {
         internal const string ValidationFailedFailureCode = "workspace_validation_failed";
@@ -49,21 +42,6 @@ namespace ColorVision.Copilot
         {
             ".sln", ".slnx", ".csproj", ".fsproj", ".vbproj",
         };
-        private readonly ICopilotWorkspaceValidationRunner _runner;
-        private readonly Func<string?> _dotnetPathProvider;
-
-        public CopilotWorkspaceValidationService()
-            : this(new CopilotWorkspaceValidationProcessRunner(), FindTrustedDotnetHost)
-        {
-        }
-
-        public CopilotWorkspaceValidationService(
-            ICopilotWorkspaceValidationRunner runner,
-            Func<string?>? dotnetPathProvider = null)
-        {
-            _runner = runner ?? throw new ArgumentNullException(nameof(runner));
-            _dotnetPathProvider = dotnetPathProvider ?? FindTrustedDotnetHost;
-        }
 
         public Task<CopilotToolResult> ExecuteAsync(
             CopilotAgentRequest request,
@@ -133,7 +111,7 @@ namespace ColorVision.Copilot
                     targetError);
             }
 
-            var dotnetPath = _dotnetPathProvider();
+            var dotnetPath = FindTrustedDotnetHost();
             if (string.IsNullOrWhiteSpace(dotnetPath) || !File.Exists(dotnetPath))
             {
                 return Failure(CopilotToolFailureKind.NotFound,
@@ -157,7 +135,7 @@ namespace ColorVision.Copilot
             {
                 var processLabel = $"dotnet {task}";
                 progress?.Report($"正在运行 {processLabel}");
-                processResult = await _runner.RunAsync(new CopilotWorkspaceValidationCommand(
+                processResult = await CopilotWorkspaceValidationProcessRunner.RunAsync(new CopilotWorkspaceValidationCommand(
                     Path.GetFullPath(dotnetPath),
                     arguments,
                     workspaceRoot,
@@ -431,24 +409,11 @@ namespace ColorVision.Copilot
         }
     }
 
-    internal sealed class CopilotWorkspaceValidationProcessRunner : ICopilotWorkspaceValidationRunner
+    internal static class CopilotWorkspaceValidationProcessRunner
     {
         private const int MaxStreamCharacters = 32_768;
-        private readonly Func<Process, CopilotWindowsProcessJob?> _tryAssignProcessJob;
 
-        public CopilotWorkspaceValidationProcessRunner()
-            : this(CopilotWindowsProcessJob.TryAssign)
-        {
-        }
-
-        internal CopilotWorkspaceValidationProcessRunner(
-            Func<Process, CopilotWindowsProcessJob?> tryAssignProcessJob)
-        {
-            _tryAssignProcessJob = tryAssignProcessJob
-                ?? throw new ArgumentNullException(nameof(tryAssignProcessJob));
-        }
-
-        public async Task<CopilotWorkspaceValidationProcessResult> RunAsync(
+        public static async Task<CopilotWorkspaceValidationProcessResult> RunAsync(
             CopilotWorkspaceValidationCommand command,
             CancellationToken cancellationToken)
         {
@@ -460,7 +425,6 @@ namespace ColorVision.Copilot
                     command.WorkingDirectory,
                     CreateEnvironmentVariables(command),
                     Encoding.UTF8,
-                    _tryAssignProcessJob,
                     cancellationToken)
                 .ConfigureAwait(false);
             var process = launchedProcess.Process;

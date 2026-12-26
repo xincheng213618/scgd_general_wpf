@@ -22,11 +22,15 @@ public partial class MainWindow
         Watch(Manager, nameof(Manager.IntTime));
         Watch(Manager, nameof(Manager.Average));
         Watch(Manager, nameof(Manager.ActiveCalibrationGroupName));
+        Watch(Manager, nameof(Manager.CalibrationGroupConfig));
         Watch(Manager.GetDataConfig);
         Watch(Manager.FilterWheelController, nameof(FilterWheelController.IsConnected));
         Watch(Manager.FilterWheelController, nameof(FilterWheelController.CurrentPosition));
         Watch(Manager.ShutterController, nameof(ShutterController.IsConnected));
+        Watch(Manager.ShutterController, nameof(ShutterController.IsBusy));
         Watch(Manager.ShutterController.Config);
+        RefreshShutterState();
+        RefreshWheelTarget();
         ResetShutterCheck();
     }
 
@@ -37,10 +41,42 @@ public partial class MainWindow
             Dispatcher.InvokeAsync(() => ShutterInputChanged(sender, e));
             return;
         }
-        // The controller also notifies the UI on repeated reads of the same position.
-        if (sender is FilterWheelController wheel && e.PropertyName == nameof(wheel.CurrentPosition)
-            && checkedWheelPosition == wheel.CurrentPosition) return;
+        if (disposed || windowLifetimeCancellation.IsCancellationRequested) return;
+        if (sender is SpectrometerManager && e.PropertyName == nameof(Manager.CalibrationGroupConfig))
+        {
+            RefreshWheelTarget(calibrationChanged: true);
+            return;
+        }
+        if (sender is ShutterController or ShutterConfig)
+        {
+            RefreshShutterState();
+            // A direction check moves the shutter itself. Motion is not a change of inputs.
+            if (e.PropertyName == nameof(ShutterController.IsBusy)) return;
+        }
+        if (sender is FilterWheelController wheel)
+        {
+            RefreshWheelTarget();
+            if (e.PropertyName == nameof(wheel.CurrentPosition) && checkedWheelPosition == wheel.CurrentPosition) return;
+        }
         ResetShutterCheck();
+    }
+
+    private void RefreshShutterState()
+    {
+        var shutter = Manager.ShutterController;
+        ShutterState.Text = !shutter.IsConnected ? Properties.Resources.未连接
+            : shutter.IsBusy ? DisplayText.Get("切换中…")
+            : DisplayText.Get(shutter.IsTransmitting switch { true => "通光", false => "遮光", null => "未确认" });
+    }
+
+    private void RefreshWheelTarget(bool calibrationChanged = false)
+    {
+        var wheel = Manager.FilterWheelController;
+        if (!wheel.IsConnected)
+            WheelPicker.TargetPosition = -1;
+        else if (wheel.CurrentPosition >= 0 && (WheelPicker.TargetPosition < 0 ||
+            (calibrationChanged && Manager.CalibrationGroupConfig.ActiveGroup?.FilterWheelPosition == wheel.CurrentPosition)))
+            WheelPicker.TargetPosition = wheel.CurrentPosition;
     }
 
     private bool CanCheckShutter => Manager.IsConnected && Manager.ShutterController.IsConnected;
@@ -57,29 +93,20 @@ public partial class MainWindow
         }
 
         checkedWheelPosition = Manager.FilterWheelController.CurrentPosition;
-        ShutterReadings.Visibility = ShutterCheckHeading.Visibility = Visibility.Collapsed;
-        CheckShutterButton.IsEnabled = CanCheckShutter;
-        ShutterCheckAdvice.Text = DisplayText.Get(CanCheckShutter
-            ? "检测时请保持光源常亮，不要切换滤色轮。" : "请连接光谱仪和快门后再检测。");
+        ShutterCheckPanel.Visibility = ShutterReadings.Visibility = ShutterCheckHeading.Visibility = Visibility.Collapsed;
+        ShutterCheckAdvice.Text = string.Empty;
     }
 
-    private void ReverseShutter_Click(object sender, RoutedEventArgs e)
+    private void ShutterMenu_Opened(object sender, RoutedEventArgs e)
     {
-        var binding = ReverseShutterCheckBox.GetBindingExpression(CheckBox.IsCheckedProperty)!;
-        if (shutterCheckCancellation != null || ShutterBusy)
-        {
-            binding.UpdateTarget();
-            ShutterCheckAdvice.Text = DisplayText.Get("设备忙，请等待当前操作完成。");
-            return;
-        }
-        binding.UpdateSource();
-        if (CanCheckShutter)
-            ShutterCheckAdvice.Text = DisplayText.Get("已切换反接设置，请复测并重新校零。");
+        CheckShutterMenuItem.IsEnabled = shutterCheckCancellation == null
+            ? CanCheckShutter && !ShutterBusy
+            : !shutterCheckCancellation.IsCancellationRequested;
     }
 
     private void StopShutterCheck()
     {
-        CheckShutterButton.IsEnabled = false;
+        StopShutterCheckButton.IsEnabled = CheckShutterMenuItem.IsEnabled = false;
         ShutterCheckHeading.Text = DisplayText.Get("正在停止检测…");
         ShutterCheckAdvice.Text = DisplayText.Get("请等待当前操作和快门复位完成。");
         shutterCheckCancellation?.Cancel();
@@ -94,6 +121,7 @@ public partial class MainWindow
         }
         ResetShutterCheck();
         if (disposed || !IsWindowActive(windowLifetimeCancellation.Token) || !CanCheckShutter) return;
+        ShutterCheckPanel.Visibility = Visibility.Visible;
         bool busy = ShutterBusy;
         if (busy || Validation.GetHasError(IntegrationTimeBox) || Validation.GetHasError(AverageCountBox))
         {
@@ -109,11 +137,12 @@ public partial class MainWindow
     private void SetShutterCheckRunning(bool running)
     {
         SpectrometerConnectionControls.IsEnabled = CalibrationFileControls.IsEnabled = !running;
-        MeasurementParameterControls.IsEnabled = MeasurementControls.IsEnabled = !running;
+        MeasurementControls.IsEnabled = !running;
         ShutterConnectionControls.IsEnabled = ShutterActionControls.IsEnabled = !running;
-        ReverseShutterCheckBox.IsEnabled = FilterWheelControls.IsEnabled = !running;
-        CheckShutterButton.Content = DisplayText.Get(running ? "停止检测" : "快门方向检测");
-        CheckShutterButton.IsEnabled = running || CanCheckShutter;
+        FilterWheelControls.IsEnabled = !running;
+        StopShutterCheckButton.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
+        StopShutterCheckButton.IsEnabled = running;
+        CheckShutterMenuItem.Header = DisplayText.Get(running ? "停止检测" : "快门方向检测");
         CommandManager.InvalidateRequerySuggested();
     }
 
@@ -151,15 +180,13 @@ public partial class MainWindow
             {
                 true => "快门方向与设置一致", false => "快门方向与设置相反", null => "无法判断快门方向"
             });
-            ShutterCheckAdvice.Text = DisplayText.Get(reverse switch
+            ShutterCheckAdvice.Text = result.MatchesSetting switch
             {
-                null when result.BothSaturated => "两次信号均饱和，请缩短积分时间后重试。",
-                null => "明暗差异不足，请确认光源常亮、快门动作正常，调整积分时间后重试。",
-                true when result.ReverseShutter => "保持「反接」开启。",
-                false when !result.ReverseShutter => "保持「反接」关闭。",
-                true => "建议开启「反接」，复测后重新校零。",
-                false => "建议关闭「反接」，复测后重新校零。"
-            });
+                null when result.BothSaturated => DisplayText.Get("两次信号均饱和，请缩短积分时间后重试。"),
+                null => DisplayText.Get("明暗差异不足，请调整积分时间后重试。"),
+                false => DisplayText.Get("请在快门设置中调整方向，复测后重新校零。"),
+                true => string.Empty
+            };
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {

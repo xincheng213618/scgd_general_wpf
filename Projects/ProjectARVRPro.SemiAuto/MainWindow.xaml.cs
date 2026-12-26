@@ -1559,6 +1559,7 @@ namespace ProjectARVRPro.SemiAuto
                    "    public W255TestResult W255TestResult { get; set; }\r\n" +
                    "    public BlackTestResult BlackTestResult { get; set; }\r\n" +
                    "    public Dictionary<string, BlackTestResult> BlackTestResults { get; set; }\r\n" +
+                   "    public Dictionary<string, LineGhostTestResult> LineGhostTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, FieldOfViewTestResult> FieldOfViewTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, LuminanceChromaticityTestResult> LuminanceChromaticityTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, LuminanceChromaticityYWTestResult> LuminanceChromaticityYWTestResults { get; set; }\r\n" +
@@ -1571,7 +1572,9 @@ namespace ProjectARVRPro.SemiAuto
                    "    public Dictionary<string, MTFH07TestResult> MTFH07TestResults { get; set; }\r\n" +
                    "    public Dictionary<string, MTFV07TestResult> MTFV07TestResults { get; set; }\r\n" +
                    "    public DistortionTestResult DistortionTestResult { get; set; }\r\n" +
+                   "    public Dictionary<string, DistortionTestResult> DistortionTestResults { get; set; }\r\n" +
                    "    public OpticCenterTestResult OpticCenterTestResult { get; set; }\r\n" +
+                   "    public Dictionary<string, OpticCenterTestResult> OpticCenterTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, ObservableCollection<ObjectiveTestItem>> DynamicTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, ObservableCollection<PoixyuvData>> DynamicPoixyuvDatas { get; set; }\r\n" +
                    "    public Dictionary<string, ScreenDefectsData> DynamicScreenDefectResults { get; set; }\r\n" +

@@ -29,7 +29,6 @@
                 </displayUi:DisplayControlHeaderActions>
                 <ToggleButton x:Name="DisplayHeaderToggle"
                               Content="{Binding Config.Name}"
-                              FontSize="15"
                               IsChecked="True"
                               Style="{DynamicResource CV.DeviceControl.HeaderToggle}"
                               ToolTip="{Binding DService.DeviceStatus}" />

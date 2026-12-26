@@ -16,19 +16,22 @@ namespace ColorVision.Engine.Services.Devices.SMU
         private static readonly JsonSerializerSettings CopySettings = new() { ObjectCreationHandling = ObjectCreationHandling.Replace };
         private JObject appliedServiceSettings;
         private string appliedAddress;
-        private (bool UseLocalSmu, SMUSerialBaudRate LocalBaudRate, bool IsUseLimitSigned, bool IsSourceV, SMUChannelType Channel) appliedDisplaySettings;
+        private (bool UseLocalSmu, bool LocalAutoConnect, SMUSerialBaudRate LocalBaudRate, bool IsUseLimitSigned, bool IsSourceV, SMUChannelType Channel) appliedDisplaySettings;
         internal const string DefaultIpAddress = "192.168.100.100";
         public ConfigSMU Config { get; }
         public DisplaySMUConfig DisplayConfig { get; }
         internal bool ServiceSettingsChanged { get; private set; }
         internal bool DisplaySettingsChanged { get; private set; }
 
-        public SmuConfigurationDraft(ConfigSMU source, DisplaySMUConfig displayConfig)
+        public SmuConfigurationDraft(ConfigSMU source, DisplaySMUConfig displayConfig) : this(source, displayConfig, false) { }
+
+        internal SmuConfigurationDraft(ConfigSMU source, DisplaySMUConfig displayConfig, bool creating)
         {
             ArgumentNullException.ThrowIfNull(source);
             ArgumentNullException.ThrowIfNull(displayConfig);
-            Config = JsonConvert.DeserializeObject<ConfigSMU>(JsonConvert.SerializeObject(source), CopySettings)!;
-            DisplayConfig = JsonConvert.DeserializeObject<DisplaySMUConfig>(JsonConvert.SerializeObject(displayConfig), CopySettings)!;
+            // The wizard already owns a disposable draft. A JSON round trip would pin the first driver's default NPLC.
+            Config = creating ? source : JsonConvert.DeserializeObject<ConfigSMU>(JsonConvert.SerializeObject(source), CopySettings)!;
+            DisplayConfig = creating ? displayConfig : JsonConvert.DeserializeObject<DisplaySMUConfig>(JsonConvert.SerializeObject(displayConfig), CopySettings)!;
             // Remember each input while switching modes, but persist only the selected address as DevName.
             serialPortName = source.IsNet ? string.Empty : source.DevName ?? string.Empty;
             ipAddress = source.IsNet && !string.IsNullOrWhiteSpace(source.DevName) ? source.DevName : DefaultIpAddress;
@@ -60,6 +63,13 @@ namespace ColorVision.Engine.Services.Devices.SMU
         public string IpAddress { get => ipAddress; set => SetProperty(ref ipAddress, value); }
         private string ipAddress;
 
+        internal bool TryPrepareCreation(out string error)
+        {
+            if (!TryPrepare(true, out string address, out error)) return false;
+            Config.DevName = address;
+            return true;
+        }
+
         internal bool TryApply(ConfigSMU target, DisplaySMUConfig displayTarget, out string error)
         {
             ServiceSettingsChanged = false;
@@ -72,7 +82,7 @@ namespace ColorVision.Engine.Services.Devices.SMU
             bool enablingLocal = displaySettings.UseLocalSmu && !appliedDisplaySettings.UseLocalSmu;
             if (serviceEdited || !displayEdited || enablingLocal)
             {
-                if (!TryPrepare(out string address, out error)) return false;
+                if (!TryPrepare(false, out string address, out error)) return false;
                 // An ordinary device confirmation still normalizes its legacy address.
                 if (serviceEdited || (!displayEdited && address != Config.DevName))
                 {
@@ -88,6 +98,7 @@ namespace ColorVision.Engine.Services.Devices.SMU
 
             // Only apply fields changed in this draft. Keep live readings and per-channel measurement values.
             var previousDisplaySettings = GetDisplaySettings(displayTarget);
+            if (displaySettings.LocalAutoConnect != appliedDisplaySettings.LocalAutoConnect) displayTarget.LocalAutoConnect = displaySettings.LocalAutoConnect;
             if (displaySettings.LocalBaudRate != appliedDisplaySettings.LocalBaudRate) displayTarget.LocalBaudRate = displaySettings.LocalBaudRate;
             if (displaySettings.IsUseLimitSigned != appliedDisplaySettings.IsUseLimitSigned) displayTarget.IsUseLimitSigned = displaySettings.IsUseLimitSigned;
             if (displaySettings.IsSourceV != appliedDisplaySettings.IsSourceV) displayTarget.IsSourceV = displaySettings.IsSourceV;
@@ -100,10 +111,10 @@ namespace ColorVision.Engine.Services.Devices.SMU
 
         private string SelectedAddress => (IsNet ? IpAddress : SerialPortName)?.Trim() ?? string.Empty;
 
-        private static (bool UseLocalSmu, SMUSerialBaudRate LocalBaudRate, bool IsUseLimitSigned, bool IsSourceV, SMUChannelType Channel) GetDisplaySettings(DisplaySMUConfig config)
-            => (config.UseLocalSmu, config.LocalBaudRate, config.IsUseLimitSigned, config.IsSourceV, config.Channel);
+        private static (bool UseLocalSmu, bool LocalAutoConnect, SMUSerialBaudRate LocalBaudRate, bool IsUseLimitSigned, bool IsSourceV, SMUChannelType Channel) GetDisplaySettings(DisplaySMUConfig config)
+            => (config.UseLocalSmu, config.LocalAutoConnect, config.LocalBaudRate, config.IsUseLimitSigned, config.IsSourceV, config.Channel);
 
-        private bool TryPrepare(out string address, out string error)
+        private bool TryPrepare(bool allowUnconfigured, out string address, out string error)
         {
             address = SelectedAddress;
             if (!PassSx.IsSupportedDeviceType(Config.DevType))
@@ -115,6 +126,11 @@ namespace ColorVision.Engine.Services.Devices.SMU
             {
                 try { ConfigSMU.ValidateNplc(Config.DevType, Config.Nplc); }
                 catch (ArgumentException ex) { error = ex.Message; return false; }
+            }
+            if (allowUnconfigured && address.Length == 0 && !Config.IsAutoStart && !(DisplayConfig.UseLocalSmu && DisplayConfig.LocalAutoConnect))
+            {
+                error = string.Empty;
+                return true;
             }
             if (IsNet)
             {

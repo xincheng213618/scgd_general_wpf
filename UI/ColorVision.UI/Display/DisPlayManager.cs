@@ -505,7 +505,6 @@ namespace ColorVision.UI
                 return;
 
             group.IsExpanded = isExpanded;
-            RebuildPanel();
             ScheduleConfigSave();
         }
 

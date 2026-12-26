@@ -5,7 +5,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:properties="clr-namespace:ColorVision.Properties"
-        Title="{x:Static properties:Resources.UpdatePreviewApplicationSnapshotsLink}"
+        Title="{display:DisplayText Key='历史版本'}"
         Width="960" Height="640" MinWidth="860" MinHeight="580"
         Background="{DynamicResource UpdateDialog.WindowBorder}"
         SnapsToDevicePixels="True" UseLayoutRounding="True"
@@ -15,6 +15,33 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="../UpdateDialogTheme.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="TabVisibility" />
+            <Style x:Key="HistoryTab" TargetType="{x:Type RadioButton}">
+                <Setter Property="Foreground" Value="{DynamicResource UpdateDialog.TextSecondary}" />
+                <Setter Property="FontSize" Value="21" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="IsEnabled" Value="{Binding CanRunCommand}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="{x:Type RadioButton}">
+                            <Border x:Name="Tab" Padding="0,3,0,8" Background="Transparent"
+                                    BorderBrush="Transparent" BorderThickness="0,0,0,3">
+                                <ContentPresenter />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource UpdateDialog.Accent}" />
+                                </Trigger>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource UpdateDialog.TextPrimary}" />
+                                    <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource UpdateDialog.Accent}" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
             <Style x:Key="SnapshotCellTextStyle" TargetType="{x:Type TextBlock}">
                 <Setter Property="VerticalAlignment" Value="Center" />
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
@@ -63,6 +90,10 @@
                     </Setter.Value>
                 </Setter>
             </Style>
+            <Style x:Key="DownloadRowStyle" TargetType="{x:Type DataGridRow}" BasedOn="{StaticResource SnapshotRowStyle}">
+                <Setter Property="MinHeight" Value="38" />
+                <Setter Property="Margin" Value="0,0,0,4" />
+            </Style>
             <Style x:Key="SnapshotHeaderStyle" TargetType="{x:Type DataGridColumnHeader}">
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="Foreground" Value="{DynamicResource UpdateDialog.TextSecondary}" />
@@ -93,9 +124,12 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Margin="0,0,24,0">
-                    <TextBlock FontSize="30" FontWeight="SemiBold"
-                               Foreground="{DynamicResource UpdateDialog.TextPrimary}"
-                               Text="{x:Static properties:Resources.UpdatePreviewApplicationSnapshotsLink}" />
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="DownloadsTab" GroupName="History" Style="{StaticResource HistoryTab}"
+                                     Content="{display:DisplayText Key='已下载版本'}" Checked="HistoryTab_Checked" />
+                        <RadioButton x:Name="SnapshotsTab" GroupName="History" Margin="26,0,0,0" Style="{StaticResource HistoryTab}"
+                                     Content="{display:DisplayText Key='程序快照'}" Checked="HistoryTab_Checked" IsChecked="True" />
+                    </StackPanel>
                     <TextBlock Margin="0,10,0,0" FontSize="13"
                                Foreground="{DynamicResource UpdateDialog.TextSecondary}" Opacity="0.64"
                                Text="{Binding ProgramDirectory}" TextTrimming="CharacterEllipsis"
@@ -112,6 +146,7 @@
             <Border Grid.Row="1" Background="{DynamicResource UpdateDialog.WeakBorder}" />
 
             <Border Grid.Row="2" Margin="0,20,0,0" Padding="18,16"
+                  Visibility="{Binding IsChecked, ElementName=SnapshotsTab, Converter={StaticResource TabVisibility}}"
                     Background="{DynamicResource UpdateDialog.Surface}"
                     BorderBrush="{DynamicResource UpdateDialog.WeakBorder}" BorderThickness="1" CornerRadius="10">
                 <Grid>
@@ -150,7 +185,8 @@
                 </Grid>
             </Border>
 
-            <Grid Grid.Row="3" Margin="0,22,0,6">
+            <Grid Grid.Row="3" Margin="0,22,0,6"
+                  Visibility="{Binding IsChecked, ElementName=SnapshotsTab, Converter={StaticResource TabVisibility}}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -172,7 +208,8 @@
                 </StackPanel>
             </Grid>
 
-            <Grid Grid.Row="4" Margin="0,0,0,18">
+            <Grid Grid.Row="4" Margin="0,0,0,18"
+                  Visibility="{Binding IsChecked, ElementName=SnapshotsTab, Converter={StaticResource TabVisibility}}">
                 <DataGrid x:Name="SnapshotGrid" AutoGenerateColumns="False"
                           Background="Transparent" BorderThickness="0" FontSize="13"
                           Foreground="{DynamicResource UpdateDialog.TextPrimary}"
@@ -219,6 +256,45 @@
                 </StackPanel>
             </Grid>
 
+            <Grid Grid.Row="2" Grid.RowSpan="3" Margin="0,18,0,12"
+                  Visibility="{Binding IsChecked, ElementName=DownloadsTab, Converter={StaticResource TabVisibility}}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <DockPanel Margin="0,0,0,8">
+                    <Button DockPanel.Dock="Right" Margin="16,0,0,0" Click="RefreshDownloads_Click"
+                            Content="{display:DisplayText Key='刷新'}" Style="{StaticResource UpdateDialogTextButtonStyle}"
+                            IsEnabled="{Binding CanRunCommand}" />
+                    <TextBlock VerticalAlignment="Center" FontSize="13" TextWrapping="Wrap"
+                               Foreground="{DynamicResource UpdateDialog.TextSecondary}"
+                               Text="{display:DisplayText Key='仅显示下载管理器中已完成、与当前版本属于同一检查点的旧版安装包。'}" />
+                </DockPanel>
+                <DataGrid x:Name="DownloadedGrid" Grid.Row="1" AutoGenerateColumns="False" Background="Transparent"
+                          BorderThickness="0" FontSize="13" Foreground="{DynamicResource UpdateDialog.TextPrimary}"
+                          CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False"
+                          EnableRowVirtualization="True" GridLinesVisibility="None" HeadersVisibility="Column"
+                          IsReadOnly="True" SelectionMode="Single" SelectionUnit="FullRow"
+                          CellStyle="{StaticResource SnapshotCellStyle}" RowStyle="{StaticResource DownloadRowStyle}"
+                          ColumnHeaderStyle="{StaticResource SnapshotHeaderStyle}" SelectionChanged="DownloadedGrid_SelectionChanged">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Width="135" Header="{display:DisplayText Key='版本'}" Binding="{Binding Version}"
+                                            ElementStyle="{StaticResource SnapshotCellTextStyle}" />
+                        <DataGridTextColumn Width="110" Header="{display:DisplayText Key='类型'}" Binding="{Binding PackageType}"
+                                            ElementStyle="{StaticResource SnapshotCellTextStyle}" />
+                        <DataGridTextColumn Width="165" Header="{display:DisplayText Key='下载时间'}" Binding="{Binding CreatedAt, StringFormat=yyyy-MM-dd HH:mm}"
+                                            ElementStyle="{StaticResource SnapshotCellTextStyle}" />
+                        <DataGridTextColumn Width="105" Header="{display:DisplayText Key='大小'}" Binding="{Binding SizeText}" SortMemberPath="Size"
+                                            ElementStyle="{StaticResource SnapshotCellTextStyle}" />
+                        <DataGridTextColumn Width="*" Header="{display:DisplayText Key='文件'}" Binding="{Binding FileName}"
+                                            ElementStyle="{StaticResource SnapshotCellTextStyle}" />
+                    </DataGrid.Columns>
+                </DataGrid>
+                <TextBlock x:Name="EmptyDownloads" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Visibility="Collapsed" TextWrapping="Wrap" FontSize="16" Foreground="{DynamicResource UpdateDialog.TextSecondary}"
+                           Text="{display:DisplayText Key='暂无可回退的已下载版本'}" />
+            </Grid>
+
             <Border Grid.Row="5" Background="{DynamicResource UpdateDialog.WeakBorder}" />
             <Grid Grid.Row="6" Margin="0,18,0,0">
                 <Grid.ColumnDefinitions>
@@ -228,7 +304,15 @@
                 <TextBlock Margin="0,0,24,0" VerticalAlignment="Center" FontSize="13" Opacity="0.64"
                            Foreground="{DynamicResource UpdateDialog.TextSecondary}"
                            Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" />
-                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <StackPanel Grid.Column="1" Orientation="Horizontal"
+                            Visibility="{Binding IsChecked, ElementName=DownloadsTab, Converter={StaticResource TabVisibility}}">
+                    <Button Margin="0,0,12,0" Content="{display:DisplayText Key='关闭'}" IsCancel="True"
+                            Style="{StaticResource UpdateDialogSecondaryButtonStyle}" />
+                    <Button x:Name="RestoreVersionButton" IsEnabled="False" Click="RestoreVersion_Click"
+                            Content="{display:DisplayText Key='回退版本'}" Style="{StaticResource UpdateDialogPrimaryButtonStyle}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal"
+                            Visibility="{Binding IsChecked, ElementName=SnapshotsTab, Converter={StaticResource TabVisibility}}">
                     <Button Margin="0,0,24,0" Click="DeleteSnapshot_Click" Content="{display:DisplayText Key='删除'}" IsEnabled="{Binding CanUseSelected}"
                             Style="{StaticResource UpdateDialogTextButtonStyle}" />
                     <Button Margin="0,0,12,0" Click="CreateSnapshot_Click" Content="{display:DisplayText Key='创建快照'}" IsEnabled="{Binding CanRunCommand}"

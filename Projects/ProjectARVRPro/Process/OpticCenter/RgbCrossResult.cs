@@ -81,7 +81,7 @@ internal static class RgbCrossResultParser
             result.AlgorithmVersion = Text(root["algorithm"]!, "version");
             result.SourceImageId = Text(root["source"]!, "imageId");
             result.ImageWidth = Integer(root["source"]!, "width"); result.ImageHeight = Integer(root["source"]!, "height");
-            Require(result.ImageWidth >= 32 && result.ImageHeight >= 32 && (long)result.ImageWidth.Value * result.ImageHeight.Value <= 67_108_864, "原图尺寸无效或超出预算。");
+            Require(result.ImageWidth >= 32 && result.ImageHeight >= 32, "原图尺寸无效。");
             search = ReadRectangle(root["searchRegion"]) ?? throw new InvalidDataException("缺少搜索区域。");
             Require(Inside(search, new(0, 0, result.ImageWidth.Value, result.ImageHeight.Value)), "搜索区域超出原图。");
             result.SourceSha256 = root["source"]?["sha256"]?.Value<string>();
@@ -194,7 +194,7 @@ internal static class RgbCrossResultParser
     private static RgbCrossViewResult ParseCompact(JObject root)
     {
         int width = Integer(root, "width"), height = Integer(root, "height");
-        Require(width >= 32 && height >= 32 && (long)width * height <= 67_108_864, "原图尺寸无效或超出预算。");
+        Require(width >= 32 && height >= 32, "原图尺寸无效。");
         var result = new RgbCrossViewResult { ImageWidth = width, ImageHeight = height };
         var bounds = new RgbCrossRectangle(0, 0, width, height);
         JArray points = Array(root, "points");

@@ -34,18 +34,52 @@ public sealed record LightBeadsInspectionResult(LightBeadsGrid Grid, IReadOnlyLi
     }
 }
 
-/// <summary>Fits a regular near-axis-aligned lattice, then inspects every cell rather than enumerating dark contours.</summary>
+/// <summary>Locates bright spots or inspects every cell of a regular near-axis-aligned lattice.</summary>
 public static class LightBeadsInspector
 {
+    private const int ContourShift = 2;
     private readonly record struct GridPoint(int Column, int Row, LightBeadCenter Center, double Error);
+
+    /// <summary>Use the same source-pixel coordinates for the viewer and local Flow. Only inspection requires a grid.</summary>
+    public static (LightBeadsDetectionResult Detection, LightBeadsInspectionResult? Inspection) Locate(
+        HImage image, RoiRect roi, bool inspectDefects, int threshold = 20, int minSize = 2, int maxSize = 0,
+        int expectedRows = 0, int expectedColumns = 0, double dimRatio = 0.5, CancellationToken cancellationToken = default)
+    {
+        ValidateImage(image);
+        if (roi.Width == 0 && roi.Height == 0) roi = new RoiRect(0, 0, image.cols, image.rows);
+        var detection = LightBeadsDetector.Detect(image, roi, threshold, minSize, maxSize, cancellationToken: cancellationToken);
+        if (inspectDefects)
+            return (detection, Inspect(image, detection.Centers, expectedRows, expectedColumns, dimRatio, threshold, cancellationToken));
+
+        // Preserve the contour order (LED identifiers) and leave the native dark candidates alone.
+        var centers = new LightBeadCenter[detection.Centers.Count];
+        for (int i = 0; i < centers.Length; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var center = detection.Centers[i];
+            centers[i] = image.depth switch
+            {
+                8 => RefineSpot<byte>(image, roi, center, threshold),
+                16 => RefineSpot<ushort>(image, roi, center, threshold),
+                32 => RefineSpot<float>(image, roi, center, threshold),
+                _ => throw new NotSupportedException()
+            };
+        }
+        return (detection with { Centers = centers }, null);
+    }
+
+    private static void ValidateImage(HImage image)
+    {
+        if (image.pData == IntPtr.Zero || image.cols <= 0 || image.rows <= 0 || image.channels is not (1 or 3 or 4)
+            || image.depth is not (8 or 16 or 32) || image.stride < checked(image.cols * image.channels * (image.depth / 8)))
+            throw new ArgumentException("灯珠检测需要有效的 1/3/4 通道 8/16/32 位图像。", nameof(image));
+    }
 
     public static LightBeadsInspectionResult Inspect(HImage image, IReadOnlyList<LightBeadCenter> centers,
         int expectedRows = 0, int expectedColumns = 0, double dimRatio = 0.5, int darkThreshold = 20, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(centers);
-        if (image.pData == IntPtr.Zero || image.cols <= 0 || image.rows <= 0 || image.channels is not (1 or 3 or 4)
-            || image.depth is not (8 or 16 or 32) || image.stride < checked(image.cols * image.channels * (image.depth / 8)))
-            throw new ArgumentException("灯珠检测需要有效的 1/3/4 通道 8/16/32 位图像。", nameof(image));
+        ValidateImage(image);
         if (centers.Count < 9) throw new InvalidOperationException("有效亮点不足，无法可靠建立规则网格；请调整阈值或搜索区域。");
         if (expectedRows < 0 || expectedColumns < 0 || !double.IsFinite(dimRatio) || dimRatio <= 0 || dimRatio >= 1)
             throw new ArgumentException("行列数须非负，偏暗比例须大于 0 且小于 1。");
@@ -64,8 +98,8 @@ public static class LightBeadsInspector
         var samples = new (double X, double Y, double Brightness, bool Detected)[count];
         var reference = new List<double>();
         var used = new HashSet<LightBeadCenter>();
-        int searchX = Math.Max(1, (int)Math.Floor(Math.Sqrt(grid.ColumnX * grid.ColumnX + grid.ColumnY * grid.ColumnY) * 0.25));
-        int searchY = Math.Max(1, (int)Math.Floor(Math.Sqrt(grid.RowX * grid.RowX + grid.RowY * grid.RowY) * 0.25));
+        int searchX = PeakSearchRadius(grid.ColumnX, grid.ColumnY);
+        int searchY = PeakSearchRadius(grid.RowX, grid.RowY);
         for (int row = 0, index = 0; row < rowCount; row++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -217,6 +251,47 @@ public static class LightBeadsInspector
         return values.Count % 2 == 0 ? (values[values.Count / 2 - 1] + values[values.Count / 2]) / 2 : values[values.Count / 2];
     }
 
+    private static int PeakSearchRadius(double dx, double dy)
+    {
+        double pitch = Math.Sqrt(dx * dx + dy * dy);
+        // The even-sized morphology kernels can shift a contour centre by two pixels.
+        // Allow that correction when the full search including the 3x3 sample fits in one pitch.
+        const int sampleWidth = 3;
+        int minimum = Math.Round(pitch) >= 2 * ContourShift + sampleWidth ? ContourShift : 1;
+        return Math.Max(minimum, (int)Math.Floor(pitch / 4));
+    }
+
+    private static unsafe LightBeadCenter RefineSpot<T>(HImage image, RoiRect roi, LightBeadCenter center, int threshold) where T : unmanaged
+    {
+        bool IsBright(int x, int y)
+        {
+            T* pixel = (T*)((byte*)image.pData + (long)y * image.stride) + x * image.channels;
+            double value = ReadBrightness(pixel, image.channels);
+            return double.IsFinite(value) && value > threshold;
+        }
+
+        // Even kernel anchors shift small contours down and right. Find a seed on the original spot,
+        // then stop at the first dark pixel in each direction, even if the next spot is much brighter.
+        int x = Math.Max(roi.X, center.X - ContourShift), y = Math.Max(roi.Y, center.Y - ContourShift);
+        if (!IsBright(x, y))
+        {
+            x = center.X;
+            y = center.Y;
+            if (!IsBright(x, y)) return center;
+        }
+        int left = x, right = x, top = y, bottom = y;
+        while (left > roi.X && IsBright(left - 1, y)) left--;
+        while (right + 1 < roi.X + roi.Width && IsBright(right + 1, y)) right++;
+        while (top > roi.Y && IsBright(x, top - 1)) top--;
+        while (bottom + 1 < roi.Y + roi.Height && IsBright(x, bottom + 1)) bottom++;
+
+        int width = right - left + 1, height = bottom - top + 1;
+        int cx = left + width / 2, cy = top + height / 2;
+        if (width < 3 || height < 3 || width == 3 && height == 3) return new(cx, cy);
+        var peak = SampleWindow<T>(image, left, top, width, height, cx, cy, cx, cy);
+        return new(peak.X, peak.Y);
+    }
+
     private static (double Brightness, int X, int Y) Sample(HImage image, double x, double y, int searchX, int searchY)
     {
         int cx = checked((int)Math.Round(x)), cy = checked((int)Math.Round(y));
@@ -236,39 +311,36 @@ public static class LightBeadsInspector
     private static unsafe (double Brightness, int X, int Y) SampleWindow<T>(HImage image,
         int left, int top, int width, int height, double x, double y, int cx, int cy) where T : unmanaged
     {
-        int stride = checked(width + 1), size = checked(4 * stride);
+        int size = checked(2 * width);
         double[]? rented = null;
         Span<double> sums = size <= 1024 ? stackalloc double[size] : (rented = ArrayPool<double>.Shared.Rent(size));
-        sums[..stride].Clear();
         double peak = -1, bestDistance = double.PositiveInfinity;
         int peakX = cx, peakY = cy, channels = image.channels;
         try
         {
-            // A 3x3 sum uses cumulative rows three apart. Recycle a row after its last use.
+            // Sum the same nine samples in the same order at every position. Subtracting
+            // cumulative sums can turn roundoff on a flat colour patch into a false peak.
             for (int row = 0; row < height; row++)
             {
-                T* pixels = (T*)((byte*)image.pData + (top + row) * image.stride) + left * channels;
-                ReadOnlySpan<double> previous = sums.Slice((row & 3) * stride, stride);
-                Span<double> current = sums.Slice(((row + 1) & 3) * stride, stride);
-                current[0] = 0;
-                double running = 0;
+                T* pixels = (T*)((byte*)image.pData + (long)(top + row) * image.stride) + left * channels;
+                Span<double> older = sums.Slice((row & 1) * width, width);
+                ReadOnlySpan<double> previous = sums.Slice(((row + 1) & 1) * width, width);
+                int py = top + row - 1;
+                double dy = py - y, a = 0, b = 0;
                 for (int column = 0; column < width; column++, pixels += channels)
                 {
-                    running += channels == 1 ? ReadSample(pixels[0])
-                        : 0.114 * ReadSample(pixels[0]) + 0.587 * ReadSample(pixels[1]) + 0.299 * ReadSample(pixels[2]);
-                    if (typeof(T) == typeof(float) && !double.IsFinite(running)) return (double.NaN, cx, cy);
-                    current[column + 1] = previous[column + 1] + running;
-                }
-                if (row < 2) continue;
-
-                ReadOnlySpan<double> upper = sums.Slice(((row - 2) & 3) * stride, stride);
-                int py = top + row - 1;
-                double dy = py - y;
-                for (int column = 1; column < width - 1; column++)
-                {
-                    double mean = (current[column + 2] - upper[column + 2] - current[column - 1] + upper[column - 1]) / 9;
+                    double value = ReadBrightness(pixels, channels);
+                    if (typeof(T) == typeof(float) && !double.IsFinite(value)) return (double.NaN, cx, cy);
+                    double horizontal = a + b + value;
+                    a = b;
+                    b = value;
+                    if (column < 2) continue;
+                    double sum = row < 2 ? 0 : older[column] + previous[column] + horizontal;
+                    older[column] = horizontal;
+                    if (row < 2) continue;
+                    double mean = sum / 9;
                     if (!(mean >= peak)) continue;
-                    int px = left + column;
+                    int px = left + column - 1;
                     double dx = px - x;
                     double distance = dx * dx + dy * dy;
                     if (mean > peak || distance < bestDistance)
@@ -287,6 +359,11 @@ public static class LightBeadsInspector
             if (rented != null) ArrayPool<double>.Shared.Return(rented);
         }
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static unsafe double ReadBrightness<T>(T* pixels, int channels) where T : unmanaged =>
+        channels == 1 ? ReadSample(pixels[0])
+            : 0.114 * ReadSample(pixels[0]) + 0.587 * ReadSample(pixels[1]) + 0.299 * ReadSample(pixels[2]);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static double ReadSample<T>(T sample) where T : unmanaged

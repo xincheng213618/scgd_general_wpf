@@ -4,20 +4,26 @@ using System.Collections.Generic;
 namespace ColorVision.Engine.Services.RC
 {
     /// <summary>
-    /// Retains the newest RC snapshots received before ServiceManager is ready.
-    /// Taking a batch is atomic so an update cannot be partially consumed.
+    /// Delivers each RC update once and keeps the directory for terminals created later.
     /// </summary>
     internal sealed class PendingServiceUpdateBuffer
     {
         private readonly object _lock = new();
         private Dictionary<CVServiceType, List<MQTTNodeService>>? _services;
+        private bool _servicesPending;
         private List<MQTTNodeServiceStatus>? _statuses;
+
+        public Dictionary<CVServiceType, List<MQTTNodeService>>? CurrentServices
+        {
+            get { lock (_lock) return _services; }
+        }
 
         public void StoreServices(Dictionary<CVServiceType, List<MQTTNodeService>> services)
         {
             lock (_lock)
             {
                 _services = services;
+                _servicesPending = true;
             }
         }
 
@@ -33,14 +39,22 @@ namespace ColorVision.Engine.Services.RC
         {
             lock (_lock)
             {
-                PendingServiceUpdates updates = new(_services, _statuses);
-                _services = null;
+                PendingServiceUpdates updates = new(_servicesPending ? _services : null, _statuses);
+                _servicesPending = false;
                 _statuses = null;
                 return updates;
             }
         }
 
-        public void Clear() => Take();
+        public void Clear()
+        {
+            lock (_lock)
+            {
+                _services = null;
+                _servicesPending = false;
+                _statuses = null;
+            }
+        }
     }
 
     internal readonly record struct PendingServiceUpdates(

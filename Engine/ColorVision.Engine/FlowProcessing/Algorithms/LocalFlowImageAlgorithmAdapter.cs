@@ -37,7 +37,10 @@ namespace ColorVision.Engine.FlowProcessing.Algorithms
             ArgumentNullException.ThrowIfNull(invocation);
             cancellationToken.ThrowIfCancellationRequested();
 
-            AlgorithmInput input = CreateRawInput(frame, "source", orientToResult: invocation.AlgorithmId == DisplayMetrologyIds.WhiteFrameChromaticAberration);
+            bool orientToResult = invocation.AlgorithmId == DisplayMetrologyIds.WhiteFrameChromaticAberration
+                || invocation.AlgorithmId == DisplayMetrologyIds.LineGhost
+                || invocation.AlgorithmId == DisplayMetrologyIds.TrailingWidth;
+            AlgorithmInput input = CreateRawInput(frame, "source", orientToResult);
             return runtime.Runner.RunAsync(new AlgorithmRunRequest
             {
                 Invocation = invocation,
@@ -167,7 +170,9 @@ namespace ColorVision.Engine.FlowProcessing.Algorithms
             ArgumentNullException.ThrowIfNull(invocation);
             cancellationToken.ThrowIfCancellationRequested();
 
-            AlgorithmInput input = CreateLuminanceOrRawInput(frame);
+            bool orientRawToResult = invocation.AlgorithmId == DisplayMetrologyIds.LineGhost
+                || invocation.AlgorithmId == DisplayMetrologyIds.TrailingWidth;
+            AlgorithmInput input = CreateLuminanceOrRawInput(frame, orientRawToResult);
             bool checkSaturation = invocation.AlgorithmId == DisplayMetrologyIds.RingGhost
                 && input.ColorSpace == AlgorithmInput.CieLuminance && frame.HasRaw;
             var result = await runtime.Runner.RunAsync(new AlgorithmRunRequest
@@ -191,7 +196,10 @@ namespace ColorVision.Engine.FlowProcessing.Algorithms
             }
         }
 
-        internal static unsafe AlgorithmInput CreateLuminanceOrRawInput(LocalFlowFrameLease frame)
+        internal static AlgorithmInput CreateLuminanceOrRawInput(LocalFlowFrameLease frame, bool orientRawToResult = false)
+            => TryCreateLuminanceInput(frame) ?? CreateRawInput(frame, "source", orientRawToResult);
+
+        internal static unsafe AlgorithmInput? TryCreateLuminanceInput(LocalFlowFrameLease frame)
         {
             LocalFrameMetadata metadata = frame.Metadata;
             bool useCieBuffer = frame.HasCie || metadata.PrimaryBufferKind == LocalFrameBufferKind.CvCie;
@@ -201,7 +209,7 @@ namespace ColorVision.Engine.FlowProcessing.Algorithms
                 if (provenance?.TransformKind.HasValue == true || (provenance?.CalibrationType is int type
                     && LocalFrameCalibrationService.IsColorCalibration((cvColorVision.CalibrationType)type)))
                     throw new InvalidOperationException("当前帧记录了亮度或色度校正，但缺少可用于回放的校正参数。");
-                return CreateRawInput(frame, "source");
+                return null;
             }
 
             int stride = checked(metadata.Width * sizeof(float));

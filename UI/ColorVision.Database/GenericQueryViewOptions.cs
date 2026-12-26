@@ -16,7 +16,6 @@ public sealed class GenericQueryViewOptions
     public string? Title { get; init; }
     public string? DateField { get; init; }
     public IReadOnlyList<string> QuickFields { get; init; } = [];
-    public IReadOnlyList<string> PreviewFields { get; init; } = [];
 }
 
 internal sealed class GenericQueryView
@@ -24,7 +23,6 @@ internal sealed class GenericQueryView
     private readonly Dictionary<string, PropertyInfo> _fields;
     internal PropertyInfo? DateField { get; }
     internal IReadOnlyList<PropertyInfo> QuickFields { get; }
-    internal IReadOnlyList<PropertyInfo> PreviewFields { get; }
 
     internal GenericQueryView(GenericQueryBase query, GenericQueryViewOptions options)
     {
@@ -33,9 +31,6 @@ internal sealed class GenericQueryView
         DateField = Resolve(dateFields).FirstOrDefault(p => p.PropertyType == typeof(DateTime) || p.PropertyType == typeof(DateTime?));
         string[] defaults = ["SN", "BatchId", "DeviceCode", "MsgID", "EventName", "Code", "Name", "Model", "LuminousFlux", "Id"];
         QuickFields = Resolve(options.QuickFields.Count > 0 ? options.QuickFields : defaults).Where(p => p != DateField).Take(2).ToArray();
-        // No automatic traversal of payloads, lazy JSON properties or arbitrary string columns.
-        string[] preview = ["Id", .. QuickFields.Select(p => p.Name), "Model", "ResultCode", "FlowStatus", "LuminousFlux", DateField?.Name ?? ""];
-        PreviewFields = Resolve(options.PreviewFields.Count > 0 ? options.PreviewFields : preview).ToArray();
     }
 
     private IEnumerable<PropertyInfo> Resolve(IEnumerable<string> names) =>

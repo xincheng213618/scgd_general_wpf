@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "Socket 监听、服务生命周期、防火墙、消息查询与 JSON/Text 分发。清空消息只清列表，历史重发固定客户端连接，Sent 表示本地发送记录。"
 aliases: ["Socket端口连不上或消息没响应", "网络通信", "Socket 连接管理器", "Socket服务设置", "通信协议", "文本模式", "发送消息记录", "消息重发", "Socket消息搜索", "关闭Socket窗口", "停止Socket服务", "清空消息", "防火墙放行", "防火墙专用公用", "ColorVision.SocketProtocol", "SocketManager", "SocketManagerWindow", "SocketConfig", "SocketServerLifecycle", "SocketServerSettings", "SocketManagerApplicationLifetime", "SocketWorkerTracker", "SocketJsonDispatcher", "SocketTextDispatcher", "ISocketJsonHandler", "ISocketTextDispatcher", "SocketMessageManager", "SocketMessageManagerConfig", "SocketRequest", "SocketResponse", "SocketFirewallService", "WindowsFirewallStatusReader", "FirewallCommandService"]
-code_paths: ["UI/ColorVision.SocketProtocol", "src/ColorVisionServiceHost/FirewallCommandService.cs", "ColorVision/App.xaml.cs"]
+code_paths: ["UI/ColorVision.SocketProtocol", "src/ColorVisionServiceHost/FirewallCommandService.cs", "ColorVision/App.xaml.cs", "SDK/ColorVision.FlowPoi.Client.Net48", "Scripts/package_flow_poi_demo.ps1"]
 related: ["ui.index", "ui.discovery", "ui.database-query", "ui.sqlite-storage", "engine.database-maintenance", "platform.service-host"]
 ---
 
@@ -148,7 +148,9 @@ Engine 内置 `FlowRunPoiSocketHandler`，通过同一 JSON 监听端口调用�
 
 已取得最终执行结果的失败响应保留 `Data` 中的批次身份和状态，`Poi` 为空；启动前拒绝时 `Data` 为空。 设备采集、MySQL 明细可见性和对端收包需现场联调。TCP 消息边界见下节。
 
-独立 net48/x64 调用逻辑、WPF 窗口及兼容命令行示例位于 `SDK/ColorVision.FlowPoi.Client.Net48/`：客户端仅依赖 Newtonsoft.Json，提供 `RunByNameAsync`、`RunByIdAsync`，每次建立一条连接，按 `EventName + MsgID` 匹配完整 JSON 响应。600 秒默认超时和取消只终止客户端等待，不自动重发，也不保证主程序流程已停止。线上 `X/x`、`Y/y` 分别映射为三刺激值和 `ChromaticityX/ChromaticityY`。窗口支持按名称/ID 执行、取消等待、离线样例与 JSON/CSV 导出，`FlowPoiResponse.Parse` 复用联机校验解析离线响应。现场操作和独立编译前提见该目录 `README.md`，客户报文与字段手册为 `API.md`；`Scripts/package_flow_poi_demo.ps1` 只生成包含 Binaries/Source 的本地客户 ZIP，不上传。
+独立 net48/x64 调用逻辑、WPF 窗口及兼容命令行示例位于 `SDK/ColorVision.FlowPoi.Client.Net48/`。客户端仅依赖 Newtonsoft.Json，提供 `RunByNameAsync`、`RunByIdAsync`，每次建立一条连接，按 `EventName + MsgID` 匹配完整 JSON 响应。600 秒默认超时和取消只终止客户端等待，不自动重发，也不保证主程序流程已停止。线上 `X/x`、`Y/y` 分别映射为三刺激值和 `ChromaticityX/ChromaticityY`。窗口支持按名称/ID 执行、取消等待、离线样例与 JSON/CSV 导出，`FlowPoiResponse.Parse` 复用联机校验解析离线响应。
+
+`Scripts/package_flow_poi_demo.ps1` 只生成本地客户 ZIP，不上传。根目录、`Binaries` 和 `Source` 各自包含 AI 接入指南 `AGENTS.md`、现场与编译说明 `README.md`、字段手册 `API.md`、合成样例和许可声明，可独立交付。
 
 ## Text 分发与 TCP 消息边界
 

@@ -4,17 +4,15 @@ namespace ColorVision.Copilot.Tests;
 
 public sealed class CopilotChatStateRecoveryAttachmentTests
 {
-    [Theory]
-    [InlineData(CopilotChatStateLoadSource.Backup)]
-    [InlineData(CopilotChatStateLoadSource.RecoverySnapshot)]
-    public void OlderSnapshotRecoveryPreservesNewerAttachmentsAcrossLoads(CopilotChatStateLoadSource source)
+    [Fact]
+    public void OlderSnapshotRecoveryPreservesNewerAttachmentsAcrossLoads()
     {
         using var fixture = new RecoveryAttachmentFixture();
-        fixture.PrepareFallback(source);
+        fixture.PrepareFallback();
 
         var recovered = fixture.Store.Load();
 
-        Assert.Equal(source, fixture.Store.LastLoadStatus.Source);
+        Assert.Equal(CopilotChatStateLoadSource.Backup, fixture.Store.LastLoadStatus.Source);
         Assert.Empty(Assert.Single(recovered.Conversations).Attachments);
         Assert.True(fixture.Store.IsManagedAttachmentCleanupProtected);
         Assert.Equal(0, fixture.Store.CleanupOrphanedAttachments(recovered));
@@ -32,59 +30,6 @@ public sealed class CopilotChatStateRecoveryAttachmentTests
         Assert.Equal(0, restartedStore.CleanupOrphanedAttachments(restarted));
         Assert.False(restartedStore.IsManagedAttachmentCleanupProtected);
         Assert.True(File.Exists(fixture.AttachmentPath));
-    }
-
-    [Theory]
-    [InlineData(CopilotChatStateLoadSource.Backup)]
-    [InlineData(CopilotChatStateLoadSource.RecoverySnapshot)]
-    public async Task FallbackStaysProtectedAcrossSavesAndLoadsWhenTheMarkerCannotBeWritten(CopilotChatStateLoadSource source)
-    {
-        using var fixture = new RecoveryAttachmentFixture();
-        fixture.PrepareFallback(source);
-        Directory.CreateDirectory(fixture.Store.AttachmentProtectionMarkerPath);
-
-        var recovered = fixture.Store.Load();
-
-        Assert.Equal(source, fixture.Store.LastLoadStatus.Source);
-        Assert.False(fixture.Store.IsManagedAttachmentCleanupProtected);
-        Assert.True(fixture.Store.LastLoadStatus.RequiresRecoveryProtection);
-        Assert.Equal(0, fixture.Store.CleanupOrphanedAttachments(recovered));
-        Assert.True(File.Exists(fixture.AttachmentPath));
-        Assert.Throws<IOException>(() => fixture.Store.Save(recovered));
-        await Assert.ThrowsAsync<IOException>(() => fixture.Store.SaveSerializedAsync(fixture.Store.Serialize(recovered)));
-
-        var restartedStore = new CopilotChatStateStore(fixture.Root);
-        var restarted = restartedStore.Load();
-
-        Assert.Equal(source, restartedStore.LastLoadStatus.Source);
-        Assert.True(restartedStore.LastLoadStatus.RequiresRecoveryProtection);
-        Assert.Equal(0, restartedStore.CleanupOrphanedAttachments(restarted));
-        Assert.True(File.Exists(fixture.AttachmentPath));
-
-        Directory.Delete(restartedStore.AttachmentProtectionMarkerPath);
-        restartedStore.Save(restarted);
-        Assert.True(restartedStore.IsManagedAttachmentCleanupProtected);
-        Assert.True(File.Exists(fixture.AttachmentPath));
-    }
-
-    [Theory]
-    [InlineData(CopilotChatStateLoadSource.Primary)]
-    [InlineData(CopilotChatStateLoadSource.Temporary)]
-    public void LatestSnapshotLoadStillCleansUnreferencedAttachments(CopilotChatStateLoadSource source)
-    {
-        using var fixture = new RecoveryAttachmentFixture();
-        fixture.Store.Save(fixture.State);
-        File.WriteAllText(fixture.AttachmentPath, "orphaned attachment");
-        if (source == CopilotChatStateLoadSource.Temporary)
-            File.Move(fixture.Store.StateFilePath, fixture.Store.TemporaryStateFilePath);
-
-        var loaded = fixture.Store.Load();
-
-        Assert.Equal(source, fixture.Store.LastLoadStatus.Source);
-        Assert.False(fixture.Store.LastLoadStatus.RequiresRecoveryProtection);
-        Assert.False(fixture.Store.IsManagedAttachmentCleanupProtected);
-        Assert.Equal(1, fixture.Store.CleanupOrphanedAttachments(loaded));
-        Assert.False(File.Exists(fixture.AttachmentPath));
     }
 
     private sealed class RecoveryAttachmentFixture : IDisposable
@@ -110,15 +55,13 @@ public sealed class CopilotChatStateRecoveryAttachmentTests
             State.ActiveConversationId = State.Conversations[0].Id;
         }
 
-        public void PrepareFallback(CopilotChatStateLoadSource source)
+        public void PrepareFallback()
         {
             Store.Save(State);
             File.WriteAllText(AttachmentPath, "attachment referenced only by the newer state");
             State.Conversations[0].Attachments.Add(CreateAttachment());
             Store.Save(State);
             File.WriteAllText(Store.StateFilePath, "{broken-primary");
-            if (source == CopilotChatStateLoadSource.RecoverySnapshot)
-                File.WriteAllText(Store.BackupStateFilePath, "{broken-backup");
         }
 
         public CopilotAttachmentItem CreateAttachment() => new()

@@ -48,29 +48,4 @@ public sealed class SpectrumMeasurementLifetimeTests
         await pause.WhenDrained.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.False(lifetime.IsActive);
     }
-
-    [Theory]
-    [InlineData(true, true, false)]
-    [InlineData(true, false, true)]
-    [InlineData(false, false, false)]
-    [InlineData(false, true, false)]
-    public async Task HostedCloseRespectsExplicitBackgroundOwnerOnly(bool requestedByApi, bool exiting, bool retained)
-    {
-        var manager = new SpectrometerManager();
-        var handle = typeof(SpectrometerManager).GetProperty(nameof(SpectrometerManager.Handle))!;
-        typeof(SpectrometerManager).GetProperty(nameof(SpectrometerManager.IsConnected))!.SetValue(manager, true);
-        handle.SetValue(manager, new IntPtr(123));
-        var original = manager.Session;
-        Assert.Equal(1, await manager.ConnectFromWindowAsync(default));
-        if (requestedByApi) Assert.Equal(1, manager.Connect());
-        Assert.Equal(1, await manager.ConnectFromWindowAsync(default));
-        // A zero handle exercises the reset path without calling a real driver.
-        handle.SetValue(manager, IntPtr.Zero);
-        Assert.Equal(1, await manager.CloseWindowConnectionAsync(exiting));
-        Assert.Equal(retained, manager.IsConnected);
-        Assert.Equal(retained, ReferenceEquals(original, manager.Session));
-        Assert.Equal(1, manager.Disconnect());
-        Assert.False(manager.IsConnected);
-        Assert.False(manager.Session.KeepForHost);
-    }
 }

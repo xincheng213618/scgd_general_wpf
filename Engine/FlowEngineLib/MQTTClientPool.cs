@@ -80,8 +80,6 @@ internal static class MQTTClientPool
         }
     }
 
-    internal static Func<int, TimeSpan> ReconnectDelayProvider { get; set; } = DefaultReconnectDelay;
-
     private static TimeSpan DefaultReconnectDelay(int attempt)
     {
         int seconds = attempt switch
@@ -769,17 +767,13 @@ internal static class MQTTClientPool
                 }
 
                 attempt++;
-                TimeSpan delay = ReconnectDelayProvider(attempt);
-                if (delay > TimeSpan.Zero)
+                try
                 {
-                    try
-                    {
-                        await Task.Delay(delay, entry.LifetimeCts.Token);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        return false;
-                    }
+                    await Task.Delay(DefaultReconnectDelay(attempt), entry.LifetimeCts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return false;
                 }
 
                 if (!ShouldReconnect(entry))

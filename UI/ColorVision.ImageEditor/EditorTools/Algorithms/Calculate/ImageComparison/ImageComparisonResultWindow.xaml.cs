@@ -38,7 +38,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageComparis
             BitmapSource candidate,
             string candidateName,
             ImageProcessingContext image,
-            DrawEditorContext draw)
+            DrawEditorContext? draw)
         {
             ArgumentNullException.ThrowIfNull(result);
             AlgorithmMeasurementArtifact measurements = result.GetArtifact<AlgorithmMeasurementArtifact>("image-comparison")
@@ -78,7 +78,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageComparis
                 string confidence = Display(alignmentRow["Confidence"]);
                 string ssimText = ssim.HasValue ? ssim.Value.ToString("G10", CultureInfo.InvariantCulture) : "N/A";
                 SummaryText.Text = LocalizedText.Format($"候选：{candidateName}；MSE={mse:G10}，RMSE={rmse:G10}，PSNR={(double.IsPositiveInfinity(psnr) ? "Infinity" : psnr.ToString("G10", CultureInfo.InvariantCulture))} dB，SSIM={ssimText}；对齐预检={alignmentStatus}，候选偏移=({shiftX}, {shiftY}) px，置信度={confidence}。差分数值 artifact 保持原始位深；对齐预检只报告，不修改图像。");
-                _overlaySession = AlgorithmOverlayRenderer.Apply(image, draw, result);
+                if (draw != null) _overlaySession = AlgorithmOverlayRenderer.Apply(image, draw, result);
                 Closed += (_, _) => DisposeOwnedState();
             }
             catch

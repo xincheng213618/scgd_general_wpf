@@ -311,13 +311,13 @@
     <value>问题描述</value>
   </data>
   <data name="FeedbackMessageHint" xml:space="preserve">
-    <value>请补充操作步骤、实际现象和预期结果。</value>
+    <value>请注明发生时间、操作步骤、实际现象和预期结果。请勿填写密码或密钥。</value>
   </data>
   <data name="FeedbackNoAttachments" xml:space="preserve">
     <value>尚未添加附件</value>
   </data>
   <data name="FeedbackDiagnosticsHint" xml:space="preserve">
-    <value>发送时会自动打包所选项目；也可先打包，离线复制。</value>
+    <value>发送时会打包所选项目，可能包含日志和通信内容。可先打包核对或离线复制。</value>
   </data>
   <data name="FeedbackDiagnosticsSummary" xml:space="preserve">
     <value>已选择 {0} / {1} 项</value>
@@ -326,7 +326,7 @@
     <value>移除附件</value>
   </data>
   <data name="FeedbackPackageReadyHint" xml:space="preserve">
-    <value>诊断包已加入附件。修改诊断选项后，请移除旧包并重新打包。</value>
+    <value>将使用附件中的诊断包，不再自动采集。如需当前数据，可手动打包。</value>
   </data>
   <data name="FeedbackPlaceholder" xml:space="preserve">
     <value>请描述您遇到的问题或建议...</value>
@@ -433,6 +433,36 @@
   <data name="FeedbackUploadPaused" xml:space="preserve">
     <value>已暂停。继续上传时将核对服务器断点。</value>
   </data>
+  <data name="FeedbackPackageIncomplete" xml:space="preserve"><value>诊断包写入不完整，请检查磁盘空间后重新打包。</value></data>
+  <data name="FeedbackResumeHint" xml:space="preserve"><value>继续上传会沿用原正文和附件，并校验原文件。</value></data>
+  <data name="FeedbackNoDiagnostics" xml:space="preserve"><value>未选择诊断项，只发送正文和已有附件。</value></data>
+  <data name="FeedbackRepack" xml:space="preserve"><value>重新打包</value></data>
+  <data name="FeedbackReviewChanged" xml:space="preserve"><value>采集选项已变更，旧包已从附件中移除。</value></data>
+  <data name="FeedbackReservePackageSlot" xml:space="preserve"><value>诊断包需要 1 个附件位置。请移除附件或取消所有诊断项。</value></data>
+  <data name="FeedbackPackageEmpty" xml:space="preserve"><value>没有生成诊断包。可检查来源、重新打包或只发送正文和已有附件。</value></data>
+  <data name="FeedbackPackedAt" xml:space="preserve"><value>已于 {0:T} 打包 · {1}</value></data>
+  <data name="FeedbackMessageTooLong" xml:space="preserve"><value>问题描述最多 {0} 个字符，请精简后再发送。</value></data>
+  <data name="FeedbackReceiptDetails" xml:space="preserve"><value>{0} · 版本 {1} · 附件 {2} 个</value></data>
+  <data name="FeedbackReceiptId" xml:space="preserve"><value>反馈编号</value></data>
+  <data name="FeedbackCopyReceipt" xml:space="preserve"><value>复制编号</value></data>
+  <data name="FeedbackReceiptHint" xml:space="preserve"><value>需要跟进时，请向技术支持提供此编号。</value></data>
+  <data name="FeedbackReceiptCopied" xml:space="preserve"><value>已复制反馈编号。</value></data>
+  <data name="FeedbackReceiptCopyFailed" xml:space="preserve"><value>剪贴板暂不可用，请手动复制编号。</value></data>
+  <data name="FeedbackReviewPackage" xml:space="preserve"><value>查看采集清单</value></data>
+  <data name="FeedbackReviewBeforeSend" xml:space="preserve"><value>发送前核对清单</value></data>
+  <data name="FeedbackReviewFiles" xml:space="preserve"><value>包内文件与原始大小</value></data>
+  <data name="FeedbackReviewNoFiles" xml:space="preserve"><value>未返回文件</value></data>
+  <data name="FeedbackReviewHint" xml:space="preserve"><value>选择左侧来源查看打包结果。未返回文件可能是该功能未启用、没有记录或无法读取。</value></data>
+  <data name="FeedbackReviewSummary" xml:space="preserve"><value>已打包 {0} 个文件 · {1} 项需核对 · {2} 项无文件</value></data>
+  <data name="FeedbackCollectorInterrupted" xml:space="preserve"><value>采集中断</value></data>
+  <data name="FeedbackSkippedFiles" xml:space="preserve"><value>跳过 {0} 个文件</value></data>
+  <data name="FeedbackCollectorError" xml:space="preserve"><value>来源报告采集失败</value></data>
+  <data name="FeedbackCollectorPartial" xml:space="preserve"><value>只导出部分数据</value></data>
+  <data name="FeedbackCheckReport" xml:space="preserve"><value>采集报告需核对</value></data>
+  <data name="FeedbackSourceFiles" xml:space="preserve"><value>{0} 个文件 · {1}</value></data>
+  <data name="FeedbackReturnToEdit" xml:space="preserve"><value>返回编辑</value></data>
+  <data name="FeedbackSendWithoutPackage" xml:space="preserve"><value>不带诊断包发送</value></data>
+  <data name="FeedbackReviewSendHint" xml:space="preserve"><value>如需调整，返回编辑后可更改诊断项或重新打包。</value></data>
   <data name="FeedbackTooManyFiles" xml:space="preserve">
     <value>每条反馈最多添加 10 个附件。</value>
   </data>

@@ -5,8 +5,10 @@ using Microsoft.Win32;
 using System;
 using System.IO;
 using System.Security;
+using System.Threading;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace ColorVision;
 
@@ -44,6 +46,35 @@ internal sealed class StartupRenderingMode
         using RegistryKey key = Registry.CurrentUser.CreateSubKey(_registryPath);
         key.SetValue(PreferenceName, enabled ? 1 : 0, RegistryValueKind.DWord);
         AlwaysUseSoftware = enabled;
+    }
+
+    internal static void WarmUpViewer(Dispatcher ui)
+    {
+        // The first WPF rendering channel initializes the process-wide compositor. Keep it alive
+        // until the UI dispatcher has its own channel. No visual or bitmap crosses threads.
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var worker = Dispatcher.CurrentDispatcher;
+                try
+                {
+                    _ = RenderCapability.Tier;
+                    ui.Invoke(static () => RenderCapability.Tier, DispatcherPriority.Loaded);
+                }
+                finally
+                {
+                    worker.InvokeShutdown();
+                }
+            }
+            catch (OperationCanceledException) { } // Closed during startup.
+            catch (Exception error)
+            {
+                Log.Warn("Could not pre-initialize the viewer rendering channel.", error);
+            }
+        }) { IsBackground = true, Name = "Viewer rendering startup" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
     }
 
     internal void Apply()

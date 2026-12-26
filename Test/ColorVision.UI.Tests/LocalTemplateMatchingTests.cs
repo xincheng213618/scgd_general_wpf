@@ -1,19 +1,16 @@
 using ColorVision.Core;
+using ColorVision.Engine.FlowProcessing.Compilation;
 using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Services.Algorithms;
 using ColorVision.Engine.Services.Devices.Camera.Local;
-using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.P2;
-using ColorVision.Themes;
+using ColorVision.Engine.Templates.Flow;
 using FlowEngineLib.Base;
 using FlowEngineLib.Algorithm;
 using Newtonsoft.Json.Linq;
+using ST.Library.UI.NodeEditor;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
 namespace ColorVision.UI.Tests;
@@ -40,6 +37,72 @@ public sealed class LocalTemplateMatchingTests
         Assert.Equal(document.Image.Pixels, loaded.Image.Pixels);
         Assert.Equal(-7, loaded.Options.AngleMin);
         StaTest.Run(() => { BitmapSource preview = loaded.Image.CreatePreview(); Assert.Equal(13, preview.PixelWidth); Assert.True(preview.IsFrozen); });
+    }
+
+    [Fact]
+    public void EightKReferencePreservesEveryPixelAcrossCaptureAndFileRoundTrip()
+    {
+        const int width = 7680, height = 4320;
+        byte[] source = new byte[width * height];
+        new Random(721).NextBytes(source);
+        using Recipe recipe = new();
+        TemplateMatchingDocument document = CreateDocument();
+        WithImage(source, width, height, width, image => document.Image = TemplateMatchingImage.Capture(image, default));
+        TemplateMatchingFile.Save(recipe.Path, document);
+
+        TemplateMatchingDocument loaded = TemplateMatchingFile.Load(recipe.Path);
+        Assert.Equal((width, height, 8, 1), (loaded.Image.Width, loaded.Image.Height, loaded.Image.Depth, loaded.Image.Channels));
+        Assert.True(source.AsSpan().SequenceEqual(loaded.Image.Pixels));
+        Assert.Equal(document.Options.ScoreThreshold, loaded.Options.ScoreThreshold);
+    }
+
+    [Theory]
+    [InlineData(2048, 2048)]
+    [InlineData(3840, 2160)]
+    public void EmbeddedRgbReferenceSurvivesCanvasClipboardCompilationAndPackage(int width, int height)
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            var document = CreateDocument();
+            document.Image = new() { Width = width, Height = height, Depth = 8, Channels = 3, Pixels = new byte[width * height * 3] };
+            document.Image.Pixels[^1] = 0xfe;
+            string json = document.ToJson();
+            var node = new LocalTemplateMatchingNode { ParameterJson = json };
+            node.Create();
+            using var editor = new STNodeEditor();
+            editor.LoadAssembly(typeof(LocalTemplateMatchingNode).Assembly);
+            editor.Nodes.Add(node);
+            byte[] canvas = editor.GetCanvasData();
+            using var reopened = new STNodeEditor();
+            reopened.LoadCanvas(canvas);
+            Assert.Equal(json, Assert.IsType<LocalTemplateMatchingNode>(reopened.Nodes[0]).ParameterJson);
+            var pasted = Assert.Single(reopened.ImportSelectionData(editor.GetNodesData([node])));
+            Assert.Equal(json, Assert.IsType<LocalTemplateMatchingNode>(pasted).ParameterJson);
+            var decoded = Assert.Single(StnV1NeutralCodec.Decode(canvas, new()).Nodes);
+            Assert.True(node.GetSaveData().AsSpan().SequenceEqual(decoded.Payload));
+
+            string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".cvflow");
+            try
+            {
+                FlowPackageHelper.ExportFlowPackage(path, "matching", canvas, new());
+                Assert.Equal(canvas, FlowPackageHelper.ImportFlowPackage(path).StnData);
+            }
+            finally { File.Delete(path); }
+        });
+    }
+
+    [Theory]
+    [InlineData(int.MaxValue, int.MaxValue, 16, 3)]
+    [InlineData(1, 1, 16, 4)]
+    [InlineData(1, 2, 8, 1)]
+    public void InvalidReferenceLayoutCannotReplaceExistingFile(int width, int height, int depth, int channels)
+    {
+        using Recipe recipe = new();
+        byte[] original = File.ReadAllBytes(recipe.Path);
+        var document = CreateDocument();
+        document.Image = new() { Width = width, Height = height, Depth = depth, Channels = channels, Pixels = [1] };
+        Assert.Throws<InvalidDataException>(() => TemplateMatchingFile.Save(recipe.Path, document));
+        Assert.Equal(original, File.ReadAllBytes(recipe.Path));
     }
 
     [Fact]
@@ -252,7 +315,7 @@ public sealed class LocalTemplateMatchingTests
     }
 
     [Fact]
-    public void NodeStateAndWindowUseSavedTemplate()
+    public void NodeStateUsesSavedTemplate()
     {
         using Recipe recipe = new();
         LocalTemplateMatchingNode node = new() { ParameterJson = TemplateMatchingFile.Load(recipe.Path).ToJson(), SearchRegion = new(1, 2, 30, 40) };
@@ -264,121 +327,8 @@ public sealed class LocalTemplateMatchingTests
         restored.OnLoadNode(ParseState(node.GetSaveData()));
         Assert.Equal(node.ParameterJson, restored.ParameterJson);
         Assert.Equal(node.SearchRegion, restored.SearchRegion);
-        WpfTestHost.Invoke(() =>
-        {
-            var dictionaries = ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase)
-                .Select(uri => new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) }).ToArray();
-            foreach (var dictionary in dictionaries) Application.Current.Resources.MergedDictionaries.Add(dictionary);
-            TemplateMatchingWindow window = new(recipe.Path);
-            try
-            {
-                window.Measure(new Size(1020, 760));
-                window.Arrange(new Rect(0, 0, 1020, 760));
-                Assert.Equal(recipe.Path, window.SelectedPath);
-                Assert.Equal("synthetic", ((TextBox)window.FindName("NameText")).Text);
-                Assert.NotNull(((Image)window.FindName("TemplatePreview")).Source);
-                string? output = Environment.GetEnvironmentVariable("COLORVISION_MATCHING_DEMO");
-                if (!string.IsNullOrEmpty(output))
-                {
-                    Directory.CreateDirectory(output);
-                    FrameworkElement content = (FrameworkElement)window.Content;
-                    ((Grid)content).Background = window.Background;
-                    window.Content = null;
-                    content.Measure(new Size(992, 732));
-                    content.Arrange(new Rect(0, 0, 992, 732));
-                    content.UpdateLayout();
-                    RenderTargetBitmap render = new(1020, 760, 96, 96, PixelFormats.Pbgra32);
-                    render.Render(content);
-                    SavePng(System.IO.Path.Combine(output, "template-manager.png"), render);
-                    TemplateMatchingDocument document = TemplateMatchingFile.Load(recipe.Path);
-                    TemplateMatchingFile.Save(System.IO.Path.Combine(output, "synthetic.cvtm"), document);
-                    SavePng(System.IO.Path.Combine(output, "source.png"), BitmapSource.Create(100, 80, 96, 96, PixelFormats.Gray8, null, MakeSource(document.Image, (23, 19), (66, 48)), 100));
-                }
-            }
-            finally
-            {
-                window.Close();
-                foreach (var dictionary in dictionaries) Application.Current.Resources.MergedDictionaries.Remove(dictionary);
-            }
-        });
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void NodeEditorCommitsImportedReferenceAndEditedParametersOnlyOnApply(bool apply)
-    {
-        using Recipe recipe = new();
-        TemplateMatchingDocument original = CreateDocument();
-        original.Name = "node original";
-        string originalJson = original.ToJson();
-        WpfTestHost.Invoke(() =>
-        {
-            var dictionaries = ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase)
-                .Select(uri => new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) }).ToArray();
-            foreach (var dictionary in dictionaries) Application.Current.Resources.MergedDictionaries.Add(dictionary);
-            TemplateMatchingWindow window = TemplateMatchingWindow.ForNode(originalJson);
-            window.WindowStartupLocation = WindowStartupLocation.Manual;
-            window.Left = window.Top = -16000;
-            window.ShowInTaskbar = window.ShowActivated = false;
-            Exception? failure = null;
-            window.Loaded += (_, _) =>
-            {
-                try
-                {
-                    Assert.Equal("应用到节点", ((Button)window.FindName("ApplyButton")).Content);
-                    window.LoadTemplate(recipe.Path);
-                    File.Delete(recipe.Path);
-                    ((TextBox)window.FindName("NameText")).Text = "node edited";
-                    window.UpdateLayout();
-                    TextBox threshold = Assert.Single(Descendants(window).OfType<TextBox>(),
-                        text => text.GetBindingExpression(TextBox.TextProperty)?.ParentBinding.Path.Path == nameof(TemplateMatchingOptions.ScoreThreshold));
-                    threshold.Text = "0.95";
-                    if (apply) ((Button)window.FindName("ApplyButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                    else window.Close();
-                }
-                catch (Exception ex) { failure = ex; window.Close(); }
-            };
-            try
-            {
-                bool? accepted = window.ShowDialog();
-                Assert.Null(failure);
-                Assert.Equal(apply, accepted == true);
-                Assert.Equal("node original", TemplateMatchingDocument.FromJson(originalJson).Name);
-                if (apply)
-                {
-                    TemplateMatchingDocument edited = TemplateMatchingDocument.FromJson(window.ResultJson);
-                    Assert.Equal("node edited", edited.Name);
-                    Assert.Equal(0.95, edited.Options.ScoreThreshold);
-                    Assert.Equal(original.Image.Pixels, edited.Image.Pixels);
-                }
-                else Assert.Empty(window.ResultJson);
-            }
-            finally
-            {
-                window.Close();
-                foreach (var dictionary in dictionaries) Application.Current.Resources.MergedDictionaries.Remove(dictionary);
-            }
-        });
-    }
-
-    private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
-    {
-        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
-        {
-            DependencyObject child = VisualTreeHelper.GetChild(root, i);
-            yield return child;
-            foreach (DependencyObject nested in Descendants(child)) yield return nested;
-        }
-    }
-
-    private static void SavePng(string path, BitmapSource source)
-    {
-        PngBitmapEncoder encoder = new();
-        encoder.Frames.Add(BitmapFrame.Create(source));
-        using FileStream stream = File.Create(path);
-        encoder.Save(stream);
-    }
     private static TemplateMatchingDocument CreateDocument()
     {
         byte[] pixels = new byte[143];

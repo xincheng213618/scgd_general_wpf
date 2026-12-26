@@ -37,7 +37,8 @@ public sealed class TransferClient(HttpClient http, Uri baseUri, string clientId
     public async Task UploadAsync(CloudDriveItem item, Action checkpoint, IProgress<TransferProgress>? progress, CancellationToken token)
     {
         await using var file = new FileStream(item.UploadPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
-        long modified = File.GetLastWriteTimeUtc(item.UploadPath).Ticks;
+        long modified = File.GetLastWriteTimeUtc(file.SafeFileHandle).Ticks;
+        item.PreviewVersion?.Verify(file.Length, modified);
         // Full hashing also catches changes that preserve file size and timestamp.
         string fingerprint = Convert.ToHexStringLower(await Task.Run(() => SHA256.HashDataAsync(file, token).AsTask(), token));
         file.Position = 0;

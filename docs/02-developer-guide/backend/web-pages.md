@@ -58,7 +58,7 @@ Flask 只为明确注册的应用路径返回 React 入口 HTML：
 
 插件市场、版本中心、工具下载和增量更新在请求数据时显示标题和可用的页面入口。目录请求在 15 秒后超时，网络错误、服务错误或无效 JSON 会在当前页显示重试按钮。查询条件变化时，新结果只用于对应的筛选和分页。首页下载区使用 8 秒超时。
 
-普通运行中 `dist` 不存在时返回 503 和 `Web frontend has not been built...`；`TESTING` 模式在这个条件下可返回合成的空 root HTML。已有目录中缺少选中的文件走文件缺失处理，不能一概按 503 排查。React 入口 HTML 使用 `no-cache, must-revalidate`，让下次导航重新验证引用的分块名称。
+`dist` 不存在时，SPA 页面和登录页均返回 503 和 `Web frontend has not been built...`。已有目录中缺少选中的文件走文件缺失处理，不能一概按 503 排查。React 入口 HTML 使用 `no-cache, must-revalidate`，让下次导航重新验证引用的分块名称。
 
 找不到 `/assets/...` 资源时保持 404，不返回 HTML 冒充 JavaScript。`immutable` 是该资源路由的缓存策略，不是服务端逐个验证文件名或内容确实不可变。
 

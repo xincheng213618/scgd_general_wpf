@@ -127,14 +127,14 @@ public sealed class LocalFileFusionNode : LocalFlowNodeBase
             frame = FlowNodeTiming.Run("OpenImage", () => LocalFrameFileService.Load(outputPath));
             var model = new MeasureResultImgModel
             {
-                BatchId = batch.Id, ZIndex = zIndex, NDPort = -1, DeviceCode = null,
+                BatchId = batch.Id, ZIndex = zIndex, DeviceCode = null,
                 RawFile = Path.GetFileName(outputPath), FileUrl = outputPath, FileType = 0,
                 ResultCode = 0, Result = "ok", CreateDate = DateTime.Now,
                 TotalTime = (int)Math.Min(fusion.TotalMs, int.MaxValue),
                 ImgFrameInfo = JsonConvert.SerializeObject(new { bpp = 8, width = frame.Metadata.Width, height = frame.Metadata.Height, channels = frame.Metadata.Channels }),
                 Params = JsonConvert.SerializeObject(new
                 {
-                    Algorithm = "FileFusion", Bpp = 8, Gain = 0, IsHDR = false, NDPort = -1,
+                    Algorithm = "FileFusion", Bpp = 8, Gain = 0, IsHDR = false,
                     ExpTime = new int[3], AvgCount = 1, FlipMode = -99,
                     RequestedMode = selectedMode.ToString(), ActualMode = fusion.ActualMode.ToString(),
                     InputFiles = fusion.Files, fusion.ValidationMs, fusion.NativeMs, fusion.ConvertMs, fusion.TotalMs,

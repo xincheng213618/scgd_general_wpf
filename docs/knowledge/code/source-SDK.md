@@ -19,6 +19,11 @@ next: false
 - [PluginKit SDK 打包器](../../02-developer-guide/plugin-development/sdk-packaging.md) — `plugins.sdk-packaging`
   独立 PluginKit 的项目命名、CLI/config 参数、构建与发布模式、包内容和失败排查；显式 config 的上传行为与无参数运行不同。
 
+## SDK/ColorVision.FlowPoi.Client.Net48 {#module-53444b2f436f6c6f72566973696f6e2e466c6f77506f692e436c69656e742e4e65743438}
+
+- [TCP 监听、协议分发与消息记录](../../04-api-reference/ui-components/ColorVision.SocketProtocol.md) — `ui.socket-protocol`
+  Socket 监听、服务生命周期、防火墙、消息查询与 JSON/Text 分发。清空消息只清列表，历史重发固定客户端连接，Sent 表示本地发送记录。
+
 ## SDK/ColorVision.PluginKit {#module-53444b2f436f6c6f72566973696f6e2e506c7567696e4b6974}
 
 - [PluginKit SDK 打包器](../../02-developer-guide/plugin-development/sdk-packaging.md) — `plugins.sdk-packaging`

@@ -425,6 +425,9 @@
   <data name="校零" xml:space="preserve">
     <value>Init-Dark</value>
   </data>
+  <data name="通用传感器" xml:space="preserve">
+    <value>General Sensor</value>
+  </data>
   <data name="通用传感器-模板" xml:space="preserve">
     <value>General Sensor - Template</value>
   </data>

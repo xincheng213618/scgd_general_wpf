@@ -2,13 +2,24 @@ import gzip
 import os
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from flask import Flask
 
 from routes import frontend_spa as frontend_spa_module
+from routes import public_pages
 from routes.frontend_spa import FrontendSpaContext, register_frontend_spa
+
+
+def use_spa_fixture(test, root):
+    dist = root / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text('<!doctype html><div id="root"></div>', encoding="utf-8")
+    for module in (frontend_spa_module, public_pages):
+        test.enterContext(patch.object(module, "_ctx", replace(module._ctx, dist_dir=dist)))
 
 
 class FrontendSpaTests(unittest.TestCase):

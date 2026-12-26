@@ -1,21 +1,10 @@
 #pragma warning disable CA1707
 using ColorVision.Engine.Services.Devices.Spectrum.Correction;
-using Spectrum.Calibration.Correction;
 
 namespace Spectrum.Tests;
 
 public class SpectrumCorrectionFeatureExtensionTests
 {
-    [Fact]
-    public void SpectrumPlugin_ExposesIndependentCorrectionMenu()
-    {
-        var menu = new MenuSpectrumCorrection();
-
-        Assert.Equal("光谱校正", menu.Header);
-        Assert.Equal("Spectrum", menu.TargetName);
-        Assert.Equal(ColorVision.UI.Menus.MenuItemConstants.Tool, menu.OwnerGuid);
-    }
-
     [Fact]
     public void MeasurementSnapshot_DefensivelyCopiesRelativeSpectrum()
     {

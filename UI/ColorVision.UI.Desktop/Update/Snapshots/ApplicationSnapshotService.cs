@@ -606,7 +606,9 @@ namespace ColorVision.Update
             ExternalUpdateBatchScript.AppendSessionVariables(sb, originalProcessId, handoffState);
             ExternalUpdateBatchScript.AppendWaitGate(sb);
             ExternalUpdateBatchScript.AppendLog(sb, "Snapshot restore started.");
-            sb.AppendLine("robocopy \"%STAGE%\" \"%TARGET%\" *.* /E /XF update.bat snapshot-manifest.json /NFL /NDL /NP /NJH /NJS /R:2 /W:1");
+            string excludeHost = ApplicationUpdateFilePreparation.ShouldKeepNewerServiceHost(stageDirectory, programDirectory, ServiceHostProtocol.InstallDirectory)
+                ? " /XD \"%STAGE%\\ServiceHost\"" : string.Empty;
+            sb.AppendLine($"robocopy \"%STAGE%\" \"%TARGET%\" *.* /E{excludeHost} /XF update.bat snapshot-manifest.json /NFL /NDL /NP /NJH /NJS /R:2 /W:1");
             sb.AppendLine("if %ERRORLEVEL% GEQ 8 goto fail");
             ExternalUpdateBatchScript.AppendLog(sb, "Snapshot restore completed.");
             ExternalUpdateBatchScript.AppendRestartAndComplete(sb, restartArguments: null);

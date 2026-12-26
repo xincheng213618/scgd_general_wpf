@@ -101,6 +101,7 @@ namespace ColorVision.Update
             SaveUpdateOptions();
             new ApplicationSnapshotsWindow
             {
+                ShowDownloadedVersions = true,
                 Owner = this,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner
             }.ShowDialog();
@@ -147,12 +148,6 @@ namespace ColorVision.Update
                 Context.IsUpdating = false;
                 ReinstallButton.Content = Properties.Resources.UpdatePreviewReinstall;
             }
-        }
-
-        private void DisableSystemProxyForUpdates_Click(object sender, RoutedEventArgs e)
-        {
-            UpdateNetworkConfig.Instance.DisableSystemProxyForUpdates = Context.DisableSystemProxyForUpdates;
-            ConfigService.Instance.SaveConfigs();
         }
 
         private void SaveUpdateOptions()

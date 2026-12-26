@@ -13,7 +13,7 @@ using System.Timers;
 
 namespace ColorVision.Engine.Services
 {
-    internal sealed record MqttServiceRoute(MQTTControl Transport, string SendTopic, string ReplyTopic, string DeviceCode, string ServiceToken,
+    internal sealed record MqttServiceRoute(MQTTControl Transport, string SendTopic, string ReplyTopic, string DeviceCode, string? ServiceToken,
         MqttClientOptions? ConnectionOptions)
     {
         internal bool HasSameDestination(MqttServiceRoute current) => ReferenceEquals(Transport, current.Transport)
@@ -25,7 +25,6 @@ namespace ColorVision.Engine.Services
 
     public class MQTTServiceBase : ViewModelBase, IDisposable
     {
-        private const int PendingResponseCode = 102;
         internal static readonly ILog log = LogManager.GetLogger(typeof(MQTTServiceBase));
         private readonly object _locker = new();
         private readonly Dictionary<string, PendingRequest> _pendingRequests = new(StringComparer.Ordinal);
@@ -48,8 +47,16 @@ namespace ColorVision.Engine.Services
             _subscriptionTransport.ApplicationMessageReceivedAsync += Processing;
         }
 
-        public void SubscribeCache() => MQTTControl.SubscribeCache(SubscribeTopic);
-
+        internal void SetServiceRoute(string sendTopic, string subscribeTopic, string? serviceToken)
+        {
+            lock (_locker)
+            {
+                SendTopic = sendTopic;
+                SubscribeTopic = subscribeTopic;
+                ServiceToken = serviceToken;
+            }
+            MQTTControl.SubscribeCache(subscribeTopic);
+        }
 
         private Task Processing(MqttApplicationMessageReceivedEventArgs arg)
         {
@@ -72,7 +79,7 @@ namespace ColorVision.Engine.Services
                             ? CreateRetiredRouteResponse(request.Record) : json;
                         request.Record.CompleteWithResponse(response);
                     }
-                    else if (currentTopic && !pinnedMessage && json.Code != PendingResponseCode)
+                    else if (currentTopic && !pinnedMessage && !json.IsProgress)
                     {
                         log.Debug($"Received MQTT response but no pending MsgRecord matched. Topic:{topic}, MsgID:{json.MsgID}, EventName:{json.EventName}, DeviceCode:{json.DeviceCode}");
                     }
@@ -108,7 +115,7 @@ namespace ColorVision.Engine.Services
         public virtual string SendTopic { get; set; }
         public virtual string DeviceCode { get; set; }
         public string ServiceName { get; set; }
-        public virtual string ServiceToken { get; set; }
+        public virtual string? ServiceToken { get; set; }
 
         /// <summary>
         /// 这里修改成可以继承的
@@ -119,8 +126,11 @@ namespace ColorVision.Engine.Services
 
         internal MqttServiceRoute CaptureMqttRoute(bool pinConnection = false)
         {
-            var transport = MQTTControl;
-            return new(transport, SendTopic, SubscribeTopic, DeviceCode, ServiceToken, pinConnection ? transport.MQTTClient.Options : null);
+            lock (_locker)
+            {
+                var transport = MQTTControl;
+                return new(transport, SendTopic, SubscribeTopic, DeviceCode, ServiceToken, pinConnection ? transport.MQTTClient.Options : null);
+            }
         }
 
         internal bool IsMqttRouteUsable(MqttServiceRoute route) => !_disposed && ReferenceEquals(MQTTControl, route.Transport)
@@ -231,7 +241,7 @@ namespace ColorVision.Engine.Services
                 if (response.MsgID == null || !_pendingRequests.TryGetValue(response.MsgID, out pending))
                     return null;
                 pinnedMessage = pending.PinnedRoute != null;
-                if (response.Code == PendingResponseCode || (pinnedMessage
+                if (response.IsProgress || (pinnedMessage
                     ? !string.Equals(pending.PinnedRoute!.ReplyTopic, topic, StringComparison.Ordinal) : !currentTopic))
                     return null;
                 if (!MatchesResponse(pending.Record.MsgSend, response) || pending.AcceptsReply?.Invoke(response) == false)

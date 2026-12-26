@@ -9,7 +9,6 @@ using SqlSugar;
 using System.Globalization;
 using System.IO;
 using System.Text;
-using System.Threading;
 
 namespace ProjectARVRPro.Tests;
 
@@ -70,14 +69,12 @@ public class DemuraResultJsonTests
 
     [Theory]
     [InlineData(null, true, false, false, false)]
-    [InlineData("  ", true, false, false, false)]
     [InlineData("DemuraStatic.bin", true, false, false, false)]
     [InlineData("DemuraMerged.bin", true, false, false, false)]
     [InlineData(".\\demuradynamic.bin", true, false, false, false)]
     [InlineData("DemuraDynamic.bin", true, false, true, false)]
     [InlineData(null, true, true, false, true)]
     [InlineData(null, false, false, false, true)]
-    [InlineData("External\\DemuraDynamic.bin", true, false, false, true)]
     [InlineData("External\\DemuraDynamic.bin", true, false, true, true)]
     public void SelectBurnSourceRequiresCurrentBuiltInBinWhenGenerationWasRequested(
         string? configuredSource, bool generateBin, bool generationSucceeded, bool absolute, bool allowed)

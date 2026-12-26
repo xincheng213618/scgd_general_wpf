@@ -40,7 +40,8 @@ public sealed class SmuDisplayConfigTests
         controller.DisplayConfig.I = 99;
         var reading = controller.PublishManualReading(point, new(2.5f, 17));
         Assert.NotNull(reading);
-        Assert.Equal((9f, 99f), controller.GetVI());
+        Assert.Equal(9d, controller.V);
+        Assert.Equal(99d, controller.I);
         var observed = new List<(float V, float I)>();
         config.PropertyChanged += (_, _) => observed.Add((config.EqeVoltage, config.EqeCurrentMA));
         config.ApplySmuReading(requested, reading.Value.Voltage, reading.Value.CurrentMA);

@@ -5,6 +5,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
         Title="{display:DisplayText Key='积分时间自动增长测试'}" Height="700" Width="900" WindowStartupLocation="CenterOwner">
     <Grid Margin="12">
         <Grid.RowDefinitions>
@@ -14,7 +15,7 @@
             <RowDefinition Height="180"/>
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" BorderBrush="#DDD" BorderThickness="1" Padding="12" CornerRadius="4" Margin="0,0,0,8">
+        <Border Grid.Row="0" BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="1" Padding="12" CornerRadius="4" Margin="0,0,0,8">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -56,11 +57,11 @@
             </Grid>
         </Border>
 
-        <Border Grid.Row="1" BorderBrush="#DDD" BorderThickness="1" Padding="8" CornerRadius="4" Margin="0,0,0,8">
+        <Border Grid.Row="1" BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="1" Padding="8" CornerRadius="4" Margin="0,0,0,8">
             <TextBlock x:Name="StatusTextBlock" Text="{display:DisplayText Key='就绪'}" FontSize="14" FontWeight="SemiBold"/>
         </Border>
 
-        <Border Grid.Row="2" BorderBrush="#DDD" BorderThickness="1" Padding="8" CornerRadius="4" Margin="0,0,0,8">
+        <Border Grid.Row="2" BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="1" Padding="8" CornerRadius="4" Margin="0,0,0,8">
             <DataGrid x:Name="ResultsDataGrid" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="True">
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="{display:DisplayText Key='序号'}" Binding="{Binding Index}" Width="60"/>
@@ -76,7 +77,7 @@
             </DataGrid>
         </Border>
 
-        <Border Grid.Row="3" BorderBrush="#DDD" BorderThickness="1" Padding="8" CornerRadius="4">
+        <Border Grid.Row="3" BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="1" Padding="8" CornerRadius="4">
             <TextBox x:Name="LogTextBox" IsReadOnly="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap" FontFamily="Consolas"/>
         </Border>
     </Grid>

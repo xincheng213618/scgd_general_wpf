@@ -144,13 +144,6 @@ namespace ColorVision.Copilot
         Task<CopilotBackgroundShellProcessCompletion> StopAsync(CancellationToken cancellationToken);
     }
 
-    internal interface ICopilotBackgroundShellProcessLauncher
-    {
-        Task<ICopilotBackgroundShellProcess> StartAsync(
-            CopilotShellProcessCommand command,
-            CancellationToken cancellationToken);
-    }
-
     internal sealed record CopilotBackgroundShellCommandStartResult(
         CopilotBackgroundShellCommandSnapshot? Snapshot,
         CopilotToolFailureKind FailureKind,

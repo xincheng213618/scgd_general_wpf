@@ -1,6 +1,11 @@
 import json
 import re
+import runpy
+import subprocess
+import sys
+import tempfile
 import unittest
+import zipfile
 from pathlib import Path, PurePosixPath
 
 from Scripts.generate_shared_files import load_shared_files_manifest
@@ -19,6 +24,37 @@ NPOI_RUNTIME_FILES = {
     "NPOI.OpenXml4Net.dll",
     "NPOI.OpenXmlFormats.dll",
 }
+
+
+class SdkDeliveryTests(unittest.TestCase):
+    def test_plugin_kit_ships_guides_without_local_tools_or_settings(self) -> None:
+        sdk = REPO_ROOT / "SDK/ColorVision.PluginKit"
+        package_sdk = runpy.run_path(str(sdk / "scripts/package_sdk.py"))["package_sdk"]
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder)
+            (output / "cvplugin.exe").touch()
+            (output / "pluginkit.config.json").touch()
+            with zipfile.ZipFile(package_sdk(output)) as archive:
+                files = ["AGENTS.md", "README.md", "LICENSE.txt", "docs/ColorVision.Plugin.SDK.md"]
+                self.assertCountEqual(files, archive.namelist())
+                for name in files:
+                    self.assertEqual((sdk / name).read_bytes(), archive.read(name))
+                    self.assertEqual(archive.read(name), (output / name).read_bytes())
+
+    @unittest.skipUnless(sys.platform == "win32", "FlowPoi demo requires Windows and the net48 targeting pack")
+    def test_flow_poi_guides_remain_usable_in_separate_deliveries(self) -> None:
+        sdk = REPO_ROOT / "SDK/ColorVision.FlowPoi.Client.Net48"
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run(
+                ["pwsh", "-NoProfile", "-File", "Scripts/package_flow_poi_demo.ps1", "-OutputDirectory", folder],
+                cwd=REPO_ROOT, check=True, timeout=180,
+            )
+            package, = Path(folder).glob("*.zip")
+            with zipfile.ZipFile(package) as archive:
+                for prefix in ("", "Source/", "Binaries/"):
+                    for name in ("AGENTS.md", "README.md", "API.md", "LICENSE.txt", "Samples/flow-poi-response.json"):
+                        with self.subTest(entry=prefix + name):
+                            self.assertEqual((sdk / name).read_bytes(), archive.read(prefix + name))
 
 
 class SharedFilesContractTests(unittest.TestCase):

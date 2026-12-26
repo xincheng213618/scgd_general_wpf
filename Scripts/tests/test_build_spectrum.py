@@ -53,6 +53,8 @@ class SpectrumPackageFilterTests(unittest.TestCase):
                 (output_dir / name).write_bytes(payload)
             for name in excluded_native:
                 (native_runtime / name).write_bytes(b"excluded fixture")
+            (native_runtime / "IKapC.dll").write_bytes(b"optional camera SDK")
+            (output_dir / "NNcam.DLL").write_bytes(b"optional camera SDK")
             (output_dir / "Spectrum.pdb").write_bytes(b"debug fixture")
             package = root / "Spectrum.zip"
 
@@ -68,6 +70,7 @@ class SpectrumPackageFilterTests(unittest.TestCase):
 
             plugin_ref = root / "host"
             plugin_ref.mkdir()
+            (plugin_ref / "NNcam.DLL").write_bytes(b"local host copy")
             plugin = root / "Spectrum.cvxp"
             with (
                 mock.patch.object(build_spectrum, "BUILD_DIR", root),
@@ -75,6 +78,9 @@ class SpectrumPackageFilterTests(unittest.TestCase):
             ):
                 self.assertTrue(build_spectrum.build_cvxp(output_dir, plugin_ref, plugin))
             with zipfile.ZipFile(plugin) as archive:
+                self.assertNotIn("Spectrum/runtimes/win-x64/native/IKapC.dll", archive.namelist())
+                self.assertNotIn("Spectrum/NNcam.DLL", archive.namelist())
+                self.assertNotIn("NNcam.DLL", json.loads(archive.read("Spectrum/stripped_files.json")))
                 for name in excluded_native:
                     self.assertIn(f"Spectrum/runtimes/win-x64/native/{name}", archive.namelist())
 

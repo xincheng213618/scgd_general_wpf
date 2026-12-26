@@ -4,9 +4,25 @@ namespace ST.Library.UI.NodeEditor;
 
 public class STNodeHubOption : STNodeOption
 {
+	internal bool RestoringMissingType { get; set; }
+
 	public STNodeHubOption(string strText, Type dataType, bool bSingle)
 		: base(strText, dataType, bSingle)
 	{
+	}
+
+	internal bool TryReleaseSlot()
+	{
+		if (ConnectionCount != 0) return false;
+		if (Owner.HasArchivedPorts)
+		{
+			// A hidden wire may still point into a later slot. Reuse this one in place.
+			Data = null;
+			DataType = typeof(object);
+			return false;
+		}
+		(IsInput ? Owner.InputOptions : Owner.OutputOptions).Remove(this);
+		return true;
 	}
 
 	public override ConnectionStatus ConnectOption(STNodeOption op, bool isOwnerOfOwner = true)
@@ -63,7 +79,7 @@ public class STNodeHubOption : STNodeOption
 		{
 			return ConnectionStatus.Exists;
 		}
-		if (op.DataType == typeof(object))
+		if (op.DataType == typeof(object) && !RestoringMissingType)
 		{
 			return ConnectionStatus.ErrorType;
 		}

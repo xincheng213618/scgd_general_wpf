@@ -165,7 +165,6 @@ namespace ColorVision.Copilot
                 new CopilotFetchUrlTool(),
                 new CopilotWebSearchTool(),
                 new CopilotReadAttachedFileTool(),
-                new CopilotQueryFlowExecutionStatsTool(),
                 new CopilotQueryDatabaseSqlTool(),
                 new CopilotExecuteDatabaseSqlTool(),
                 new CopilotInspectWindowsSystemTool(),

@@ -25,7 +25,7 @@ public sealed class InitTableEntityMappingTests
         ],
         ["t_scgd_measure_result_img"] =
         [
-            "id", "batch_id", "z_index", "nd_port", "params", "smu_data_id", "i_result", "v_result", "raw_file",
+            "id", "batch_id", "z_index", "params", "raw_file",
             "file_url", "file_type", "file_data", "result_code", "result", "total_time", "device_code", "create_date"
         ],
         ["t_scgd_measure_result_sensor"] =
@@ -87,8 +87,6 @@ public sealed class InitTableEntityMappingTests
         AssertColumn<AlgResultMasterModel>("i_result", typeof(float?));
         AssertColumn<AlgResultMasterModel>("v_result", typeof(float?));
         AssertColumn<AlgResultMasterModel>("version", typeof(string), expectedLength: 16);
-        AssertColumn<MeasureResultImgModel>("i_result", typeof(float?));
-        AssertColumn<MeasureResultImgModel>("v_result", typeof(float?));
         AssertColumn<MeasureResultImgModel>("file_url", typeof(string), expectedLength: 2048);
         AssertColumn<SmuScanModel>("channel", typeof(SMUChannelType), "tinyint", 1);
         AssertColumn<SpectumResultEntity>("nd_port", typeof(int?), "tinyint", 2);

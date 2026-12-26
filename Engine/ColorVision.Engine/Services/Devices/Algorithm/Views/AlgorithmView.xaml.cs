@@ -144,6 +144,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
             }
 
             listView1.ItemsSource = ViewResults;
+            listView1.ContextMenuOpening += ResultRowContextMenu.OnOpening;
             listView1.CommandBindings.Add(new CommandBinding(ApplicationCommands.Delete, (s, e) => Delete(), (s, e) => e.CanExecute = listView1.SelectedIndex > -1));
             listView1.CommandBindings.Add(new CommandBinding(ApplicationCommands.SelectAll, (s, e) => listView1.SelectAll(), (s, e) => e.CanExecute = true));
             listView1.CommandBindings.Add(new CommandBinding(ApplicationCommands.Copy, ListViewUtils.Copy, (s, e) => e.CanExecute = true));
@@ -245,13 +246,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
             AlgResultMasterModel result = viewResult.AlgResultMasterModel;
             if (!_isDisposed && Device?.ViewRegistration.IsVisible != false)
             {
-                if (_viewResults.ContainsId(result.Id))
-                {
-                    ViewResultAlg existing = ViewResults.First(item => item.Id == result.Id);
-                    if (result.DatabaseEndpoint == null || ReferenceEquals(existing.AlgResultMasterModel?.DatabaseEndpoint, result.DatabaseEndpoint))
-                        return;
-                    ViewResults.Remove(existing);
-                }
+                if (_viewResults.ContainsId(result.Id)) return;
                 EnsureInitialized();
 
                 ViewResults.Insert(0, viewResult);
@@ -286,7 +281,8 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
                     if (!CanApply()) return null;
                     using var db = endpoint.CreateDbClient();
                     var model = db.Queryable<AlgResultMasterModel>().First(result => result.Id == message.Data.MasterId);
-                    if (model == null || !CanApply()) return null;
+                    if (model == null || !CanApply() || (message.SourceDevice != null && !string.IsNullOrWhiteSpace(model.DeviceCode)
+                        && !string.Equals(model.DeviceCode, message.DeviceCode, StringComparison.Ordinal))) return null;
                     model.DatabaseEndpoint = endpoint;
                     return message.SourceDevice == null
                         ? new ViewResultAlg(model, message.SerialNumber)
@@ -311,9 +307,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
 
             bool CanApply() => !_isDisposed && !device.IsDisposed && ReferenceEquals(device.DService, service)
                 && device.ViewRegistration.IsVisible && endpoint.IsCurrent
-                && (isLocalFlow || string.Equals(message.DeviceCode, device.Config.Code, StringComparison.Ordinal))
-                && (ReferenceEquals(device.ResultDatabaseEndpoint, endpoint)
-                    || (message.SourceDevice == null && device.ResultDatabaseEndpoint == null));
+                && (isLocalFlow || string.Equals(message.DeviceCode, device.Config.Code, StringComparison.Ordinal));
         }
 
         public void RefreshResultListView()
@@ -434,17 +428,6 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
             e.Handled = true;
         }
 
-        private void AlgorithmResult_ContextMenuOpening(object sender, ContextMenuEventArgs e)
-        {
-            if (sender is ListViewItem { DataContext: ViewResultAlg result } item)
-            {
-                AlgorithmResultDataSaver.EnsureContextMenu(result);
-                result.ContextMenu.PlacementTarget = item;
-                result.ContextMenu.IsOpen = true;
-                e.Handled = true;
-            }
-        }
-
         private void GridViewColumnSort(object sender, RoutedEventArgs e)
         {
             e.Handled = ViewResults.SortByGridViewColumn<ViewResultAlg>(sender, GridViewColumnVisibilitys, Properties.Resources.ResourceManager);
@@ -508,9 +491,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
             GenericQueryWindow.ShowFor(genericQuery, new()
             {
                 Title = Properties.Resources.CreateDeviceTypeAlgorithm,
-                QuickFields = [nameof(AlgResultMasterModel.BatchId), nameof(AlgResultMasterModel.TName)],
-                PreviewFields = [nameof(AlgResultMasterModel.Id), nameof(AlgResultMasterModel.BatchId), nameof(AlgResultMasterModel.TName),
-                    nameof(AlgResultMasterModel.DeviceCode), nameof(AlgResultMasterModel.ResultCode), nameof(AlgResultMasterModel.CreateDate)]
+                QuickFields = [nameof(AlgResultMasterModel.BatchId), nameof(AlgResultMasterModel.TName)]
             });
         }
 

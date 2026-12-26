@@ -405,7 +405,7 @@
 
 
   <data name="ManagePhysicalCamera" xml:space="preserve">
-    <value>Managing Physical Cameras</value>
+    <value>Manage physical cameras</value>
   </data>
 
   <data name="OpenFile" xml:space="preserve">
@@ -852,16 +852,8 @@
   <data name="CalibrationViewSettings" xml:space="preserve">
     <value>Calibration View Settings</value>
   </data>
-  <data name="TemperatureDataNotFound" xml:space="preserve">
-    <value>Temperature data not obtained</value>
-  </data>
-
-
   <data name="FileSavePath" xml:space="preserve">
     <value>File Save Path</value>
-  </data>
-  <data name="ErrorQueryingTemperatureData" xml:space="preserve">
-    <value>An error occurred while querying temperature data.</value>
   </data>
   <data name="SzComName" xml:space="preserve">
     <value>COM Port</value>
@@ -871,6 +863,12 @@
   </data>
   <data name="FilterWheelCount" xml:space="preserve">
     <value>Total positions (6 or 12)</value>
+  </data>
+  <data name="ServiceAutoConnect" xml:space="preserve">
+    <value>Service auto-connect</value>
+  </data>
+  <data name="LocalAutoConnectHint" xml:space="preserve">
+    <value>Try to connect once when ColorVision starts on this computer. This setting is local and leaves service auto-connect unchanged.</value>
   </data>
   <data name="AutoConnect" xml:space="preserve">
     <value>Automatic Connection</value>
@@ -2282,9 +2280,6 @@ Please check serial port settings.</value>
     <value>Precise S100: max output voltage is {0}V. Please adjust measurement parameters and retry!</value>
   </data>
 
-  <data name="SaveChart" xml:space="preserve">
-    <value>Save Chart</value>
-  </data>
   <data name="SaveFile" xml:space="preserve">
     <value>Save File</value>
   </data>
@@ -2338,38 +2333,16 @@ Please close camera or other programs using this serial port, or check device co
 
   
 
-  <data name="Temperature" xml:space="preserve">
-    <value>Temperature</value>
-  </data>
-
-
-  <data name="TemperatureChartTitle" xml:space="preserve">
-    <value>TemperatureChartTitle</value>
-  </data>
-  <data name="TemperatureChartTitleWithDate" xml:space="preserve">
-    <value>Temperature Chart - {0}</value>
-  </data>
-
-  <data name="TemperatureUnit" xml:space="preserve">
-    <value>°C</value>
-  </data>
-
-
   <data name="TemplateFileNotExist" xml:space="preserve">
     <value>Using {0} template, {1} file does not exist</value>
   </data>
   
-  <data name="Time" xml:space="preserve">
-    <value>Time</value>
-  </data>
-
-
   <data name="TitleCameraSearchResults" xml:space="preserve">
     <value>TitleCameraSearchResults</value>
   </data>
 
   <data name="TitleEditCameraConfig" xml:space="preserve">
-    <value>TitleEditCameraConfig</value>
+    <value>Edit camera configuration</value>
   </data>
   <data name="TitleSearchCameraType" xml:space="preserve">
     <value>TitleSearchCameraType</value>
@@ -2907,9 +2880,6 @@ Please close camera or other programs using this serial port, or check device co
   <data name="MysqlTool" xml:space="preserve">
     <value>MySQL Tool</value>
   </data>
-  <data name="ExplainTemplate" xml:space="preserve">
-    <value>Explain Current Template</value>
-  </data>
   <data name="DisplayType" xml:space="preserve">
     <value>Display Type</value>
   </data>
@@ -2965,10 +2935,6 @@ Please close camera or other programs using this serial port, or check device co
   <data name="ChannelZ" xml:space="preserve">
     <value>Z Channel</value>
   </data>
-  <data name="CheckConfigAnomaly" xml:space="preserve">
-    <value>Check Configuration Anomaly</value>
-  </data>
-  
   <data name="CurveName" xml:space="preserve">
     <value>Curve Name:</value>
   </data>
@@ -2984,9 +2950,6 @@ Please close camera or other programs using this serial port, or check device co
   </data>
   <data name="ExecuteKey" xml:space="preserve">
     <value>Execute Key</value>
-  </data>
-  <data name="ExplainParameters" xml:space="preserve">
-    <value>Explain Current Parameters</value>
   </data>
   <data name="ExportCSV" xml:space="preserve">
     <value>Export CSV</value>
@@ -3233,13 +3196,6 @@ Please close camera or other programs using this serial port, or check device co
   <data name="Camera_RoiRegion" xml:space="preserve"><value>ROI region</value></data>
   <data name="Camera_TolerancePx" xml:space="preserve"><value>Pass tolerance (px)</value></data>
   <data name="Channel" xml:space="preserve"><value>Channel</value></data>
-  <data name="Copilot_Ask" xml:space="preserve"><value>Ask Copilot</value></data>
-  <data name="Copilot_ContextNotReady" xml:space="preserve"><value>The current template context is not ready and cannot be sent to Copilot.</value></data>
-
-
-
-
-  <data name="Copilot_SendWithEllipsis" xml:space="preserve"><value>Send to Copilot...</value></data>
   <data name="Coverage" xml:space="preserve"><value>Coverage</value></data>
   <data name="Error" xml:space="preserve"><value>Error</value></data>
   <data name="Flow_ConfirmRestartColorVisionServices" xml:space="preserve"><value>Restart the ColorVision services?</value></data>
@@ -3396,9 +3352,6 @@ Please close camera or other programs using this serial port, or check device co
   <data name="CommandLineScript_NodeName" xml:space="preserve"><value>Command-line script</value></data>
   <data name="Coordinates" xml:space="preserve"><value>Coordinates</value></data>
 
-  <data name="Flow_AskAiAnalyzeCurrentFlow" xml:space="preserve"><value>Ask AI to analyze this flow</value></data>
-  
-  
   <data name="OpenResultSetFormat" xml:space="preserve"><value>Open {0} result set</value></data>
   <data name="Score" xml:space="preserve"><value>Score</value></data>
   <data name="SelectResultSetFormat" xml:space="preserve"><value>Select {0} result set</value></data>
@@ -3448,7 +3401,7 @@ Please close camera or other programs using this serial port, or check device co
   
   
   <data name="DisplayAlgorithmRecalculate" xml:space="preserve">
-    <value>Re-run service algorithm</value>
+    <value>Service algorithms</value>
   </data>
   <data name="NoAlgorithmServiceAvailable" xml:space="preserve">
     <value>No algorithm service is available.</value>
@@ -5418,6 +5371,9 @@ Open the spectrum log?</value>
   <data name="相机视场角计算" xml:space="preserve">
     <value>Camera Field of View Calculation</value>
   </data>
+  <data name="可测亮度和色度（CIE XYZ）" xml:space="preserve"><value>Luminance and chromaticity available (CIE XYZ)</value></data>
+  <data name="仅可测亮度（CIE Y）" xml:space="preserve"><value>Luminance only (CIE Y)</value></data>
+  <data name="无可用的 CIE 测量数据" xml:space="preserve"><value>No CIE measurement data available</value></data>
   <data name="真彩 sRGB（XYZ）" xml:space="preserve">
     <value>True-color sRGB (XYZ)</value>
   </data>
@@ -5989,6 +5945,28 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="CameraPanel_VidMoveHint" xml:space="preserve"><value>Enter a signed distance in millimeters. The mapping is solved within the configured motor range.</value></data>
   <data name="CameraPanel_VidMoveInvalid" xml:space="preserve"><value>Enter a valid VID distance in millimeters.</value></data>
   <data name="CameraPanel_VidMoveDisabled" xml:space="preserve"><value>Enable VID and configure its mapping file first.</value></data>
+  <data name="VidRange_Title" xml:space="preserve"><value>VID range focus</value></data>
+  <data name="VidRange_Settings" xml:space="preserve"><value>VID range focus settings</value></data>
+  <data name="VidRange_Hint" xml:space="preserve"><value>Manual test on this camera only. Opposite signs span infinity. Zero metres is invalid. Uses the current panel exposure and gain.</value></data>
+  <data name="VidRange_Strategy" xml:space="preserve"><value>VID scan mode</value></data>
+  <data name="VidRange_Standard" xml:space="preserve"><value>Standard</value></data>
+  <data name="VidRange_Fast" xml:space="preserve"><value>Fast</value></data>
+  <data name="VidRange_StandardRule" xml:space="preserve"><value>Scan both endpoints and all fine positions around the peak. Verify a valid five-point quadratic fit with a new frame.</value></data>
+  <data name="VidRange_FastRule" xml:space="preserve"><value>Sample alternate fine positions, then complete five points around the peak and verify the fit. Complete the fine scan for edge or competing peaks.</value></data>
+  <data name="VidRange_Start" xml:space="preserve"><value>First VID endpoint (m)</value></data>
+  <data name="VidRange_End" xml:space="preserve"><value>Second VID endpoint (m)</value></data>
+  <data name="VidRange_Coarse" xml:space="preserve"><value>Coarse step (D)</value></data>
+  <data name="VidRange_Fine" xml:space="preserve"><value>Fine step (D)</value></data>
+  <data name="VidRange_Preview" xml:space="preserve"><value>Current camera calibration</value></data>
+  <data name="VidRange_PreviewText" xml:space="preserve"><value>{0:+0.###;-0.###;0} D to {1:+0.###;-0.###;0} D · {5} coarse points&#xA;Motor {2} → {3} · Span {4} pulses</value></data>
+  <data name="VidRange_InvalidEndpoints" xml:space="preserve"><value>Enter two distinct, nonzero VID endpoints.</value></data>
+  <data name="VidRange_InvalidSteps" xml:space="preserve"><value>Both steps must be positive and the coarse step must exceed the fine step.</value></data>
+  <data name="VidRange_InvalidSettings" xml:space="preserve"><value>Check the evaluation, nonnegative minimum score, and positive timeout.</value></data>
+  <data name="VidRange_InvalidNumber" xml:space="preserve"><value>Enter valid numbers.</value></data>
+  <data name="VidRange_Unreachable" xml:space="preserve"><value>VID endpoint {0} m is unreachable within travel [{1}, {2}]. Check the calibration and range.</value></data>
+  <data name="VidRange_InvalidMapping" xml:space="preserve"><value>This interval must map uniquely and monotonically to at least five valid positions. Check calibration branches and endpoints.</value></data>
+  <data name="VidRange_TooMany" xml:space="preserve"><value>Too many sample positions. Increase the step or narrow the VID range.</value></data>
+  <data name="VidRange_Changed" xml:space="preserve"><value>Motor travel or VID calibration has changed. Reconnect the camera and retry.</value></data>
   <data name="CameraPanel_VidMoveUnreachable" xml:space="preserve"><value>No position in the configured motor range {0}–{1} can reach the target VID.</value></data>
   <data name="CameraPanel_MotorMoveCaptureFailed" xml:space="preserve"><value>The motor reached position {0}, but image capture failed: {1}</value></data>
   <data name="CameraPanel_AutoExposureND" xml:space="preserve"><value>AE + ND</value></data>
@@ -6095,17 +6073,13 @@ Continue investigating with the original error below.</value></data>
   <data name="流程处理" xml:space="preserve"><value>Flow Processing</value></data>
   <data name="预处理" xml:space="preserve"><value>Pre-processing</value></data>
   <data name="后处理" xml:space="preserve"><value>Post-processing</value></data>
-  <data name="将当前数据库中的流程节点标识更新为当前版本，保留参数和连线" xml:space="preserve"><value>Update flow node identities in the current database to the current version, preserving parameters and connections</value></data>
   <data name="已完成" xml:space="preserve"><value>Completed</value></data>
   <data name="当前数据库已完成迁移，无需再次创建备份或执行迁移。" xml:space="preserve"><value>The current database has already been migrated. No additional backup or migration is required.</value></data>
   <data name="拍照前自动曝光模板" xml:space="preserve"><value>Pre-capture auto-exposure template</value></data>
-  <data name="更新流程节点" xml:space="preserve"><value>Update flow nodes</value></data>
-  <data name="正在更新数据库 {0} 的流程节点，请稍候。" xml:space="preserve"><value>Updating flow nodes in database {0}. Please wait.</value></data>
-  <data name="流程节点更新失败：{0}" xml:space="preserve"><value>Failed to update flow nodes: {0}</value></data>
+  <data name="暂无备份文件" xml:space="preserve"><value>No backup files</value></data>
   <data name="测量结果" xml:space="preserve"><value>Measurement results</value></data>
   <data name="独立自曝沿用相机当前增益；拍前自曝使用本次取图增益" xml:space="preserve"><value>Standalone auto-exposure uses the camera's current gain; pre-capture auto-exposure uses the gain for this capture</value></data>
   <data name="迁移状态检查失败。" xml:space="preserve"><value>Migration status check failed.</value></data>
-  <data name="重新加载流程后生效。" xml:space="preserve"><value>Takes effect after reloading the flow.</value></data>
   <data name="预览增益；测量使用校正组增益" xml:space="preserve"><value>Preview gain; measurements use the calibration group's gain</value></data>
   <data name="平均波长 (nm)" xml:space="preserve"><value>Mean wavelength (nm)</value></data>
   <data name="显色性状态" xml:space="preserve"><value>CRI status</value></data>
@@ -6170,7 +6144,10 @@ Continue investigating with the original error below.</value></data>
   <data name="PG IP 地址或主机名" xml:space="preserve"><value>PG IP Address or Host Name</value></data>
   <data name="PG 类型" xml:space="preserve"><value>PG Type</value></data>
   <data name="PG 配置" xml:space="preserve"><value>PG Configuration</value></data>
-  <data name="USB 转串口也选择串口；本地波特率须与仪器设置一致。" xml:space="preserve"><value>For USB-to-serial adapters, also select Serial Port. The local baud rate must match the instrument.</value></data>
+  <data name="SmuSerialPortHint" xml:space="preserve"><value>For USB-to-serial adapters, also select Serial Port. The baud rate must match the instrument.</value></data>
+  <data name="本地串口波特率" xml:space="preserve"><value>Local baud rate</value></data>
+  <data name="服务端串口波特率" xml:space="preserve"><value>Service baud rate</value></data>
+  <data name="仅服务端串口连接使用。请与仪器设置保持一致，保存后重新连接。" xml:space="preserve"><value>Applies only to the service's serial connection. Match the instrument's baud rate, then save and reconnect.</value></data>
   <data name="V/I 曲线" xml:space="preserve"><value>V/I Curve</value></data>
   <data name="X / 列" xml:space="preserve"><value>X / Column</value></data>
   <data name="Y / 行" xml:space="preserve"><value>Y / Row</value></data>
@@ -6314,7 +6291,13 @@ Continue investigating with the original error below.</value></data>
   <data name="运行前配置" xml:space="preserve"><value>Setup Before Running</value></data>
   <data name="运行日志" xml:space="preserve"><value>Runtime Logs</value></data>
   <data name="连接方式" xml:space="preserve"><value>Connection Type</value></data>
-  <data name="连接方式（IsNet）" xml:space="preserve"><value>Connection Type (IsNet)</value></data>
+  <data name="搜索网口源表" xml:space="preserve"><value>Find LAN SMUs</value></data>
+  <data name="已选择" xml:space="preserve"><value>Selected</value></data>
+  <data name="创建源表" xml:space="preserve"><value>Create SMU</value></data>
+  <data name="关闭自动连接时，可先创建设备，稍后再填写连接地址。" xml:space="preserve"><value>With auto-connect off, you can enter the address later.</value></data>
+  <data name="正在搜索局域网中的 Keithley 源表…" xml:space="preserve"><value>Searching for Keithley SMUs on the local network…</value></data>
+  <data name="未找到源表。请检查电脑与仪器是否在同一网段、仪器是否启用 mDNS，也可手动填写 IP 地址。" xml:space="preserve"><value>No SMUs found. Check that the computer and instrument are on the same subnet and that mDNS is enabled. You can also enter the IP address manually.</value></data>
+  <data name="搜索源表失败：{0}" xml:space="preserve"><value>Could not search for SMUs. {0}</value></data>
   <data name="连接设置" xml:space="preserve"><value>Connection Settings</value></data>
   <data name="适用条件" xml:space="preserve"><value>Requirements</value></data>
   <data name="适用设备 / 协议" xml:space="preserve"><value>Supported Device / Protocol</value></data>
@@ -6713,6 +6696,12 @@ Continue investigating with the original error below.</value></data>
   <data name="光学中心 X（px）" xml:space="preserve"><value>Optical Center X (px)</value></data>
   <data name="光学中心 Y（px）" xml:space="preserve"><value>Optical Center Y (px)</value></data>
   <data name="光谱参考修正" xml:space="preserve"><value>Spectrum Reference Correction</value></data>
+  <data name="等待加载光谱" xml:space="preserve"><value>Waiting for spectrum data</value></data>
+  <data name="正在加载光谱 {0}/{1}" xml:space="preserve"><value>Loading spectra {0}/{1}</value></data>
+  <data name="光谱 #{0} 加载失败，请重新查询。" xml:space="preserve"><value>Could not load spectrum #{0}. Run the query again.</value></data>
+  <data name="有 {0} 条光谱加载失败，请重新查询。" xml:space="preserve"><value>Failed to load {0} spectra. Run the query again.</value></data>
+  <data name="光谱明细加载失败，请重新查询。" xml:space="preserve"><value>Could not load spectrum details. Run the query again.</value></data>
+  <data name="光谱仪或结果来源已更改，请重新打开历史结果。" xml:space="preserve"><value>The spectrometer or data source has changed. Reopen the results history.</value></data>
   <data name="光谱查询失败，当前列表已保留。详情请查看日志。" xml:space="preserve"><value>Spectrum query failed. The current list is preserved. See the logs for details.</value></data>
   <data name="共用 X (px)" xml:space="preserve"><value>Shared X (px)</value></data>
   <data name="共用 Y (px)" xml:space="preserve"><value>Shared Y (px)</value></data>
@@ -6831,9 +6820,9 @@ Continue investigating with the original error below.</value></data>
   <data name="PG,POWER,OFF；下电熄屏。" xml:space="preserve"><value>PG,POWER,OFF; power off the display.</value></data>
   <data name="PG,POWER,ON；上电点屏；用于支持此文本协议的 PG 或驱动板。" xml:space="preserve"><value>PG,POWER,ON; power on the display using a PG or driver board supporting this text protocol.</value></data>
   <data name="POI 分析" xml:space="preserve"><value>POI Analysis</value></data>
-  <data name="POI 分析：选择本机算法设备，并在 POI 分析模板中创建“亮度均匀性 min/max”，然后在分析节点选择该参数模板。" xml:space="preserve"><value>POI Analysis: select a local algorithm device. Create a Luminance Uniformity min/max POI analysis template, then select it in the analysis node.</value></data>
-  <data name="POI 分析：选择本机算法设备，并在 POI 分析模板中创建“色度均匀性（uv）”，然后在分析节点选择该参数模板。" xml:space="preserve"><value>POI Analysis: select a local algorithm device. Create a Chromaticity Uniformity (uv) POI analysis template, then select it in the analysis node.</value></data>
-  <data name="POI 分析：选择本机算法设备，并在 POI 分析模板中创建“首格白 · 4×4 对比度 或 首格黑 · 4×4 对比度”，然后在分析节点选择该参数模板。" xml:space="preserve"><value>POI Analysis: select a local algorithm device. Create a White First Cell or Black First Cell 4×4 Contrast POI analysis template, then select it in the analysis node.</value></data>
+  <data name="POI 分析：核对算法设备，并在 POI 分析模板中创建“亮度均匀性 min/max”，然后在分析节点选择该参数模板。" xml:space="preserve"><value>POI Analysis: check the selected algorithm device. Create a Luminance Uniformity min/max POI analysis template, then select it in the analysis node.</value></data>
+  <data name="POI 分析：核对算法设备，并在 POI 分析模板中创建“色度均匀性（uv）”，然后在分析节点选择该参数模板。" xml:space="preserve"><value>POI Analysis: check the selected algorithm device. Create a Chromaticity Uniformity (uv) POI analysis template, then select it in the analysis node.</value></data>
+  <data name="POI 分析：核对算法设备，并在 POI 分析模板中创建“首格白 · 4×4 对比度 或 首格黑 · 4×4 对比度”，然后在分析节点选择该参数模板。" xml:space="preserve"><value>POI Analysis: check the selected algorithm device. Create a White First Cell or Black First Cell 4×4 Contrast POI analysis template, then select it in the analysis node.</value></data>
   <data name="POI 布点" xml:space="preserve"><value>POI Placement</value></data>
   <data name="POI 测量" xml:space="preserve"><value>POI Measurement</value></data>
   <data name="SA 灯控" xml:space="preserve"><value>SA Lighting Control</value></data>
@@ -6877,7 +6866,13 @@ Continue investigating with the original error below.</value></data>
   <data name="切换到设备已有的 w0.png 黑图片。 需先在设备上准备同名图片。" xml:space="preserve"><value>Switch to the existing w0.png black pattern. Prepare an image with this exact name on the device first.</value></data>
   <data name="切换到设备已有的 w128.png 灰阶图片。 需先在设备上准备同名图片。" xml:space="preserve"><value>Switch to the existing w128.png gray pattern. Prepare an image with this exact name on the device first.</value></data>
   <data name="切换到设备已有的 w255.png 全白图片。 需先在设备上准备同名图片。" xml:space="preserve"><value>Switch to the existing w255.png white pattern. Prepare an image with this exact name on the device first.</value></data>
-  <data name="创建的是已连线、可编辑的业务流程。设备代码、校正模板、参数模板和图片路径留待本机配置；选择和预览仅准备草稿，运行依赖对应节点需要的设备、数据库或算法服务。" xml:space="preserve"><value>Creates a connected, editable workflow. Configure device codes, calibration templates, parameter templates and image paths locally. Selection and preview only prepare a draft. Execution requires the devices, databases or algorithm services used by its nodes.</value></data>
+  <data name="预览只生成可编辑的流程草稿。需要设备的节点会预选本机列表中首个同类型设备，找不到时留空。运行前请按需配置校正模板、参数模板和图片路径，并确认设备、数据库和服务可用。" xml:space="preserve"><value>Preview creates an editable draft only. Each device node selects the first matching device in the local list. If none is available, the field stays blank. Before running, configure any required calibration templates, parameter templates and image paths, and check that devices, databases and services are available.</value></data>
+  <data name="默认预选本机列表中的首台相机和首个算法设备，找不到时留空。运行前请核对设备并选择畸变参数模板。" xml:space="preserve"><value>The first camera and algorithm device in the local list are selected by default. Missing devices leave the corresponding field blank. Check both selections and choose a distortion template before running.</value></data>
+  <data name="默认预选本机列表中的首台相机和首个算法设备，找不到时留空。运行前请核对设备并选择布点与 MTF 参数模板。" xml:space="preserve"><value>The first camera and algorithm device in the local list are selected by default. Missing devices leave the corresponding field blank. Check both selections and choose the POI layout and MTF templates before running.</value></data>
+  <data name="L/BV 相机会沿用所选相机面板的曝光时间、增益、平均次数、翻转和校正模板。运行前请核对这些设置。" xml:space="preserve"><value>The L/BV camera copies exposure, gain, averaging count, image flip and calibration template from the selected camera panel. Check these settings before running.</value></data>
+  <data name="在 AI 算法节点核对算法设备，选择适用于当前图案的 TV 畸变参数模板。" xml:space="preserve"><value>In the AI Algorithm node, check the selected algorithm device and choose a TV distortion template for the current pattern.</value></data>
+  <data name="在关注点布点节点核对算法设备，按图案配置布点参数及数据库输出。" xml:space="preserve"><value>In the POI Layout node, check the selected algorithm device and configure the layout parameters and database output for the pattern.</value></data>
+  <data name="在 AI 算法2 节点核对算法设备，选择 MTF 参数模板，保留图像与 ROI 两路输入。" xml:space="preserve"><value>In the AI Algorithm 2 node, check the selected algorithm device and choose the MTF template. Keep both image and ROI inputs connected.</value></data>
   <data name="加载图片：选择实际存在的图片文件，核对图像位深、方向和尺寸。" xml:space="preserve"><value>Load Image: select an existing image and check bit depth, orientation and dimensions.</value></data>
   <data name="发光区定位：检查搜索区域和最小置信度；需要保存四角 POI 时再选择 POI 保存模板。" xml:space="preserve"><value>Luminous-Area Location: check the search region and minimum confidence. Select a POI save template only when saving four-corner POIs.</value></data>
   <data name="发送已有模板中的关灯示例值，保留指令末尾的 LF。" xml:space="preserve"><value>Send the existing light-off example, retaining the final LF.</value></data>
@@ -6909,7 +6904,7 @@ Continue investigating with the original error below.</value></data>
   <data name="棋盘格对比度" xml:space="preserve"><value>Checkerboard Contrast</value></data>
   <data name="棋盘格对比度流程" xml:space="preserve"><value>Checkerboard Contrast Flow</value></data>
   <data name="棋盘格：配置按顺序排列的 16 个采样点，并核对首格黑白；调整棋盘数量时同时修改采样点与分析参数。" xml:space="preserve"><value>Checkerboard: configure 16 ordered sampling points and check the first cell color. When changing checkerboard count, update both sampling points and analysis parameters.</value></data>
-  <data name="模板 → 流程 → 新建，选择本业务；创建后双击流程，按下方清单绑定设备和参数，再使用运行命令。" xml:space="preserve"><value>Templates → Flow → New. Select this workflow, then double-click the created flow. Bind devices and parameters using the checklist below, then run it.</value></data>
+  <data name="模板 → 流程 → 新建。创建后双击打开流程，按下方清单核对设备和参数，再运行流程。" xml:space="preserve"><value>Templates → Flow → New. Double-click the new workflow and check the devices and settings below before running it.</value></data>
   <data name="流程选择“本地设备 → 本地通用传感器”，选择目标传感器设备和本模板。TCP 地址、端口或串口参数在设备配置中设置。" xml:space="preserve"><value>In the flow, select Local Devices → Local Generic Sensor, then choose the target sensor and this template. Set TCP address, port or serial parameters in device configuration.</value></data>
   <data name="测试图 1by4" xml:space="preserve"><value>Test Pattern 1by4</value></data>
   <data name="测试图 2by4" xml:space="preserve"><value>Test Pattern 2by4</value></data>
@@ -6918,8 +6913,8 @@ Continue investigating with the original error below.</value></data>
   <data name="灯控关灯（SA）" xml:space="preserve"><value>Light Off (SA)</value></data>
   <data name="灯控开灯（SA）" xml:space="preserve"><value>Light On (SA)</value></data>
   <data name="灰阶图 w128" xml:space="preserve"><value>Gray Pattern w128</value></data>
-  <data name="相机取图：选择属于该相机的有效校正模板；POI：选择与图像尺寸和采样位置相符的 POI 模板。" xml:space="preserve"><value>Camera Capture: choose a valid calibration template for that camera. POI: choose a template matching image dimensions and sampling positions.</value></data>
-  <data name="相机取图：选择本机相机设备，核对曝光、增益和平均次数；初始曝光为 15.67 ms。" xml:space="preserve"><value>Camera Capture: select a local camera and check exposure, gain and averaging count. Initial exposure is 15.67 ms.</value></data>
+  <data name="确认校正模板适用于所选相机，并选择与图像尺寸和采样位置相符的 POI 模板。" xml:space="preserve"><value>Check that the calibration template matches the selected camera and choose a POI template that matches the image size and sampling positions.</value></data>
+  <data name="相机取图会沿用所选相机面板的曝光时间、增益、平均次数、翻转和校正模板。没有可用相机或采集参数无效时，曝光回退到 15.67 ms。" xml:space="preserve"><value>Camera Capture copies exposure, gain, averaging count, image flip and calibration template from the selected camera panel. If no camera is available or acquisition settings are invalid, exposure defaults to 15.67 ms.</value></data>
   <data name="相机拍照" xml:space="preserve"><value>Camera Capture</value></data>
   <data name="相机设备 → 自动曝光模板；流程中选择相机的自动曝光功能，再选此模板。" xml:space="preserve"><value>Camera → Auto Exposure Template. In a flow, enable camera auto exposure and select this template.</value></data>
   <data name="相机设备的曝光模板，或流程的拍照节点 → 曝光模板。选择目标相机后使用本模板。" xml:space="preserve"><value>Use the camera's exposure template, or Capture Node → Exposure Template in a flow. Select the target camera first.</value></data>
@@ -6943,7 +6938,7 @@ Continue investigating with the original error below.</value></data>
   <data name="选择 POI 文件输出（PoiOutput）的参数模板；流程执行到文件输出时使用，输出目录沿原流程设置。" xml:space="preserve"><value>Select a POI file output (PoiOutput) parameter template. Used when the flow reaches file output; the output directory follows flow settings.</value></data>
   <data name="选择发光区定位（FindLightArea）的参数模板，将亮屏图像连接到算法输入。" xml:space="preserve"><value>Select a luminous-area location (FindLightArea) parameter template and connect a lit-screen image to the algorithm input.</value></data>
   <data name="通用传感器控制" xml:space="preserve"><value>Generic Sensor Control</value></data>
-  <data name="通用传感器：选择本机传感器设备，核对 TCP/串口连接参数。" xml:space="preserve"><value>Generic Sensor: select a local sensor and check TCP/serial connection parameters.</value></data>
+  <data name="通用传感器：核对传感器和 TCP/串口连接参数。" xml:space="preserve"><value>Generic Sensor: check the selected sensor and TCP or serial connection settings.</value></data>
   <data name="阈值使用图像原始灰度；需根据位深、曝光、亮区尺寸调整。使用图案 1、拟合定位（aaLocationWay=1）。" xml:space="preserve"><value>Threshold uses raw image intensity. Adjust for bit depth, exposure and luminous-area size. Uses pattern 1 and fitted location (aaLocationWay=1).</value></data>
   <data name="需要含色度的 POI 测量结果；该计算不是 CIE x/y 极差或色差 ΔE。" xml:space="preserve"><value>Requires POI measurements containing chromaticity. This calculation is not the CIE x/y range or color difference ΔE.</value></data>
   <data name="需要四角区域输入，不能把任意图像直接当成四角坐标。点尺寸以像素为单位，需按实际图像调整。" xml:space="preserve"><value>Requires a four-corner region. An arbitrary image cannot serve as corner coordinates. Point dimensions are in pixels; adjust for the actual image.</value></data>
@@ -7092,9 +7087,17 @@ Continue investigating with the original error below.</value></data>
     <value>The settings or camera source have changed. Reopen the parameter window.</value>
   </data>
   <data name="DeviceDataPathInvalid" xml:space="preserve"><value>Enter a valid full path, such as D:\CVTest.</value></data>
+  <data name="本地光谱仪管理" xml:space="preserve"><value>Local spectrometer</value></data>
+  <data name="CommandEditPhysicalCameraHint" xml:space="preserve"><value>Adjust settings for the linked physical camera</value></data>
+  <data name="CommandLocalSmuHint" xml:space="preserve"><value>Connect to a local SMU and view measurement results</value></data>
+  <data name="CommandLocalSpectrumHint" xml:space="preserve"><value>Connect to a local spectrometer and capture spectra</value></data>
+  <data name="DeviceCardLinkedCamera" xml:space="preserve"><value>Linked camera</value></data>
+  <data name="DeviceCardCameraParameters" xml:space="preserve"><value>Camera settings</value></data>
+  <data name="DeviceCardCameraParametersHint" xml:space="preserve"><value>Mode, bit depth and channels</value></data>
+  <data name="DeviceCardCache" xml:space="preserve"><value>Local cache</value></data>
+  <data name="DeviceCardCacheHint" xml:space="preserve"><value>View and clear cache</value></data>
+  <data name="DeviceCardCalibrationHint" xml:space="preserve"><value>Single-point or RGBW calibration</value></data>
   <data name="DeviceDataPathConfigure" xml:space="preserve"><value>Configure Path</value></data>
-  <data name="WorkstationSourceNext" xml:space="preserve"><value>Workstation configuration on next start</value></data>
-  <data name="WorkstationSourceAutomatic" xml:space="preserve"><value>Use connection at startup</value></data>
   <data name="WorkstationSourceLocal" xml:space="preserve"><value>Local SQLite</value></data>
   <data name="WorkstationSourceActive" xml:space="preserve"><value>Current source: {0}</value></data>
   <data name="DeviceDataPathStale" xml:space="preserve"><value>The device list or configuration database has changed. Reopen Device Configuration and try again.</value></data>
@@ -7186,7 +7189,6 @@ Continue investigating with the original error below.</value></data>
   <data name="流程标识 {0} 对应多个模板，无法确定要执行的模板。" xml:space="preserve"><value>Flow ID {0} matches multiple templates. The template to run could not be determined.</value></data>
   <data name="所选本地流程无法读取，请在流程模板管理器中核对后重新选择。" xml:space="preserve"><value>The selected local flow could not be read. Check it in the flow template manager and select it again.</value></data>
   <data name="所选流程模板已不存在或无法识别，已保留原画布。请重新选择。" xml:space="preserve"><value>The selected flow template is missing or unrecognized. The previous canvas has been kept. Select a template again.</value></data>
-  <data name="诊断选中事故" xml:space="preserve"><value>Diagnose selected incident</value></data>
   <data name="模板读取失败" xml:space="preserve"><value>Could not read the template</value></data>
   <data name="无法核对上游图像 {0} 的文件路径，已取消缓存清理。" xml:space="preserve"><value>Could not verify the file path of upstream image {0}. Cache cleanup was canceled.</value></data>
   <data name="CSV 保存目录" xml:space="preserve"><value>CSV output folder</value></data>
@@ -7226,7 +7228,7 @@ Continue investigating with the original error below.</value></data>
   <data name="保存标定配置失败：{0}" xml:space="preserve"><value>Could not save the calibration settings: {0}</value></data>
   <data name="设备标定配置已变更，请重新打开后编辑。" xml:space="preserve"><value>The device calibration settings have changed. Reopen the settings before editing.</value></data>
   <data name="使用 ND" xml:space="preserve"><value>Use ND</value></data>
-  <data name="清除此光谱仪保存的暗谱和自适应暗表，并关闭自动校零和自适应暗校正。" xml:space="preserve"><value>Clear the saved dark spectrum and adaptive dark table for this spectrometer and turn off automatic zeroing and adaptive dark correction.</value></data>
+  <data name="清除此光谱仪保存的实采暗谱和自适应暗表，保留勾选状态。" xml:space="preserve"><value>Clear the saved measured dark spectrum and adaptive dark table for this spectrometer. Keep the current checkbox settings.</value></data>
   <data name="遮光" xml:space="preserve"><value>Block light</value></data>
   <data name="按光闸配置遮光。此按钮只切换光路，不执行校零。" xml:space="preserve"><value>Block light using the configured shutter. This switches the optical path without zeroing.</value></data>
   <data name="通光" xml:space="preserve"><value>Pass light</value></data>
@@ -7262,7 +7264,6 @@ Continue investigating with the original error below.</value></data>
   <data name="部分校正资源或组导入失败，请查看失败项后重试。" xml:space="preserve"><value>Some calibration resources or groups could not be imported. Review the failed items and try again.</value></data>
   <data name="光谱数据文件不存在：{0}" xml:space="preserve"><value>Spectral data file not found: {0}</value></data>
   <data name="本地光谱流程不支持 {0}。" xml:space="preserve"><value>Local spectrum workflows do not support {0}.</value></data>
-  <data name="光谱仪与流程批次所属的结果库不一致，请重新启动流程。" xml:space="preserve"><value>The spectrometer and the flow batch use different result databases. Restart the flow.</value></data>
   <data name="流程已停止，丢弃本地光谱结果。" xml:space="preserve"><value>The flow stopped. The local spectrum result was discarded.</value></data>
   <data name="本地光谱仪未返回结果。" xml:space="preserve"><value>The local spectrometer returned no result.</value></data>
   <data name="本地电机已解除使能，请先恢复使能再执行电机操作。" xml:space="preserve"><value>The local motor is disabled. Enable it before operating the motor.</value></data>
@@ -7281,7 +7282,11 @@ Continue investigating with the original error below.</value></data>
   <data name="自动选择积分时间" xml:space="preserve"><value>Select the integration time automatically.</value></data>
   <data name="按实际 ND 孔位选择标定；自动积分时联动 ND" xml:space="preserve"><value>Use the calibration for the actual ND position. Auto integration can also switch the ND filter.</value></data>
   <data name="测量前进行暗采集，请确保光路已遮光" xml:space="preserve"><value>Acquire dark data before measurement. Block the optical path before acquisition.</value></data>
-  <data name="使用已初始化的自适应暗数据" xml:space="preserve"><value>Use the initialized adaptive dark data.</value></data>
+  <data name="使用已初始化的自适应暗数据" xml:space="preserve"><value>When checked, an adaptive dark table is required. Measurement stops with a message if the table is missing or the integration time is outside its range. When unchecked, the table is preferred and the measured dark spectrum is the fallback.</value></data>
+  <data name="尚未建立自适应暗表。请先执行“自适应校零”。" xml:space="preserve"><value>No adaptive dark table is available. Run adaptive zero calibration first.</value></data>
+  <data name="自适应暗表加载失败。请重新执行“自适应校零”。" xml:space="preserve"><value>The adaptive dark table could not be loaded. Run adaptive zero calibration again.</value></data>
+  <data name="本次积分时间 {0} ms 超出自适应暗表范围 {1}–{2} ms。请调整积分时间，或扩大范围后重新执行“自适应校零”。" xml:space="preserve"><value>The integration time of {0} ms is outside the adaptive dark table range of {1}–{2} ms. Adjust the integration time or extend the range and repeat adaptive zero calibration.</value></data>
+  <data name="自适应暗表有 {0} 个采样点，当前波长标定有 {1} 个点。请核对标定后重新执行“自适应校零”。" xml:space="preserve"><value>The adaptive dark table contains {0} samples, but the wavelength calibration has {1} points. Check the calibration and repeat adaptive zero calibration.</value></data>
   <data name="未打开时按当前设备配置连接本机光谱仪" xml:space="preserve"><value>Connect to the local spectrometer using the current device settings if it is not already open.</value></data>
   <data name="光通量/EQE" xml:space="preserve"><value>Luminous flux / EQE</value></data>
   <data name="默认使用本次流程的上游源表电压、电流测量 EQE；也可关闭上游输入后手动填写。" xml:space="preserve"><value>EQE uses voltage and current measured by the upstream source meter during this flow run by default. Disable upstream input to enter values manually.</value></data>
@@ -7602,6 +7607,12 @@ Continue investigating with the original error below.</value></data>
   <data name="ResultView_SpectrumTitle" xml:space="preserve"><value>Spectrometer View Settings</value></data>
   <data name="ResultView_SmuTitle" xml:space="preserve"><value>SMU View Settings</value></data>
   <data name="ResultView_InvalidField" xml:space="preserve"><value>Check the highlighted field.</value></data>
+  <data name="Spectrum_ExposureStatus" xml:space="preserve"><value>IP exposure status</value></data>
+  <data name="Spectrum_OverexposureThreshold" xml:space="preserve"><value>IP overexposure threshold (%)</value></data>
+  <data name="Spectrum_UnderexposureThreshold" xml:space="preserve"><value>IP underexposure threshold (%)</value></data>
+  <data name="Spectrum_InvalidExposureThresholds" xml:space="preserve"><value>Enter thresholds from 0% to 100%. The underexposure threshold must be lower than the overexposure threshold.</value></data>
+  <data name="过曝" xml:space="preserve"><value>Overexposed</value></data>
+  <data name="欠曝" xml:space="preserve"><value>Underexposed</value></data>
   <data name="Focus_Edit_Title" xml:space="preserve"><value>Autofocus settings</value></data>
   <data name="Focus_Edit_Source" xml:space="preserve"><value>Source</value></data>
   <data name="Focus_Edit_Name" xml:space="preserve"><value>Local preset name</value></data>
@@ -7617,9 +7628,23 @@ Continue investigating with the original error below.</value></data>
   <data name="Focus_Edit_Evaluation" xml:space="preserve"><value>Sharpness metric</value></data>
   <data name="Focus_Edit_Score" xml:space="preserve"><value>Score threshold</value></data>
   <data name="Focus_Edit_FitMode" xml:space="preserve"><value>Peak fit</value></data>
-  <data name="Focus_Edit_FitModeHint" xml:space="preserve"><value>Local Maximum Difference autofocus uses all fine samples by default. The five-point fit uses two samples on each side of the best sample. If either side has too few samples or the vertex lies outside the nearest neighbors, the measured best is kept.</value></data>
+  <data name="Focus_Edit_FitModeHint" xml:space="preserve"><value>Full range gives all fine samples equal weight. Adaptive starts with 5 near the peak and can expand to 7 or 9. Gaussian uses every fine sample and favors those near the measured peak.</value></data>
   <data name="Focus_Edit_FitFullRange" xml:space="preserve"><value>Full-range quadratic</value></data>
-  <data name="Focus_Edit_FitLocalFive" xml:space="preserve"><value>Local 5-point quadratic</value></data>
+  <data name="Focus_Edit_FitLocalFive" xml:space="preserve"><value>Adaptive local quadratic</value></data>
+  <data name="Focus_Edit_FitGaussian" xml:space="preserve"><value>Gaussian-weighted quadratic</value></data>
+  <data name="Focus_Edit_Sigma" xml:space="preserve"><value>Gaussian σ (fine steps)</value></data>
+  <data name="Focus_Edit_SigmaHint" xml:space="preserve"><value>The default is one fine step. Smaller σ favors the peak. Larger σ gives distant samples more influence.</value></data>
+  <data name="Focus_Edit_InvalidSigma" xml:space="preserve"><value>Gaussian σ must be greater than zero.</value></data>
+  <data name="Focus_Edit_Help" xml:space="preserve"><value>How autofocus works</value></data>
+  <data name="Focus_Edit_FindMaxDiffHelp" xml:space="preserve"><value>Scan the motor range at the coarse step, then scan within one coarse step of the best position on each side. Only fine samples enter the fit. The final measured score must exceed the minimum.</value></data>
+  <data name="Focus_Edit_FindMaxSearchHelp" xml:space="preserve"><value>Scan the range, then narrow it around the best measured position and reduce the step each round. Finish after scanning at the stop step and take the highest measured score.</value></data>
+  <data name="Focus_Edit_FindDichotomyHelp" xml:space="preserve"><value>Start at the current position and continue while the score improves. Reverse and halve the step at a boundary or when the score stops improving. Use the best measurement when the stop step is reached.</value></data>
+  <data name="Focus_Edit_ScoreHelp" xml:space="preserve"><value>Variance measures intensity spread.&#xA;Tenengrad averages the sum of squared horizontal and vertical Sobel gradients.&#xA;Laplace averages the absolute second derivative response.&#xA;CalResol divides the difference of the brightest and darkest 1% means by their sum. Score scales differ.</value></data>
+  <data name="Focus_Edit_FitHelp" xml:space="preserve"><value>Full range (default) fits a parabola to all fine samples with equal weights.&#xA;Adaptive starts with 5 points, shifting near an edge. If the peak is unclear it retries with 7, then 9 existing samples.&#xA;Gaussian uses all fine samples. Weights fall with distance from the measured peak. Smaller σ reduces the influence of distant samples.&#xA;Adaptive and Gaussian select and flag endpoint peaks without extrapolation.</value></data>
+  <data name="Focus_Edit_VerificationHelp" xml:space="preserve"><value>A valid vertex is measured once. Use it if the score improves or stays above the minimum and within the fit score tolerance (currently {0}%). Zero tolerance requires improvement. Otherwise keep the best fine sample.</value></data>
+  <data name="Focus_Edit_Duration" xml:space="preserve"><value>Estimated focus time {0:0.0}–{1:0.0} s ({2} recent successful runs)</value></data>
+  <data name="Focus_Edit_DurationHint" xml:space="preserve"><value>Estimated samples times the median time per sample from up to five successful runs on this camera with the same metric. Changes to exposure or motor speed affect accuracy.</value></data>
+  <data name="Focus_Edit_TimeoutWarning" xml:space="preserve"><value> — May exceed timeout</value></data>
   <data name="Focus_Edit_InvalidFitMode" xml:space="preserve"><value>Select a valid focus fit mode.</value></data>
   <data name="Focus_Edit_FitTolerance" xml:space="preserve"><value>Fit score tolerance (%)</value></data>
   <data name="Focus_Edit_FitToleranceHint" xml:space="preserve"><value>How far the measured score at the fitted position may fall below the best fine scan score, as a percentage. Set to 0 to accept only higher scores.</value></data>
@@ -7643,7 +7668,7 @@ Continue investigating with the original error below.</value></data>
   <data name="Focus_Edit_LinkedRule" xml:space="preserve"><value>Fine step uses swing × reduction, with at least one step of motion. Stop step affects fine focus only.</value></data>
   <data name="Focus_Edit_ManualRule" xml:space="preserve"><value>A manual fine step affects maximum difference only. Fine focus keeps the advanced settings.</value></data>
   <data name="Focus_Edit_Estimate" xml:space="preserve"><value>Estimated samples    Coarse {0}    Fine {1}    Fit check 0–1</value></data>
-  <data name="Focus_Edit_Summary" xml:space="preserve"><value>Timeout {0} s    Initial fine focus step {1}</value></data>
+  <data name="Focus_Edit_Summary" xml:space="preserve"><value>Initial fine focus step {0}</value></data>
   <data name="Focus_Edit_Variable" xml:space="preserve"><value>The number of samples depends on the coarse peak and step rounding.</value></data>
   <data name="Focus_Edit_Dichotomy" xml:space="preserve"><value>Search from the current position, halving the step when reversing direction.</value></data>
   <data name="Focus_Edit_MaxSearch" xml:space="preserve"><value>Scan from the nearer end and reduce the step around the best position.</value></data>
@@ -7683,4 +7708,99 @@ Continue investigating with the original error below.</value></data>
   <data name="Camera_HikIpFailed" xml:space="preserve"><value>Automatic IP adjustment for camera {0} did not complete. Check the address in Hikrobot MVS. {1}</value></data>
   <data name="Camera_HikIpUnverified" xml:space="preserve"><value>Could not verify the new camera address {0}.</value></data>
   <data name="Camera_HikIpConflict" xml:space="preserve"><value>Address availability could not be verified or the camera or adapter changed. No address was assigned.</value></data>
+  <data name="Camera_LicenseExpiredTitle" xml:space="preserve"><value>Camera license expired</value></data>
+  <data name="Camera_LicenseExpiringTitle" xml:space="preserve"><value>Camera license expiring soon</value></data>
+  <data name="Camera_LicenseRenewalHint" xml:space="preserve"><value>To renew, send support the SN or a photo of this window.</value></data>
+  <data name="Camera_LicenseExpiryTime" xml:space="preserve"><value>Expiration time</value></data>
+  <data name="Camera_LicenseValidity" xml:space="preserve"><value>Validity period</value></data>
+  <data name="Camera_LicenseCameraSn" xml:space="preserve"><value>Camera SN</value></data>
+  <data name="Camera_LicenseScanSn" xml:space="preserve"><value>Scan for SN</value></data>
+  <data name="Camera_LicenseCopySn" xml:space="preserve"><value>Copy SN</value></data>
+  <data name="Camera_LicenseSnCopied" xml:space="preserve"><value>Copied</value></data>
+  <data name="Camera_LicenseMissingSn" xml:space="preserve"><value>Camera SN unavailable. Check the camera code in Physical Camera Management and contact support to renew the license.</value></data>
+  <data name="未提交计算，请检查参数。" xml:space="preserve"><value>Check the parameters. The calculation was not submitted.</value></data>
+  <data name="等待算法服务响应超时。" xml:space="preserve"><value>The algorithm service timed out.</value></data>
+  <data name="服务算法计算失败。" xml:space="preserve"><value>The service calculation failed.</value></data>
+  <data name="服务已响应。" xml:space="preserve"><value>The service responded.</value></data>
+  <data name="服务未返回可查询的结果编号。" xml:space="preserve"><value>The service did not return a result ID.</value></data>
+  <data name="结果 #{0} 暂时无法读取，请在算法历史中查看。" xml:space="preserve"><value>Result #{0} is unavailable. Check the algorithm history.</value></data>
+  <data name="结果 #{0}  ·  {1} ms" xml:space="preserve"><value>Result #{0}  ·  {1} ms</value></data>
+  <data name="平均" xml:space="preserve"><value>Mean</value></data>
+  <data name="未能读取 MTF 测量值，请检查结果文件。" xml:space="preserve"><value>Could not read the MTF measurements. Check the result file.</value></data>
+  <data name="完整结果请在算法历史中查看。" xml:space="preserve"><value>See the algorithm history for full results.</value></data>
+  <data name="仅显示前 100 项，完整结果请在算法历史中查看。" xml:space="preserve"><value>Showing the first 100 fields. See the algorithm history for full results.</value></data>
+  <data name="选择模板，自动带入原文件" xml:space="preserve"><value>Select a template to load its file</value></data>
+  <data name="从模板带入或手动选择 .dat / .json 文件" xml:space="preserve"><value>Use a template or select a .dat or .json file</value></data>
+  <data name="采集前请在设备面板确认 ND 档位。" xml:space="preserve"><value>Check the ND position on the device panel before measuring.</value></data>
+  <data name="切换模式会清空本次测量数据。" xml:space="preserve"><value>Switching modes clears this set of measurements.</value></data>
+  <data name="{0} · 测量数据" xml:space="preserve"><value>{0} · Measurements</value></data>
+  <data name="转到 {0} →" xml:space="preserve"><value>Go to {0} →</value></data>
+  <data name="请先选择校正模板或原校正文件" xml:space="preserve"><value>Select a template or an original calibration file</value></data>
+  <data name="相机取图需要选择相机和校正模板" xml:space="preserve"><value>Select a camera and calibration template to capture an image.</value></data>
+  <data name="请先选择相机。" xml:space="preserve"><value>Select a camera first.</value></data>
+  <data name="请选择光谱仪。" xml:space="preserve"><value>Select a spectrometer.</value></data>
+  <data name="选择校正模板" xml:space="preserve"><value>Select template</value></data>
+  <data name="已录入相机数值" xml:space="preserve"><value>Camera values entered</value></data>
+  <data name="为 {0} 取图或导入图像" xml:space="preserve"><value>Capture or import an image for {0}</value></data>
+  <data name="校正模板可带入原文件，也可以从本地选择文件。" xml:space="preserve"><value>Use the file from the template or select a local file.</value></data>
+  <data name="重新取图或导入将替换当前相机数值。" xml:space="preserve"><value>A new capture or import replaces these camera values.</value></data>
+  <data name="在图像上拖动绘制 POI，或应用下方的 POI 模板。" xml:space="preserve"><value>Drag on the image to draw a POI or apply a POI template below.</value></data>
+  <data name="待复核：{0}" xml:space="preserve"><value>Review required for {0}</value></data>
+  <data name="更换原文件会清空所有色块的相机数据。" xml:space="preserve"><value>Changing the file clears camera data for all samples.</value></data>
+  <data name="选择原校正文件后，即可取图或导入图像。" xml:space="preserve"><value>Select the original file before capture or import.</value></data>
+  <data name="可另存为新文件，或替换原文件并重启服务。" xml:space="preserve"><value>Save a copy or replace the original and restart services.</value></data>
+  <data name="数据已齐全，请核对后计算校正。" xml:space="preserve"><value>Review the measurements and calculate calibration.</value></data>
+  <data name="{0} 数据已齐全，可继续测量 {1}。" xml:space="preserve"><value>{0} is complete. Continue with {1}.</value></data>
+  <data name="请检查测量数据中的输入。" xml:space="preserve"><value>Check the measurement values.</value></data>
+  <data name="采集光谱、选择已有记录或直接录入光谱数值。" xml:space="preserve"><value>Acquire a spectrum, choose a record or enter the spectrum values.</value></data>
+  <data name="取图、导入图像或直接录入相机数值。" xml:space="preserve"><value>Capture or import an image, or enter the camera values.</value></data>
+  <data name="相机 · {0}" xml:space="preserve"><value>Camera · {0}</value></data>
+  <data name="光谱 · {0}" xml:space="preserve"><value>Spectrum · {0}</value></data>
+  <data name="相机 · 待绘制 POI" xml:space="preserve"><value>Draw a POI</value></data>
+  <data name="相机 · 待取图或录入" xml:space="preserve"><value>Camera · Capture or enter values</value></data>
+  <data name="光谱 · 待采集或录入" xml:space="preserve"><value>Spectrum · Acquire or enter values</value></data>
+  <data name="UserCalibration_Capture" xml:space="preserve"><value>Capture</value></data>
+  <data name="UserCalibration_Import" xml:space="preserve"><value>Import</value></data>
+  <data name="UserCalibration_Latest" xml:space="preserve"><value>Import latest</value></data>
+  <data name="UserCalibration_Recent" xml:space="preserve"><value>Recent</value></data>
+  <data name="选择相机" xml:space="preserve"><value>Select camera</value></data>
+  <data name="四色文件（a…i）" xml:space="preserve"><value>RGBW file (a…i)</value></data>
+  <data name="多色文件（Gain / pa）" xml:space="preserve"><value>Multicolor file (Gain / pa)</value></data>
+  <data name="手动值" xml:space="preserve"><value>Manual</value></data>
+  <data name="{0} · 中心 ({1}, {2}) · {3} × {4} px" xml:space="preserve"><value>{0} · Center ({1}, {2}) · {3} × {4} px</value></data>
+  <data name="尚未绘制" xml:space="preserve"><value>Not drawn</value></data>
+  <data name="IP {0:F2}% · 合格" xml:space="preserve"><value>IP {0:F2}% · In range</value></data>
+  <data name="IP {0:F2}% · 待复核" xml:space="preserve"><value>IP {0:F2}% · Review</value></data>
+  <data name="IP 未知" xml:space="preserve"><value>IP unknown</value></data>
+  <data name="缺少峰值 AD，无法判断光谱饱和度" xml:space="preserve"><value>Peak AD unavailable. Check spectrum saturation.</value></data>
+  <data name="IP {0:F2}% 偏低（要求 30%～95%），请增加积分时间或调整 ND 后重采" xml:space="preserve"><value>IP {0:F2}% is below 30%. Increase integration time or adjust ND and measure again.</value></data>
+  <data name="IP {0:F2}% 偏高（要求 30%～95%），请降低积分时间或调整 ND 后重采" xml:space="preserve"><value>IP {0:F2}% exceeds 95%. Reduce integration time or adjust ND and measure again.</value></data>
+  <data name="相机 · 检查输入" xml:space="preserve"><value>Check camera</value></data>
+  <data name="相机 · 待取图" xml:space="preserve"><value>No image</value></data>
+  <data name="相机 · 手动" xml:space="preserve"><value>Camera · Manual</value></data>
+  <data name="相机 Y  {0:G6}" xml:space="preserve"><value>Camera Y  {0:G6}</value></data>
+  <data name="光谱 · 检查输入" xml:space="preserve"><value>Check spectrum</value></data>
+  <data name="光谱 · 待采集" xml:space="preserve"><value>No spectrum</value></data>
+  <data name="光谱 · 手动" xml:space="preserve"><value>Spectrum · Manual</value></data>
+  <data name="光谱 · 待复核" xml:space="preserve"><value>Review spectrum</value></data>
+  <data name="光谱 Y  {0:G6}" xml:space="preserve"><value>Spectrum Y  {0:G6}</value></data>
+  <data name="选择已有光谱…" xml:space="preserve"><value>Spectrum history…</value></data>
+  <data name="手动绘制" xml:space="preserve"><value>Draw manually</value></data>
+  <data name="相机图像与 POI" xml:space="preserve"><value>Camera image and POI</value></data>
+  <data name="相机取图或导入图像" xml:space="preserve"><value>Capture or import an image</value></data>
+  <data name="上次区域 · ({0}, {1}) · {2} × {3} px" xml:space="preserve"><value>Last POI · ({0}, {1}) · {2} × {3} px</value></data>
+  <data name="已用上次的 POI 重新测量，请核对位置。" xml:space="preserve"><value>Measured the new image at the previous POI. Check its position.</value></data>
+  <data name="上次区域与当前图像不匹配，请重新绘制 POI。" xml:space="preserve"><value>The last region does not fit this image. Draw a new POI.</value></data>
+  <data name="取图或导入后自动应用 POI 模板“{0}”。" xml:space="preserve"><value>POI template “{0}” will be applied on capture or import.</value></data>
+  <data name="图像尺寸相同时将自动使用上次的 POI。" xml:space="preserve"><value>The last POI will be reused if the image dimensions match.</value></data>
+  <data name="Spectrum_CalculateIntegrationTime" xml:space="preserve"><value>Calculate and fill in the integration time once using the current light path. Make sure the path is open.</value></data>
+  <data name="参考跨度 (px)" xml:space="preserve"><value>Reference span (px)</value></data>
+  <data name="标定角度 (°)" xml:space="preserve"><value>Calibration angle (°)</value></data>
+  <data name="FovDist 为标定角度对应的像素跨度，默认 9410。请使用同一相机和镜头的标定值。" xml:space="preserve"><value>FovDist is the pixel span for the calibration angle. The default is 9410. Use values calibrated with the same camera and lens.</value></data>
+  <data name="cameraDegrees 为参考跨度对应的标定角度，默认 74.2°，应大于 0° 且小于 180°。" xml:space="preserve"><value>cameraDegrees is the angle for the reference span. The default is 74.2°. Enter a value greater than 0° and less than 180°.</value></data>
+  <data name="四角模式保持原有计算。轮廓模式测量中心水平和垂直跨度，四个折角清晰时连接相对折角，否则沿两条中心斜线测量。" xml:space="preserve"><value>Four-corner mode uses the original calculation. Contour mode measures horizontal and vertical spans through the center. It connects opposite corners if all four are clear, or measures along the two center diagonals.</value></data>
+  <data name="已移除 {0} 个越界或尺寸无效的测量区域。" xml:space="preserve"><value>Removed {0} measurement regions outside the image or with invalid dimensions.</value></data>
+  <data name="普通模板中，四边形布点达到 10000 点时按整组显示，可整组排序、删除和撤销。" xml:space="preserve"><value>In standard templates, grids of 10,000 or more points are displayed, reordered, deleted and undone as a group.</value></data>
+  <data name="点阵浮层不支持逐点变换，请调整布点参数后重新生成。" xml:space="preserve"><value>Individual points in a grid overlay cannot be transformed. Adjust the grid settings and regenerate it.</value></data>
+  <data name="点阵中的 {0} 超出图像范围，请调整布点区域后重新生成。" xml:space="preserve"><value>Grid point {0} is outside the image. Adjust the grid area and regenerate it.</value></data>
 </root>

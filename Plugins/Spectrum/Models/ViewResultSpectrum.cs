@@ -4,7 +4,6 @@ using ColorVision.Common.MVVM;
 using cvColorVision;
 using Newtonsoft.Json;
 using Spectrum.Data;
-using Spectrum.View;
 using System.ComponentModel;
 using WpfBrush = System.Windows.Media.SolidColorBrush;
 
@@ -101,7 +100,9 @@ namespace Spectrum.Models
             _spectralDatas = null;
             SpectrumRevision++;
 
-            IP = Math.Round(fIp / 65535 * 100, 2).ToString() + "%";
+            double percent = Math.Round(fIp / 65535 * 100, 2);
+            IP = percent.ToString() + "%";
+            IpPercent = double.IsFinite(percent) ? percent : null;
 
             float safeLuminance = GetSafeLuminanceValue(fPh);
             Lv = safeLuminance.ToString();
@@ -496,6 +497,7 @@ namespace Spectrum.Models
         /// </summary>
         [DisplayName("IP")]
         public string IP { get; set; }
+        internal double? IpPercent { get; private set; }
         /// <summary>
         /// 亮度Lv(cd/m2)
         /// 
@@ -702,16 +704,6 @@ namespace Spectrum.Models
             SpectrumTemperatureStatus.FarFromPlanckianLocus => "色温不可用：距黑体轨迹过远（|Duv| > 0.05）",
             _ => "色温不可用：色度无效"
         });
-
-        /// <summary>
-        /// 验证从 C++ 计算传来的相关色温 CCT 和 主波长。
-        /// </summary>
-        public void VerifyCPlusPlusCalculations()
-        {
-            // 用色度坐标验证算出的 CCT
-            double csharpCalculatedCCT = ColorimetryHelper.CalculateCCT(fx, fy);
-            double csharpCalculatedWave = ColorimetryHelper.CalculateDominantWavelength(fx, fy);
-        }
     }
 
 }

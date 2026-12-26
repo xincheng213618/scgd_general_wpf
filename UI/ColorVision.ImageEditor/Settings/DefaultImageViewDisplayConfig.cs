@@ -4,49 +4,10 @@ using System.ComponentModel;
 
 namespace ColorVision.ImageEditor.Settings
 {
-    public class DefaultImageViewDisplayConfig : ViewModelBase, IConfig
+    [ConfigSection("display")]
+    public class DefaultImageViewDisplayConfig : ViewModelBase
     {
-        private static readonly object SyncLock = new();
-        private static DefaultImageViewDisplayConfig? _current;
-
-        public static DefaultImageViewDisplayConfig Current
-        {
-            get
-            {
-                if (ConfigService.Instance != null)
-                {
-                    try
-                    {
-                        var configBacked = ConfigService.Instance.GetRequiredService<DefaultImageViewDisplayConfig>();
-                        lock (SyncLock)
-                        {
-                            _current = configBacked;
-                            return _current;
-                        }
-                    }
-                    catch
-                    {
-                    }
-                }
-
-                lock (SyncLock)
-                {
-                    _current ??= new DefaultImageViewDisplayConfig();
-                    return _current;
-                }
-            }
-        }
-
-        public static void SaveCurrent()
-        {
-            try
-            {
-                ConfigService.Instance?.Save<DefaultImageViewDisplayConfig>();
-            }
-            catch
-            {
-            }
-        }
+        public static DefaultImageViewDisplayConfig Current => ImageViewPreferences.GetGlobal<DefaultImageViewDisplayConfig>();
 
         [DisplayName("最大缩放")]
         [Description("Zoombox 的全局最大缩放倍率。所有 ImageView 默认共用此值。")]

@@ -120,7 +120,7 @@
 
             <!-- Image Preview -->
             <GroupBox Grid.Row="1" Header="{x:Static properties:Resources.ImagePreview}" Margin="0,0,0,10">
-                <Border Background="{DynamicResource CardBackgroundBrush}" CornerRadius="4">
+                <Border Background="{DynamicResource CV.Surface.Control}" CornerRadius="4">
                     <Image x:Name="PreviewImage" Stretch="Uniform" Margin="5"/>
                 </Border>
             </GroupBox>

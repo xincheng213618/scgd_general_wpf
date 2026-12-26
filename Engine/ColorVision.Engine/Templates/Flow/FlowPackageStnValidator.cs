@@ -1,3 +1,4 @@
+using ST.Library.UI.NodeEditor;
 using System;
 using System.Buffers;
 using System.Buffers.Binary;
@@ -13,15 +14,10 @@ namespace ColorVision.Engine.Templates.Flow;
 /// </summary>
 internal static class FlowPackageStnValidator
 {
-    internal const int MaximumStndLength =
-        5 + 160 * 1024 * 1024;
-    internal const int MaximumDecompressedLength =
-        160 * 1024 * 1024;
+    internal const int MaximumStndLength = STNodeConstant.MaximumCanvasBytes;
+    internal const int MaximumDecompressedLength = STNodeConstant.MaximumCanvasBytes;
     private const int MaximumNodeCount = 10_000;
     private const int MaximumConnectionCount = 100_000;
-    private const int MaximumNodeDataLength = 16 * 1024 * 1024;
-    private const long MaximumTotalNodeDataLength =
-        128L * 1024 * 1024;
     private const int CanvasHeaderLength = 16;
     private const int ConnectionDataLength = sizeof(long);
     private const int InflateChunkBytes = 64 * 1024;
@@ -135,7 +131,7 @@ internal static class FlowPackageStnValidator
 
     private static InvalidDataException DecompressedLengthExceeded(int limit)
         => new(limit == MaximumDecompressedLength
-            ? "flow.stn 解压后超过 160 MiB 限制。"
+            ? $"flow.stn 解压后超过 {limit / (1024 * 1024)} MiB 限制。"
             : $"flow.stn 解压后超过 {limit} 字节限制。");
 
     private static void ValidateEnvelope(byte[] stnData)
@@ -194,7 +190,6 @@ internal static class FlowPackageStnValidator
         }
 
         int position = CanvasHeaderLength;
-        long totalNodeDataLength = 0;
         for (int i = 0; i < nodeCount; i++)
         {
             int nodeDataLength = ReadInt32(
@@ -202,17 +197,10 @@ internal static class FlowPackageStnValidator
                 ref position,
                 $"第 {i + 1} 个节点数据长度");
             if (nodeDataLength <= 0
-                || nodeDataLength > MaximumNodeDataLength
                 || nodeDataLength > data.Length - position)
             {
                 throw new InvalidDataException(
                     $"第 {i + 1} 个节点数据长度无效：{nodeDataLength}。");
-            }
-            totalNodeDataLength += nodeDataLength;
-            if (totalNodeDataLength > MaximumTotalNodeDataLength)
-            {
-                throw new InvalidDataException(
-                    "flow.stn 的节点数据总长度超过限制。");
             }
 
             ValidateNodeData(

@@ -2,7 +2,7 @@ using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Documents;
 using ColorVision.ImageEditor.Draw;
-using ColorVision.ImageEditor.Output;
+using ColorVision.ImageEditor.Draw.Special;
 using ColorVision.ImageEditor.Presentation;
 using System.IO;
 using System.Windows;
@@ -14,33 +14,43 @@ namespace ColorVision.UI.Tests;
 
 public sealed class ImageDrawingSurfaceTests
 {
-
     [Fact]
-    public void ImageLayerDoesNotEnterAnnotationSelectionOrUndoHistory()
+    public void GridLinesStayAnchoredToTheImageAndUseTheViewsCalibration() => WpfTestHost.Invoke(() =>
     {
-        WpfTestHost.Invoke(() =>
-        {
-            DrawingImage image = new(new GeometryDrawing(Brushes.White, null, new RectangleGeometry(new Rect(0, 0, 100, 100))));
-            using DrawCanvas surface = new() { Source = image };
-            DrawingVisual annotation = new();
-            using (DrawingContext dc = annotation.RenderOpen()) dc.DrawRectangle(Brushes.Red, null, new Rect(20, 20, 10, 10));
-            surface.AddVisualCommand(annotation);
-            byte[] pixels = Render(surface);
+        using DrawCanvas canvas = new() { Source = new WriteableBitmap(640, 480, 96, 96, PixelFormats.Gray8, null) };
+        Zoombox viewport = new() { Child = canvas };
+        viewport.Measure(new Size(150, 110));
+        viewport.Arrange(new Rect(0, 0, 150, 110));
+        DrawEditorContext context = new(canvas, viewport);
+        using ToolReferenceLine tool = new(context);
+        ReferenceLine line = tool.ReferenceLine;
+        line.Attribute.IsShowLockedText = false;
+        line.Mode = (ReferenceLineMode)5;
+        tool.IsChecked = true;
 
-            Assert.Same(annotation, surface.GetVisual<DrawingVisual>(new Point(25, 25)));
-            Assert.Equal(new[] { annotation }, surface.GetVisuals(new RectangleGeometry(new Rect(-1, -1, 102, 102))));
-            Assert.Equal(255, pixels[(25 * 100 + 25) * 4 + 2]);
-            Assert.Equal(0, pixels[(25 * 100 + 25) * 4 + 1]);
-            surface.Undo();
-            Assert.Empty(surface.Visuals);
-            surface.Redo();
-            Assert.Same(annotation, Assert.Single(surface.Visuals));
-            surface.Clear();
-            Assert.Empty(surface.Visuals);
-            Assert.Same(image, surface.Source);
-            Assert.Equal(255, Render(surface)[(25 * 100 + 25) * 4 + 1]);
-        });
-    }
+        static IEnumerable<Drawing> Leaves(Drawing drawing) =>
+            drawing is DrawingGroup group ? group.Children.SelectMany(Leaves) : [drawing];
+        IEnumerable<LineGeometry> Lines() => Leaves(line.Drawing).OfType<GeometryDrawing>()
+            .Select(drawing => drawing.Geometry).OfType<LineGeometry>();
+        IEnumerable<string> Labels() => Leaves(line.Drawing).OfType<GlyphRunDrawing>()
+            .Select(drawing => new string(drawing.GlyphRun.Characters.ToArray()));
+
+        Assert.Equal(ReferenceLineMode.GridLines, line.Mode);
+        Assert.Contains(Lines(), l => l.StartPoint.X == 40 && l.EndPoint.X == 40);
+        Assert.Contains(Lines(), l => l.StartPoint.Y == 40 && l.EndPoint.Y == 40);
+        viewport.Zoom(new Point(), new Vector(2, 2));
+        viewport.Pan(new Vector(-170, -90));
+        Assert.Contains(Lines(), l => l.StartPoint.X == 100 && l.EndPoint.X == 100);
+        Assert.Contains(Lines(), l => l.StartPoint.Y == 60 && l.EndPoint.Y == 60);
+        Assert.Contains("100", Labels());
+        context.Calibration.ActualLength = 0.5;
+        context.Calibration.IsUsePhysicalUnit = true;
+        Assert.Contains("50", Labels());
+        Assert.DoesNotContain("100", Labels());
+
+        viewport.Pan(new Vector(1000, 0));
+        Assert.Empty(Lines());
+    });
 
     [Theory]
     [InlineData(192, 48, 1.125, 3.0, 1.25, 5.75, 2, 1, 3, 4, false)]
@@ -133,17 +143,5 @@ public sealed class ImageDrawingSurfaceTests
                 Directory.Delete(directory);
             }
         });
-    }
-
-    private static byte[] Render(FrameworkElement element)
-    {
-        element.Measure(new Size(100, 100));
-        element.Arrange(new Rect(0, 0, 100, 100));
-        element.UpdateLayout();
-        RenderTargetBitmap target = new(100, 100, 96, 96, PixelFormats.Pbgra32);
-        target.Render(element);
-        byte[] pixels = new byte[100 * 100 * 4];
-        target.CopyPixels(pixels, 100 * 4, 0);
-        return pixels;
     }
 }

@@ -5,13 +5,11 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -29,6 +27,7 @@ public partial class GenericQueryWindow : Window
     private readonly List<GenericQueryConditionEditor> _editors = [];
     private QueryCondition? _dateCondition;
     private bool _loading;
+    private bool _emptyResult;
     private bool _busy;
     private bool _closed;
 
@@ -66,7 +65,7 @@ public partial class GenericQueryWindow : Window
         var area = System.Windows.Forms.Screen.FromHandle(handle).WorkingArea;
         var scale = VisualTreeHelper.GetDpi(this).DpiScaleY;
         MaxHeight = Math.Max(MinHeight, area.Height / scale - 24);
-        // Expanding the preview must keep the footer reachable on the owner's monitor.
+        // Expanding the SQL section must keep the footer reachable on the owner's monitor.
         if (IsLoaded && sizeInfo.NewSize.Height > sizeInfo.PreviousSize.Height && Top + ActualHeight > area.Bottom / scale)
             Top = Math.Max(area.Top / scale, area.Bottom / scale - ActualHeight - 12);
     }
@@ -359,47 +358,15 @@ public partial class GenericQueryWindow : Window
         UpdateActions();
         var summary = new List<string> { string.Format(Labels.DB_ResultSummary, result.ResultCount) };
         if (result.ResultCount >= GenericQueryBase.QueryConfig.Count) summary.Add(Labels.DB_LimitReached);
-        if (result.PreviewRows.Count < result.ResultCount) summary.Add(string.Format(Labels.DB_PreviewLimit, result.PreviewRows.Count));
         summary.Add($"{result.Elapsed.TotalMilliseconds:N0} ms");
         ResultSummary.Text = string.Join("   ·   ", summary);
         ResultSummary.ToolTip = ResultSummary.Text;
         SqlText.Text = result.Sql;
         SqlToggle.IsChecked = false;
-        PreviewColumns.Columns.Clear();
-        for (int i = 0; i < _view.PreviewFields.Count; i++)
-        {
-            var property = _view.PreviewFields[i];
-            PreviewColumns.Columns.Add(new GridViewColumn
-            {
-                Header = GetDisplayName(property),
-                DisplayMemberBinding = new Binding($"[{i}]") { Mode = BindingMode.OneWay }
-            });
-        }
-        PreviewList.ItemsSource = result.PreviewRows.Select(row => _view.PreviewFields.Select(p => PreviewValue(p, row)).ToArray()).ToArray();
-        ResizeColumns();
+        _emptyResult = result.ResultCount == 0;
         ResultsPanel.Visibility = Visibility.Visible;
-        MinHeight = Math.Min(430, MaxHeight);
         CloseButton.Content = Labels.DB_BackToResults;
         UpdateResultView();
-    }
-
-    private static string PreviewValue(PropertyInfo property, object row)
-    {
-        try { return GenericQueryView.FormatValue(property.GetValue(row)); }
-        catch (TargetInvocationException) { return "—"; }
-    }
-
-    private void PreviewList_SizeChanged(object sender, SizeChangedEventArgs e) => ResizeColumns();
-
-    private void ResizeColumns()
-    {
-        var columns = PreviewColumns.Columns;
-        if (columns.Count == 0) return;
-        double available = PreviewList.ActualWidth - SystemParameters.VerticalScrollBarWidth - 8;
-        double Weight(PropertyInfo p) => p.Name == nameof(IEntity.Id) ? 0.65 : p == _view.DateField ? 1.8 : 1;
-        double unit = available / _view.PreviewFields.Sum(Weight);
-        for (int i = 0; i < columns.Count; i++)
-            columns[i].Width = Math.Floor(Math.Max(unit, 98) * Weight(_view.PreviewFields[i]));
     }
 
     private void SqlToggle_Changed(object sender, RoutedEventArgs e) => UpdateResultView();
@@ -407,18 +374,14 @@ public partial class GenericQueryWindow : Window
     private void UpdateResultView()
     {
         bool sql = SqlToggle.IsChecked == true;
-        bool empty = PreviewList.Items.Count == 0;
-        PreviewList.Visibility = !sql && !empty ? Visibility.Visible : Visibility.Collapsed;
-        EmptyResults.Visibility = !sql && empty ? Visibility.Visible : Visibility.Collapsed;
+        EmptyResults.Visibility = !sql && _emptyResult ? Visibility.Visible : Visibility.Collapsed;
         SqlText.Visibility = sql ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void HideResults()
     {
-        PreviewList.ItemsSource = null;
         SqlText.Clear();
         ResultsPanel.Visibility = Visibility.Collapsed;
-        MinHeight = 245;
         CloseButton.Content = Labels.DB_Close;
     }
 

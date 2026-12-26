@@ -1,3 +1,4 @@
+using ColorVision.UI.ServiceHost;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
@@ -12,6 +13,12 @@ namespace ColorVision.ServiceHost
         public static ServiceHostRuntimeIntegrity Unavailable { get; } = new();
 
         public bool CanEvaluate { get; init; }
+
+        internal Version? PackageVersion { get; init; }
+
+        internal Version? InstalledVersion { get; init; }
+
+        internal bool UsesNewerInstalledVersion => PackageVersion != null && InstalledVersion > PackageVersion;
 
         public IReadOnlyList<string> ExpectedFiles { get; init; } = Array.Empty<string>();
 
@@ -42,44 +49,61 @@ namespace ColorVision.ServiceHost
 
         internal static ServiceHostRuntimeIntegrity Inspect(string packageDirectory, string installedDirectory)
         {
+            Version? installedVersion = ServiceHostProtocol.GetExecutableVersion(Path.Combine(installedDirectory, ServiceHostProtocol.ExecutableName));
             if (string.IsNullOrWhiteSpace(packageDirectory) || !Directory.Exists(packageDirectory))
-                return ServiceHostRuntimeIntegrity.Unavailable;
+                return new ServiceHostRuntimeIntegrity { InstalledVersion = installedVersion };
 
-            HashSet<string> expectedFiles = new(StringComparer.OrdinalIgnoreCase);
-            foreach (string coreFile in CoreFiles)
-                expectedFiles.Add(coreFile);
+            Version? packageVersion = ServiceHostProtocol.GetExecutableVersion(Path.Combine(packageDirectory, ServiceHostProtocol.ExecutableName));
+            bool installedIsNewer = packageVersion != null && installedVersion > packageVersion;
 
+            HashSet<string> packageFiles = new(CoreFiles, StringComparer.OrdinalIgnoreCase);
             foreach (string packageFile in Directory.EnumerateFiles(packageDirectory, "*", SearchOption.AllDirectories))
             {
                 string relativePath = Path.GetRelativePath(packageDirectory, packageFile);
                 if (!string.Equals(Path.GetExtension(relativePath), ".pdb", StringComparison.OrdinalIgnoreCase))
-                    expectedFiles.Add(NormalizeRelativePath(relativePath));
+                    packageFiles.Add(NormalizeRelativePath(relativePath));
             }
 
-            string dependencyFile = Path.Combine(packageDirectory, "ColorVisionServiceHost.deps.json");
-            foreach (string dependencyPath in ReadDependencyAssets(dependencyFile))
-                expectedFiles.Add(dependencyPath);
+            packageFiles.UnionWith(ReadDependencyAssets(ReadTargets(packageDirectory)));
+            string[] missingPackageFiles = packageFiles
+                .Where(path => !File.Exists(CombineUnderRoot(packageDirectory, path)))
+                .OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray();
+
+            // An older desktop package is not a content manifest for a newer machine-wide service.
+            HashSet<string> expectedFiles = packageFiles;
+            List<string> mismatchedInstalledFiles = [];
+            if (installedIsNewer)
+            {
+                expectedFiles = new(CoreFiles, StringComparer.OrdinalIgnoreCase);
+                expectedFiles.UnionWith(packageFiles.Where(path => path.StartsWith(@"Tasks\", StringComparison.OrdinalIgnoreCase)));
+                JObject? targets = ReadTargets(installedDirectory);
+                expectedFiles.UnionWith(ReadDependencyAssets(targets));
+                string assembly = Path.Combine(installedDirectory, "ColorVisionServiceHost.dll");
+                if (File.Exists(assembly) && ServiceHostProtocol.GetExecutableVersion(assembly) != installedVersion)
+                    mismatchedInstalledFiles.Add("ColorVisionServiceHost.dll");
+                if (File.Exists(Path.Combine(installedDirectory, "ColorVisionServiceHost.deps.json"))
+                    && targets?.Values().OfType<JObject>().Any(target =>
+                        target[$"ColorVisionServiceHost/{installedVersion}"]?["runtime"]?["ColorVisionServiceHost.dll"] != null) != true)
+                    mismatchedInstalledFiles.Add("ColorVisionServiceHost.deps.json");
+            }
 
             string[] orderedExpectedFiles = expectedFiles.OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray();
-            string[] missingPackageFiles = orderedExpectedFiles
-                .Where(relativePath => !File.Exists(CombineUnderRoot(packageDirectory, relativePath)))
-                .ToArray();
-            string[] missingInstalledFiles = orderedExpectedFiles
-                .Where(relativePath => !File.Exists(CombineUnderRoot(installedDirectory, relativePath)))
-                .ToArray();
-
-            HashSet<string> missingInstalledSet = new(missingInstalledFiles, StringComparer.OrdinalIgnoreCase);
-            string[] mismatchedInstalledFiles = orderedExpectedFiles
-                .Where(relativePath => !missingInstalledSet.Contains(relativePath))
-                .Where(relativePath => File.Exists(CombineUnderRoot(packageDirectory, relativePath)))
-                .Where(relativePath => !FilesMatch(
-                    CombineUnderRoot(packageDirectory, relativePath),
-                    CombineUnderRoot(installedDirectory, relativePath)))
-                .ToArray();
+            List<string> missingInstalledFiles = [];
+            foreach (string relativePath in orderedExpectedFiles)
+            {
+                string installedFile = CombineUnderRoot(installedDirectory, relativePath);
+                if (!File.Exists(installedFile))
+                    missingInstalledFiles.Add(relativePath);
+                else if (!installedIsNewer && !missingPackageFiles.Contains(relativePath, StringComparer.OrdinalIgnoreCase)
+                    && !FilesMatch(CombineUnderRoot(packageDirectory, relativePath), installedFile))
+                    mismatchedInstalledFiles.Add(relativePath);
+            }
 
             return new ServiceHostRuntimeIntegrity
             {
                 CanEvaluate = true,
+                PackageVersion = packageVersion,
+                InstalledVersion = installedVersion,
                 ExpectedFiles = orderedExpectedFiles,
                 MissingPackageFiles = missingPackageFiles,
                 MissingInstalledFiles = missingInstalledFiles,
@@ -87,22 +111,25 @@ namespace ColorVision.ServiceHost
             };
         }
 
-        private static IEnumerable<string> ReadDependencyAssets(string dependencyFile)
+        private static JObject? ReadTargets(string directory)
         {
+            string dependencyFile = Path.Combine(directory, "ColorVisionServiceHost.deps.json");
             if (!File.Exists(dependencyFile))
-                yield break;
+                return null;
 
-            JObject root;
             try
             {
-                root = JObject.Parse(File.ReadAllText(dependencyFile));
+                return JObject.Parse(File.ReadAllText(dependencyFile))["targets"] as JObject;
             }
             catch
             {
-                yield break;
+                return null;
             }
+        }
 
-            if (root["targets"] is not JObject targets)
+        private static IEnumerable<string> ReadDependencyAssets(JObject? targets)
+        {
+            if (targets == null)
                 yield break;
 
             foreach (JObject target in targets.Properties().Select(property => property.Value).OfType<JObject>())

@@ -12,14 +12,11 @@ namespace ColorVision.UI
         private static readonly object _locker = new();
         public static ConfigSettingManager GetInstance() { lock (_locker) { return _instance ??= new ConfigSettingManager(); } }
 
-        private readonly AssemblyHandler _assemblies;
+        private readonly AssemblyHandler _assemblies = AssemblyHandler.Instance;
         private long _invalidation;
         private volatile SettingsSnapshot? _snapshot;
         private readonly record struct VersionKey(long Modules, long Configuration, long Invalidation);
         private sealed record SettingsSnapshot(VersionKey Version, List<ConfigSettingMetadata> Items);
-
-        public ConfigSettingManager() : this(AssemblyHandler.Instance) { }
-        internal ConfigSettingManager(AssemblyHandler assemblies) => _assemblies = assemblies;
 
         private VersionKey CurrentVersion => new(_assemblies.DiscoveryVersion, ConfigService.Revision, Volatile.Read(ref _invalidation));
 

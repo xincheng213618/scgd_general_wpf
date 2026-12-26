@@ -17,16 +17,6 @@
             <Setter Property="Margin" Value="0,0,4,0"/>
             <Setter Property="FontSize" Value="12"/>
         </Style>
-        <Style x:Key="TemplateCheck" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
-            <Setter Property="Visibility" Value="Hidden"/>
-            <Setter Property="HorizontalAlignment" Value="Left"/>
-            <Setter Property="VerticalAlignment" Value="Top"/>
-            <Setter Property="Margin" Value="2"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsMouseOver,RelativeSource={RelativeSource AncestorType=ListViewItem}}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
-                <Trigger Property="IsChecked" Value="True"><Setter Property="Visibility" Value="Visible"/></Trigger>
-            </Style.Triggers>
-        </Style>
         <DataTemplate x:Key="TemplateName">
             <Grid>
                 <TextBlock Text="{Binding Key}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Key}"
@@ -67,8 +57,8 @@
         </Style>
         <ControlTemplate x:Key="TileChrome" TargetType="ListViewItem">
             <Grid>
-                <Border x:Name="SelectionFill" Background="{DynamicResource PrimaryBrush}" Opacity="0" CornerRadius="2"/>
-                <Border x:Name="SelectionOutline" BorderBrush="{DynamicResource PrimaryBrush}" BorderThickness="1" Opacity="0" CornerRadius="2"/>
+                <Border x:Name="SelectionFill" Background="{DynamicResource GlobalTextBrush}" Opacity="0" CornerRadius="2"/>
+                <Border x:Name="HoverFill" Background="{DynamicResource GlobalTextBrush}" Opacity="0" CornerRadius="2"/>
                 <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Stretch"/>
                 <Border x:Name="SwapBadge" Visibility="Collapsed" Background="{DynamicResource PrimaryBrush}" CornerRadius="2"
                         HorizontalAlignment="Right" VerticalAlignment="Top" Margin="2" Padding="4,2" IsHitTestVisible="False">
@@ -76,23 +66,17 @@
                 </Border>
             </Grid>
             <ControlTemplate.Triggers>
-                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="SelectionFill" Property="Opacity" Value="0.08"/></Trigger>
-                <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                    <Setter TargetName="SelectionFill" Property="Opacity" Value="0.2"/>
-                    <Setter TargetName="SelectionOutline" Property="Opacity" Value="0.65"/>
-                </DataTrigger>
-                <Trigger Property="IsSelected" Value="True">
-                    <Setter TargetName="SelectionFill" Property="Opacity" Value="0.2"/>
-                    <Setter TargetName="SelectionOutline" Property="Opacity" Value="0.65"/>
-                </Trigger>
-                <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="SelectionOutline" Property="Opacity" Value="1"/></Trigger>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="HoverFill" Property="Opacity" Value="0.07"/></Trigger>
+                <Trigger Property="IsSelected" Value="True"><Setter TargetName="SelectionFill" Property="Opacity" Value="0.16"/></Trigger>
                 <Trigger Property="Tag" Value="SwapTarget"><Setter TargetName="SwapBadge" Property="Visibility" Value="Visible"/></Trigger>
             </ControlTemplate.Triggers>
         </ControlTemplate>
         <Style x:Key="TemplateTileItem" TargetType="ListViewItem" BasedOn="{StaticResource BrowserItem}">
             <Setter Property="Width" Value="{Binding TileWidth,RelativeSource={RelativeSource AncestorType=local:TemplateBrowserWindow}}"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
             <Setter Property="Margin" Value="2"/>
             <Setter Property="Padding" Value="5"/>
+            <Setter Property="FocusVisualStyle" Value="{DynamicResource {x:Static SystemParameters.FocusVisualStyleKey}}"/>
             <Setter Property="Template" Value="{StaticResource TileChrome}"/>
         </Style>
         <Style x:Key="TemplateRowItem" TargetType="ListViewItem" BasedOn="{StaticResource BrowserItem}">
@@ -126,7 +110,9 @@
             <GridViewColumn Header="{x:Static properties:Resources.Name}" Width="420" CellTemplate="{StaticResource TemplateName}"/>
             <GridViewColumn Header="{engine:EngineLang 日期}" Width="150" DisplayMemberBinding="{Binding Date,StringFormat=yyyy/MM/dd HH:mm}"/>
         </GridView>
-        <ItemsPanelTemplate x:Key="TemplateTilePanel"><WrapPanel/></ItemsPanelTemplate>
+        <ItemsPanelTemplate x:Key="TemplateTilePanel">
+            <UniformGrid VerticalAlignment="Top" Columns="{Binding TileColumns,RelativeSource={RelativeSource AncestorType=local:TemplateBrowserWindow}}"/>
+        </ItemsPanelTemplate>
         <ItemsPanelTemplate x:Key="TemplateGroupPanel"><StackPanel/></ItemsPanelTemplate>
         <GroupStyle x:Key="TemplateGroupStyle">
             <GroupStyle.ContainerStyle>
@@ -172,7 +158,7 @@
                                             <TextBlock Text="{Binding ItemCount,StringFormat= ({0})}" FontSize="11" Opacity="0.5" Margin="4,0,0,0"/>
                                         </StackPanel>
                                     </Expander.Header>
-                                    <ItemsPresenter Margin="3,3,0,0"/>
+                                    <ItemsPresenter Margin="0,3,0,0"/>
                                 </Expander>
                             </ControlTemplate>
                         </Setter.Value>
@@ -189,10 +175,7 @@
         </ControlTemplate>
         <DataTemplate x:Key="FlowTile">
             <StackPanel>
-                <Grid Height="{Binding CoverHeight,RelativeSource={RelativeSource AncestorType=local:TemplateBrowserWindow}}">
-                    <flow:FlowTemplateCover Flow="{Binding Value}"/>
-                    <CheckBox IsChecked="{Binding IsSelected}" Style="{StaticResource TemplateCheck}" ToolTip="{x:Static properties:Resources.Choice}"/>
-                </Grid>
+                <flow:FlowTemplateCover Flow="{Binding Value}" Height="{Binding CoverHeight,RelativeSource={RelativeSource AncestorType=local:TemplateBrowserWindow}}"/>
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TemplateTileName}" HorizontalContentAlignment="Stretch" Margin="0,5,0,0"/>
             </StackPanel>
         </DataTemplate>
@@ -216,7 +199,6 @@
             <StackPanel>
                 <Grid Height="{Binding CoverHeight,RelativeSource={RelativeSource AncestorType=local:TemplateBrowserWindow}}">
                     <ContentControl Content="{Binding}" ContentTemplate="{StaticResource PoiSymbol}" HorizontalAlignment="Center" Margin="3"/>
-                    <CheckBox IsChecked="{Binding IsSelected}" Style="{StaticResource TemplateCheck}" ToolTip="{x:Static properties:Resources.Choice}"/>
                 </Grid>
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TemplateTileName}" HorizontalContentAlignment="Stretch" Margin="0,5,0,0"/>
             </StackPanel>
@@ -224,14 +206,12 @@
         <DataTemplate x:Key="SmallFlowTile">
             <Grid Height="26"><Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <flow:FlowTemplateCover Flow="{Binding Value}" Height="23" Margin="0,0,5,0"/>
-                <CheckBox IsChecked="{Binding IsSelected}" Style="{StaticResource TemplateCheck}" ToolTip="{x:Static properties:Resources.Choice}"/>
                 <ContentControl Grid.Column="1" Content="{Binding}" ContentTemplate="{StaticResource TemplateName}" HorizontalContentAlignment="Stretch" VerticalAlignment="Center"/>
             </Grid>
         </DataTemplate>
         <DataTemplate x:Key="SmallPoiTile">
             <Grid Height="26"><Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <ContentControl Content="{Binding}" ContentTemplate="{StaticResource PoiSymbol}" Width="22" Height="22" Margin="0,0,5,0"/>
-                <CheckBox IsChecked="{Binding IsSelected}" Style="{StaticResource TemplateCheck}" ToolTip="{x:Static properties:Resources.Choice}"/>
                 <ContentControl Grid.Column="1" Content="{Binding}" ContentTemplate="{StaticResource TemplateName}" HorizontalContentAlignment="Stretch" VerticalAlignment="Center"/>
             </Grid>
         </DataTemplate>

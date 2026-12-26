@@ -72,23 +72,14 @@ namespace ColorVision.Copilot
         public static readonly TimeSpan DefaultStreamingUpdateTimeout =
             TimeSpan.FromSeconds(CopilotProfileConfig.DefaultStreamingInactivityTimeoutSeconds);
 
-        public static CopilotProviderInactivityTimeouts Resolve(
-            CopilotProfileConfig profile,
-            TimeSpan? firstResponseTimeoutOverride = null,
-            TimeSpan? streamingUpdateTimeoutOverride = null)
+        public static CopilotProviderInactivityTimeouts Resolve(CopilotProfileConfig profile)
         {
             ArgumentNullException.ThrowIfNull(profile);
-            var firstResponseTimeout =
-                firstResponseTimeoutOverride
-                ?? profile.EffectiveFirstContentTimeout;
-            var streamingUpdateTimeout =
-                streamingUpdateTimeoutOverride
-                ?? profile.EffectiveStreamingInactivityTimeout;
-            ValidateTimeout(firstResponseTimeout, nameof(firstResponseTimeoutOverride));
-            ValidateTimeout(streamingUpdateTimeout, nameof(streamingUpdateTimeoutOverride));
-            return new CopilotProviderInactivityTimeouts(
-                firstResponseTimeout,
-                streamingUpdateTimeout);
+            var firstResponseTimeout = profile.EffectiveFirstContentTimeout;
+            var streamingUpdateTimeout = profile.EffectiveStreamingInactivityTimeout;
+            ValidateTimeout(firstResponseTimeout, nameof(profile.EffectiveFirstContentTimeout));
+            ValidateTimeout(streamingUpdateTimeout, nameof(profile.EffectiveStreamingInactivityTimeout));
+            return new CopilotProviderInactivityTimeouts(firstResponseTimeout, streamingUpdateTimeout);
         }
 
         public static void ValidateTimeout(TimeSpan timeout, string parameterName)

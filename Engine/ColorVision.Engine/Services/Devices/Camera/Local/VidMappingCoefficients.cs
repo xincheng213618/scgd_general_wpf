@@ -30,7 +30,9 @@ internal readonly record struct VidMappingCoefficients(double A, double B, doubl
         return position > boundary ? (boundary + 1, int.MaxValue) : (int.MinValue, boundary);
     }
 
-    internal static double Evaluate(JObject mapping, int position)
+    internal static double Evaluate(JObject mapping, int position) => At(mapping, position).Evaluate(position);
+
+    internal static VidMappingCoefficients At(JObject mapping, int position)
     {
         JToken coefficients = mapping;
         if (mapping["VidNewVision"] is JObject split)
@@ -38,7 +40,7 @@ internal readonly record struct VidMappingCoefficients(double A, double B, doubl
             int boundary = ReadBoundary(split);
             coefficients = split[position > boundary ? "longSighted" : "shortSighted"] ?? throw new FormatException("缺少 VID 分段系数。");
         }
-        return Read(coefficients).Evaluate(position);
+        return Read(coefficients);
     }
 
     internal static int? FindFirstPosition(JObject mapping, double vid, int minimum, int maximum)

@@ -736,8 +736,10 @@ class AccessAnalyticsApiTests(unittest.TestCase):
         marketplace_app.app.config["TESTING"] = True
         marketplace_app.init_db()
         self.client = marketplace_app.app.test_client()
+        self.recorder = marketplace_app._ctx.access_recorder
 
     def tearDown(self):
+        self.assertTrue(self.recorder.flush(), self.recorder.status())
         marketplace_app.STORAGE = self.original_storage
         marketplace_app.DB_PATH = self.original_db_path
         marketplace_app.CONFIG = self.original_config
@@ -773,6 +775,7 @@ class AccessAnalyticsApiTests(unittest.TestCase):
             excluded_response = self.client.get(excluded_path)
             excluded_response.close()
 
+        self.assertTrue(self.recorder.flush(), self.recorder.status())
         traffic = self.client.get(
             "/api/admin/stats/traffic?days=1&limit=10",
             headers=self._basic_auth(),
@@ -856,6 +859,7 @@ class AccessAnalyticsApiTests(unittest.TestCase):
         self.assertEqual(invalid.status_code, 400)
         self.assertEqual(foreign.status_code, 403)
 
+        self.assertTrue(self.recorder.flush(), self.recorder.status())
         traffic = self.client.get(
             "/api/admin/stats/traffic?days=1&limit=10",
             headers=self._basic_auth(),
@@ -928,6 +932,7 @@ class AccessAnalyticsApiTests(unittest.TestCase):
 
     def test_stats_overview_preserves_fields_and_adds_today_traffic(self):
         self.client.get("/api/plugins")
+        self.assertTrue(self.recorder.flush(), self.recorder.status())
         response = self.client.get(
             "/api/admin/stats/overview",
             headers=self._basic_auth(),
@@ -990,6 +995,7 @@ class AccessAnalyticsApiTests(unittest.TestCase):
         marketplace_app.DB_PATH = second_db_path
         marketplace_app.init_db()
         self.client.get("/api/plugins?database=second")
+        self.assertTrue(self.recorder.flush(), self.recorder.status())
 
         counts = []
         for path in (first_db_path, second_db_path):

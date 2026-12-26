@@ -7,7 +7,7 @@
         mc:Ignorable="d"
         Title="{x:Static properties:Resources.SendFeedback}"
         Background="{DynamicResource GlobalBackground}"
-        Height="540" Width="700"
+        Height="590" Width="730"
         MinHeight="460" MinWidth="620"
         WindowStartupLocation="CenterOwner"
         ResizeMode="CanResize"
@@ -119,28 +119,45 @@
                     <ComboBox x:Name="PendingDrafts" DisplayMemberPath="Label"
                               AutomationProperties.Name="{x:Static properties:Resources.FeedbackRestore}"/>
                 </DockPanel>
-                <TextBlock x:Name="MessageLabel"
-                           Text="{x:Static properties:Resources.FeedbackMessageLabel}"
-                           Style="{StaticResource FeedbackSectionTitleStyle}"/>
+                <DockPanel>
+                    <TextBlock x:Name="MessageCountText" DockPanel.Dock="Right" Style="{StaticResource FeedbackSecondaryTextBlockStyle}"/>
+                    <TextBlock x:Name="MessageLabel"
+                               Text="{x:Static properties:Resources.FeedbackMessageLabel}"
+                               Style="{StaticResource FeedbackSectionTitleStyle}"/>
+                </DockPanel>
                 <TextBlock Text="{x:Static properties:Resources.FeedbackMessageHint}"
                            Margin="0,4,0,8"
                            Style="{StaticResource FeedbackSecondaryTextBlockStyle}"/>
                 <Border Style="{StaticResource FeedbackSectionBorderStyle}" Margin="0,0,0,14">
-                    <TextBox x:Name="MessageTextBox"
-                             AutomationProperties.LabeledBy="{Binding ElementName=MessageLabel}"
-                             AcceptsReturn="True"
-                             Background="Transparent"
-                             BorderThickness="0"
-                             MinHeight="72"
-                             MaxHeight="136"
-                             Padding="0"
-                             Text="{x:Static properties:Resources.FeedbackPlaceholder}"
-                             TextWrapping="Wrap"
-                             VerticalContentAlignment="Top"
-                             VerticalScrollBarVisibility="Auto"
-                             Foreground="{DynamicResource SecondaryTextBrush}"
-                             GotFocus="MessageTextBox_GotFocus"
-                             LostFocus="MessageTextBox_LostFocus"/>
+                    <Grid>
+                        <TextBox x:Name="MessageTextBox"
+                                 AutomationProperties.LabeledBy="{Binding ElementName=MessageLabel}"
+                                 AutomationProperties.HelpText="{x:Static properties:Resources.FeedbackMessageHint}"
+                                 AcceptsReturn="True"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 MinHeight="72"
+                                 MaxHeight="136"
+                                 Padding="0"
+                                 TextWrapping="Wrap"
+                                 VerticalContentAlignment="Top"
+                                 VerticalScrollBarVisibility="Auto"
+                                 Foreground="{DynamicResource GlobalTextBrush}"/>
+                        <TextBlock IsHitTestVisible="False" VerticalAlignment="Top" Margin="3,1,0,0"
+                                   Text="{x:Static properties:Resources.FeedbackPlaceholder}"
+                                   Foreground="{DynamicResource SecondaryTextBrush}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text, ElementName=MessageTextBox}" Value="">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
                 </Border>
 
                 <Grid>
@@ -152,7 +169,7 @@
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="{x:Static properties:Resources.Attachments}"
                                    Style="{StaticResource FeedbackSectionTitleStyle}"/>
-                        <TextBlock Text="{Binding Items.Count, ElementName=AttachmentsList, StringFormat='({0})'}"
+                        <TextBlock x:Name="AttachmentCountText"
                                    Margin="8,0,0,0"
                                    Style="{StaticResource FeedbackSecondaryTextBlockStyle}"/>
                     </StackPanel>
@@ -229,7 +246,14 @@
                     <Button x:Name="PackLogsButton" Grid.Column="2"
                             Content="{x:Static properties:Resources.PackLogs}" Click="PackLogs_Click" Padding="12,5"/>
                 </Grid>
-                <TextBlock x:Name="DiagnosticsHintText" Margin="0,6,0,8" Style="{StaticResource FeedbackSecondaryTextBlockStyle}"/>
+                <DockPanel Margin="0,6,0,8">
+                    <Button x:Name="ReviewPackageButton" DockPanel.Dock="Right" Visibility="Collapsed"
+                            Content="{x:Static properties:Resources.FeedbackReviewPackage}"
+                            Click="ReviewPackage_Click" Padding="10,4" Margin="8,0,0,0"/>
+                    <TextBlock x:Name="DiagnosticsWarningIcon" FontFamily="Segoe MDL2 Assets" Text="&#xE7BA;"
+                               Visibility="Collapsed" Margin="0,0,6,0" Foreground="{DynamicResource WarningBrush}"/>
+                    <TextBlock x:Name="DiagnosticsHintText" Style="{StaticResource FeedbackSecondaryTextBlockStyle}"/>
+                </DockPanel>
                 <WrapPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
                         <TextBlock Text="{x:Static properties:Resources.FeedbackLogRange}" Margin="0,0,8,0"/>
@@ -242,7 +266,9 @@
                             Click="OpenLogFolders_Click" Padding="10,4" Margin="0,0,8,4"/>
                     <Button x:Name="ClearDiagnosticsButton" Content="{x:Static properties:Resources.ClearDiagnostics}"
                             ToolTip="{x:Static properties:Resources.FeedbackCleanupSourcesHint}"
-                            Click="ClearDiagnostics_Click" Padding="10,4" Margin="0,0,0,4"/>
+                            Click="ClearDiagnostics_Click" Padding="10,4" Margin="0,0,12,4"/>
+                    <CheckBox x:Name="ReviewBeforeSendCheckBox" VerticalAlignment="Center" Margin="0,0,0,4"
+                              Content="{x:Static properties:Resources.FeedbackReviewBeforeSend}"/>
                 </WrapPanel>
             </StackPanel>
         </Border>
@@ -282,5 +308,38 @@
                 </StackPanel>
             </Grid>
         </Border>
+
+        <StackPanel x:Name="ReceiptPanel" Grid.RowSpan="3" VerticalAlignment="Center" MaxWidth="540" Visibility="Collapsed">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="22" Text="&#xE73E;" Margin="0,0,10,0"
+                           Foreground="{DynamicResource SuccessBrush}"/>
+                <TextBlock Text="{x:Static properties:Resources.FeedbackSent}" FontSize="18" FontWeight="SemiBold"
+                           AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
+            <TextBlock x:Name="ReceiptDetailsText" HorizontalAlignment="Center" Margin="0,8,0,22"
+                       Style="{StaticResource FeedbackSecondaryTextBlockStyle}"/>
+            <Border Style="{StaticResource FeedbackSectionBorderStyle}" Padding="16">
+                <StackPanel>
+                    <TextBlock Text="{x:Static properties:Resources.FeedbackReceiptId}" FontWeight="SemiBold"/>
+                    <DockPanel Margin="0,8,0,0">
+                        <Button DockPanel.Dock="Right" Content="{x:Static properties:Resources.FeedbackCopyReceipt}"
+                                Click="CopyReceipt_Click" Padding="12,6" Margin="10,0,0,0"/>
+                        <TextBox x:Name="ReceiptIdText" IsReadOnly="True" FontFamily="Consolas" FontSize="15" Padding="6,4"
+                                 AutomationProperties.Name="{x:Static properties:Resources.FeedbackReceiptId}"/>
+                    </DockPanel>
+                    <TextBlock x:Name="ReceiptCopyStatus" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"
+                               Text="{x:Static properties:Resources.FeedbackReceiptHint}" Style="{StaticResource FeedbackSecondaryTextBlockStyle}"/>
+                </StackPanel>
+            </Border>
+            <DockPanel Margin="0,14,0,0">
+                <Button x:Name="ReceiptReviewButton" DockPanel.Dock="Right" Visibility="Collapsed"
+                        Content="{x:Static properties:Resources.FeedbackReviewPackage}"
+                        Click="ReviewPackage_Click" Padding="10,4" Margin="8,0,0,0"/>
+                <TextBlock x:Name="ReceiptPackageText" Style="{StaticResource FeedbackSecondaryTextBlockStyle}"/>
+            </DockPanel>
+            <Button x:Name="ReceiptDoneButton" HorizontalAlignment="Center" Margin="0,24,0,0" Padding="28,7"
+                    IsDefault="True" IsCancel="True" Content="{x:Static properties:Resources.Finish}" Click="Cancel_Click"
+                    Foreground="White" Background="{DynamicResource PrimaryBrush}" BorderBrush="{DynamicResource PrimaryBrush}"/>
+        </StackPanel>
     </Grid>
 </Window>

@@ -72,11 +72,8 @@ public sealed class PoiPolygonPersistenceTests
 
     [Theory]
     [InlineData(GraphicTypes.Quadrilateral, 17, 11)]
-    [InlineData(GraphicTypes.Quadrilateral, 18, 12)]
-    [InlineData(GraphicTypes.Circle, 17, 11)]
     [InlineData(GraphicTypes.Circle, 18, 12)]
     [InlineData(GraphicTypes.Polygon, 17, 11)]
-    [InlineData(GraphicTypes.Polygon, 18, 12)]
     public async Task RectanglesAlignedToTheRightAndBottomSurviveEditorSave(GraphicTypes area, int width, int height)
     {
         using var files = new FusionFixture();

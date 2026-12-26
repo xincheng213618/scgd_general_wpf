@@ -108,9 +108,16 @@ namespace Spectrum
         public AutoDarkControlMode ControlMode
         {
             get => _ControlMode;
-            set { _ControlMode = value; OnPropertyChanged(); }
+            set { if (SetProperty(ref _ControlMode, value)) OnPropertyChanged(nameof(UseFilterWheel)); }
         }
         private AutoDarkControlMode _ControlMode = AutoDarkControlMode.Shutter;
+
+        [JsonIgnore, Browsable(false)]
+        public bool UseFilterWheel
+        {
+            get => ControlMode == AutoDarkControlMode.FilterWheel;
+            set => ControlMode = value ? AutoDarkControlMode.FilterWheel : AutoDarkControlMode.Shutter;
+        }
 
         [DisplayName("FilterWheelDarkPosition")]
         [PropertyVisibility(nameof(ControlMode), AutoDarkControlMode.FilterWheel)]

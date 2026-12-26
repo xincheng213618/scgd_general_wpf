@@ -50,7 +50,7 @@ internal sealed class LocalServiceAlgorithmExecution : FlowLocalExecution
             && ServiceAlgorithmLibrary.TryOpen() != null;
     }
 
-    internal static bool HasLocalImageSource(Algorithm2InNode node)
+    internal static bool HasLocalImageSource(CVBaseServerNode node)
     {
         // Follow IN_IMG only. A saved multi-row timer forwards each input to its own output.
         var input = node.GetAllInputOptions().FirstOrDefault();

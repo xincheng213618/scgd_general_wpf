@@ -30,6 +30,13 @@ intended artifact root, registration policy, host and port. The default host
 `0.0.0.0` listens on every interface; use `127.0.0.1` for a local-only service.
 Protect the config, database, artifact directories and reverse-proxy transport.
 
+Browser two-factor authentication is opt-in. Use encrypted transport throughout.
+The first enrollment creates `two-factor.key` beside the account database.
+Restrict access to that directory, keep it outside the served storage tree,
+and back up the key separately from SQLite. Restore the matching key with the
+database. Older services cannot enforce enrolled factors. Existing Basic and
+Bearer publishing credentials retain their original access.
+
 Importing `app` already initializes the Backend-local `marketplace.db`, schema
 and caches. `--storage` overrides artifacts only; it does not isolate the
 configuration or database. Prepare a separate Backend/config/database for

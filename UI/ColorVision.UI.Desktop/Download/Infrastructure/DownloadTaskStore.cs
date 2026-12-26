@@ -46,13 +46,7 @@ namespace ColorVision.UI.Desktop.Download
             catch (FileNotFoundException) { return false; }
             catch (DirectoryNotFoundException) { return false; }
             // Do not create a database, migrate its schema, or instantiate the download daemon during a scan.
-            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
-            {
-                DataSource = dbPath,
-                Mode = SqliteOpenMode.ReadOnly,
-                Pooling = false,
-                DefaultTimeout = 1,
-            }.ToString());
+            using var connection = CreateReadOnlyConnection(dbPath);
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText = "SELECT SavePath FROM DownloadEntry WHERE Status IN (0, 1, 3, 4)";
@@ -64,6 +58,57 @@ namespace ColorVision.UI.Desktop.Download
                     return true;
             }
             return false;
+        }
+
+        private static SqliteConnection CreateReadOnlyConnection(string dbPath) => new(new SqliteConnectionStringBuilder
+            {
+                DataSource = dbPath,
+                Mode = SqliteOpenMode.ReadOnly,
+                Pooling = false,
+                DefaultTimeout = 1,
+            }.ToString());
+
+        internal static IReadOnlyList<DownloadEntry> ReadCompletedApplicationPackages(string dbPath)
+        {
+            if (!File.Exists(dbPath) || File.GetAttributes(dbPath).HasFlag(FileAttributes.ReparsePoint))
+                return [];
+
+            using var connection = CreateReadOnlyConnection(dbPath);
+            connection.Open();
+            using var command = connection.CreateCommand();
+            // An older installation may not have migrated the two hash columns yet.
+            command.CommandText = "PRAGMA table_info(DownloadEntry)";
+            HashSet<string> columns = new(StringComparer.OrdinalIgnoreCase);
+            using (var schema = command.ExecuteReader())
+                while (schema.Read()) columns.Add(schema.GetString(1));
+            if (columns.Count == 0) return [];
+
+            command.CommandText = $"""
+                SELECT Id, SavePath, TotalBytes, DownloadedBytes, CreateTime,
+                       {(columns.Contains("ContentSha256") ? "ContentSha256" : "NULL")},
+                       {(columns.Contains("ExpectedSha256") ? "ExpectedSha256" : "NULL")}
+                FROM DownloadEntry
+                WHERE Status = $completed AND (SavePath LIKE '%.cvx' OR SavePath LIKE '%.exe')
+                ORDER BY CreateTime DESC, Id DESC
+                """;
+            command.Parameters.AddWithValue("$completed", (int)DownloadStatus.Completed);
+            using var reader = command.ExecuteReader();
+            List<DownloadEntry> entries = [];
+            while (reader.Read())
+            {
+                entries.Add(new DownloadEntry
+                {
+                    Id = reader.GetInt32(0),
+                    Status = (int)DownloadStatus.Completed,
+                    SavePath = reader.GetString(1),
+                    TotalBytes = reader.GetInt64(2),
+                    DownloadedBytes = reader.GetInt64(3),
+                    CreateTime = reader.GetDateTime(4),
+                    ContentSha256 = reader.IsDBNull(5) ? null : reader.GetString(5),
+                    ExpectedSha256 = reader.IsDBNull(6) ? null : reader.GetString(6)
+                });
+            }
+            return entries;
         }
 
         public List<DownloadEntry> GetIncompleteEntries()

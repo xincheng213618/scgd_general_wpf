@@ -487,11 +487,6 @@ namespace ColorVision.Database
             }
         }
 
-        internal static IReadOnlyList<OptimizationIndexDefinition> GetOptimizationIndexDefinitions()
-        {
-            return OptimizationIndexDefinitions;
-        }
-
         internal static string GetOptimizationIndexName(string columnName)
         {
             if (string.Equals(columnName, "batch_id", StringComparison.OrdinalIgnoreCase))

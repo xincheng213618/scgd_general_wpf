@@ -31,7 +31,7 @@ namespace ColorVision.Copilot
             _handle = handle;
         }
 
-        public static CopilotWindowsProcessJob? TryAssign(Process process)
+        private static CopilotWindowsProcessJob? TryAssign(Process process)
         {
             ArgumentNullException.ThrowIfNull(process);
             if (!OperatingSystem.IsWindows())
@@ -79,17 +79,14 @@ namespace ColorVision.Copilot
             }
         }
 
-        public static async Task<CopilotWindowsProcessJob> AssignRequiredAsync(
-            Process process,
-            Func<Process, CopilotWindowsProcessJob?> tryAssign)
+        public static async Task<CopilotWindowsProcessJob> AssignRequiredAsync(Process process)
         {
             ArgumentNullException.ThrowIfNull(process);
-            ArgumentNullException.ThrowIfNull(tryAssign);
 
             Exception? assignmentFailure = null;
             try
             {
-                var processJob = tryAssign(process);
+                var processJob = TryAssign(process);
                 if (processJob != null)
                     return processJob;
             }

@@ -67,8 +67,8 @@ struct Slot
 };
 std::vector<Slot> Locate(const Image &image, Rect search, const Options &p)
 {
-    int step = std::max(1, (std::max(search.width, search.height) + 1599) / 1600);
-    int w = (search.width + step - 1) / step, h = (search.height + step - 1) / step;
+    const int step = (std::max(search.width, search.height) - 1) / 1600 + 1;
+    const int w = (search.width - 1) / step + 1, h = (search.height - 1) / step + 1;
     std::vector<float> signal(w * h, 0);
     for (int y = 0; y < search.height; y++)
         for (int x = 0; x < search.width; x++)
@@ -96,13 +96,10 @@ std::vector<Slot> Locate(const Image &image, Rect search, const Options &p)
         mask[i] = signal[i] >= locatorFloor;
     std::vector<Rect> candidates;
     std::vector<int> queue(w * h);
-    int components = 0;
     for (int i = 0; i < w * h; i++)
     {
         if (!mask[i])
             continue;
-        if (++components > 2048)
-            throw std::runtime_error("component_budget_exceeded");
         int head = 0, tail = 1, minx = w, miny = h, maxx = 0, maxy = 0;
         queue[0] = i;
         mask[i] = 0;
@@ -148,7 +145,10 @@ std::vector<Slot> Locate(const Image &image, Rect search, const Options &p)
         for (int y=miny; y<=maxy; ++y) for (int x=minx; x<=maxx; ++x)
             if(signal[y*w+x]>=level) {left=std::min(left,x);top=std::min(top,y);right=std::max(right,x+1);bottom=std::max(bottom,y+1);}
         if(right-left<3 || bottom-top<3) continue;
-        candidates.push_back({left*step,top*step,std::min((right-left)*step,search.width-left*step),std::min((bottom-top)*step,search.height-top*step)});
+        const int x = left * step, y = top * step;
+        const int endX = right == w ? search.width : right * step;
+        const int endY = bottom == h ? search.height : bottom * step;
+        candidates.push_back({x, y, endX - x, endY - y});
     }
     if (candidates.empty())
         return reject("cross_missing");
@@ -194,7 +194,8 @@ std::vector<Slot> Locate(const Image &image, Rect search, const Options &p)
             Rect e = candidates[index];
             int padx = std::max(4 * step, e.width / 2), pady = std::max(4 * step, e.height / 2);
             int left = std::max(0, e.x - padx), top = std::max(0, e.y - pady),
-                right = std::min(search.width, Right(e) + padx), bottom = std::min(search.height, Bottom(e) + pady);
+                right = Right(e) + std::min(padx, search.width - Right(e)),
+                bottom = Bottom(e) + std::min(pady, search.height - Bottom(e));
             Rect roi{left, top, right - left, bottom - top};
             for (int i = 0; i < static_cast<int>(candidates.size()); i++)
                 if (i != index && Intersects(roi, candidates[i]))
@@ -369,13 +370,11 @@ Target Detect(const Image &image, int channel, Slot slot, const Options &p)
 json Measure(const Image &image, Rectangle search, const Options &p, const std::string &measurementId,
              const std::string &imageId)
 {
-    Require(image.data && image.width >= 32 && image.height >= 32 &&
-                static_cast<std::int64_t>(image.width) * image.height <= 67108864,
-            "image_budget_exceeded");
+    Require(image.data && image.width >= 32 && image.height >= 32, "image_budget_exceeded");
     Require((image.bits == 8 || image.bits == 16 || image.bits == 32) && (image.channels == 3 || image.channels == 4),
             "unsupported_format");
-    Require(image.stride >= static_cast<std::size_t>(image.width) * image.channels * (image.bits / 8) &&
-                image.stride <= 512ULL * 1024 * 1024 / image.height && image.size >= image.stride * image.height,
+    Require(image.stride >= static_cast<std::uint64_t>(image.width) * image.channels * (image.bits / 8) &&
+                image.stride <= image.size / image.height,
             "invalid_buffer");
     if (search.width == 0 && search.height == 0 && search.x == 0 && search.y == 0)
         search = {0, 0, image.width, image.height};

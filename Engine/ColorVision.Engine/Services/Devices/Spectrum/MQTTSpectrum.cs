@@ -1,13 +1,13 @@
 ﻿#pragma warning disable CA1507,CS8602
 using ColorVision.Database;
 using ColorVision.Engine.Messages;
-using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services.Devices.SMU.Dao;
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using ColorVision.Engine.Services.Devices.Spectrum.Dao;
 using ColorVision.Engine.Services.Devices.Spectrum.Local;
 using ColorVision.Engine.Services.Devices.Spectrum.Views;
 using ColorVision.Engine.Services.RC;
+using ColorVision.Engine.Services.Results;
 using MQTTMessageLib;
 using MQTTMessageLib.Spectrum;
 using Newtonsoft.Json;
@@ -27,10 +27,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         private const int ResultBacklogWarningThreshold = 256;
         private readonly object _resultQueueLock = new();
         private readonly Queue<ResultNotice> _resultQueue = new();
-        private readonly Func<MySqlConnectedEndpoint, int, SpectumResultEntity?> _lookupResult;
-        private readonly Func<Version> _serviceVersion;
-        private readonly Func<DeviceSpectrum, Action<ViewResultSpectrum>?> _capturePresentation;
-        private readonly Func<SpectumResultEntity, ViewResultSpectrum>? _materializePersistedResult;
         private bool _resultDrainScheduled;
         private bool _resultBacklogReported;
         private volatile bool _retired;
@@ -94,7 +90,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 int completed = 0;
                 void Complete(object? sender, MsgRecordState state)
                 {
-                    if (state is not (MsgRecordState.Success or MsgRecordState.Fail or MsgRecordState.Timeout)
+                    if (!MsgRecord.IsTerminal(state)
                         || System.Threading.Interlocked.Exchange(ref completed, 1) != 0) return;
                     record.MsgRecordStateChanged -= Complete;
                     owner.SpectrumBackend.EndServiceCommand();
@@ -115,7 +111,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         {
             var route = CaptureMqttRoute(pinConnection: true);
             var resource = owner.SysResourceModel;
-            var target = endpoint != null ? owner.CaptureConfigurationTarget() : null;
             ConfigSpectrum config = owner.Config;
             string physicalSerial = config.SN;
             string eventName = msg.EventName;
@@ -128,8 +123,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                     && ReferenceEquals(owner.SysResourceModel, resource) && !resource.IsDelete
                     && string.Equals(owner.Code, route.DeviceCode, StringComparison.Ordinal)
                     && string.Equals(config.SN, physicalSerial, StringComparison.Ordinal)
-                    && ReferenceEquals(owner.ResultDatabaseEndpoint, endpoint)
-                    && (endpoint == null || (endpoint.IsCurrent && owner.IsConfigurationTargetCurrent(target!)))
                     && route.HasSameDestination(currentRoute) && IsMqttRouteUsable(route) && getRejection?.Invoke() == null
                     && (!beforeDispatch || string.Equals(route.ServiceToken, currentRoute.ServiceToken, StringComparison.Ordinal));
             }
@@ -155,30 +148,25 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 {
                     record.TerminalStateCommitted -= PresentMeasurement;
                     owner.SpectrumBackend.EndServiceCommand();
-                    if (state != MsgRecordState.Success || record.MsgReturn is not { HasCode: true, Code: 0 } reply) return;
+                    if (record.MsgReturn is not { IsFinal: true } reply) return;
 
                     bool OwnsResult() => OwnsSource(beforeDispatch: false);
-                    if (resultCapture != null) resultCapture.OwnsRemoteSource = OwnsResult;
+                    if (state == MsgRecordState.Success && resultCapture != null) resultCapture.OwnsRemoteSource = OwnsResult;
                     if (endpoint == null || reply.Data is not JObject data || ReadServiceResultId(data) is not int masterId) return;
 
-                    // Programmatic capture and live presentation consume the same original database read.
-                    Lazy<Task<SpectumResultEntity?>>? lookup = null;
-                    if (resultCapture != null)
-                    {
-                        lookup = new(() => Task.Run(() => OwnsResult() ? _lookupResult(endpoint, masterId) : null));
-                        resultCapture.RemoteLookup = lookup;
-                    }
-                    EnqueueOwnedResult(owner, eventName, masterId, endpoint, OwnsResult, lookup);
+                    // A measurement consumer and the live view share this reply's database read.
+                    if (state == MsgRecordState.Success && resultCapture != null)
+                        resultCapture.RemoteLookup = new(() => Task.Run(() => OwnsResult() ? LookupResult(endpoint, masterId) : null));
+                    if (OwnsResult())
+                        EnqueueResult(new(owner, eventName, masterId, null, endpoint, OwnsResult, resultCapture?.RemoteLookup,
+                            owner.CaptureSpectrumMeasurementFileRoots(), MeasurementFailure.Describe(reply.Code, reply.Message)));
                 }
             }
         }
 
         private static bool AcceptsSingleMeasurementReply(MsgReturn reply, string deviceCode, string eventName, string? serialNumber)
         {
-            if (!reply.HasCode || (!string.IsNullOrEmpty(reply.DeviceCode) && !string.Equals(reply.DeviceCode, deviceCode, StringComparison.Ordinal))
-                || (!string.IsNullOrEmpty(reply.EventName) && !string.Equals(reply.EventName, eventName, StringComparison.Ordinal))
-                || (!string.IsNullOrWhiteSpace(serialNumber) && !string.IsNullOrEmpty(reply.SerialNumber)
-                    && !string.Equals(reply.SerialNumber, serialNumber, StringComparison.Ordinal))) return false;
+            if (!reply.MatchesRequest(deviceCode, eventName, serialNumber)) return false;
 
             // A successful acknowledgement can omit a persisted result, especially without a result database.
             return reply.Code != 0 || reply.Data is not JObject data || ReadServiceResultIdToken(data) is not { } resultId
@@ -198,27 +186,11 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             GC.SuppressFinalize(this);
         }
 
-        public MQTTSpectrum(DeviceSpectrum DeviceSpectrum)
-            : this(DeviceSpectrum, MQTTControl.GetInstance(), LookupResult, ReadServiceVersion, static device => device.CaptureLiveResultPresentation())
+        public MQTTSpectrum(DeviceSpectrum DeviceSpectrum) : base(DeviceSpectrum.Config)
         {
-        }
-
-        internal MQTTSpectrum(DeviceSpectrum device, MQTTControl mqttControl, Func<MySqlConnectedEndpoint, int, SpectumResultEntity?> lookupResult,
-            Func<Version> serviceVersion, Func<DeviceSpectrum, Action<ViewResultSpectrum>?> capturePresentation,
-            Func<SpectumResultEntity, ViewResultSpectrum>? materializePersistedResult = null)
-            : base(device.Config, mqttControl)
-        {
-            Device = device;
-            _lookupResult = lookupResult;
-            _serviceVersion = serviceVersion;
-            _capturePresentation = capturePresentation;
-            _materializePersistedResult = materializePersistedResult;
-            MQTTControl.SubscribeCache(SubscribeTopic);
+            Device = DeviceSpectrum;
             MsgReturnReceived += ReceiveRemoteNotification;
         }
-
-        private static Version ReadServiceVersion() =>
-            Version.TryParse(ServiceConfig.Instance.RegistrationCenterServiceInfo.FileVersion, out Version? version) ? version : new Version();
 
         private static JToken? ReadServiceResultIdToken(JObject? notificationData) =>
             notificationData?["MasterId"] is { Type: not (JTokenType.Null or JTokenType.Undefined) } current ? current
@@ -241,21 +213,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             && ReferenceEquals(owner, Device) && ReferenceEquals(owner.DService, this);
 
         private bool CanPresentRemoteResult(DeviceSpectrum owner) => OwnsDevice(owner) && !owner.SpectrumBackend.OpensLocally;
-
-        private void EnqueueStreamResult(DeviceSpectrum owner, string eventName, JObject? data)
-        {
-            MySqlConnectedEndpoint? endpoint = owner.ResultDatabaseEndpoint;
-            if (endpoint?.IsCurrent == true && MsgReturn.TryReadInteger(data?["MasterId"], out int id) && id > 0)
-                EnqueueResult(new(owner, eventName, id, null, endpoint, FileRoots: owner.CaptureSpectrumMeasurementFileRoots()));
-        }
-
-        internal void EnqueueOwnedResult(DeviceSpectrum owner, string eventName, int masterId,
-            MySqlConnectedEndpoint endpoint, Func<bool> ownsSource, Lazy<Task<SpectumResultEntity?>>? lookup = null)
-        {
-            var notice = new ResultNotice(owner, eventName, masterId, null, endpoint, ownsSource, lookup,
-                owner.CaptureSpectrumMeasurementFileRoots());
-            if (IsSingleMeasurement(eventName) && masterId > 0 && CanPresentRemoteResult(notice)) EnqueueResult(notice);
-        }
 
         private void EnqueueResult(ResultNotice notice)
         {
@@ -301,12 +258,12 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                     }
 
                     SpectumResultEntity? model = notice.Lookup is { } lookup
-                        ? await lookup.Value.ConfigureAwait(false) : _lookupResult(notice.Endpoint!, notice.MasterId);
+                        ? await lookup.Value.ConfigureAwait(false) : LookupResult(notice.Endpoint!, notice.MasterId);
                     if (model == null || !MatchesResultDevice(model, notice.Owner.Code)) continue;
                     log.Info($"{notice.EventName} MasterId:{model.Id}");
-                    await PresentResultAsync(notice, () => _materializePersistedResult?.Invoke(model)
-                        ?? new ViewResultSpectrum(model, ViewResultSpectrum.GetMinimumLuminance(), notice.FileRoots),
-                        model.IntTime ?? 0).ConfigureAwait(false);
+                    string? failure = notice.Failure ?? MeasurementFailure.Describe(model.ResultCode);
+                    await PresentResultAsync(notice, () => ViewResultSpectrum.CreateHistoryRow(model, ViewResultSpectrum.GetMinimumLuminance(), notice.FileRoots, failure),
+                        failure == null ? model.IntTime ?? 0 : null).ConfigureAwait(false);
                 }
                 catch (Exception error)
                 {
@@ -317,7 +274,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         }
 
         private bool CanPresentRemoteResult(ResultNotice notice) => CanPresentRemoteResult(notice.Owner)
-            && (notice.InlineResult != null || (notice.Endpoint?.IsCurrent == true && ReferenceEquals(notice.Owner.ResultDatabaseEndpoint, notice.Endpoint)))
+            && (notice.InlineResult != null || notice.Endpoint?.IsCurrent == true)
             && notice.OwnsSource?.Invoke() != false;
 
         private static bool MatchesResultDevice(SpectumResultEntity model, string deviceCode) =>
@@ -329,7 +286,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 return Task.CompletedTask;
 
             // Resolve the existing view before opening external spectrum files on the queue worker.
-            var present = _capturePresentation(notice.Owner);
+            var present = notice.Owner.CaptureLiveResultPresentation();
             if (present == null && !integralTime.HasValue) return Task.CompletedTask;
             ViewResultSpectrum? result = present == null ? null : createResult();
             if (!CanPresentRemoteResult(notice)) return Task.CompletedTask;
@@ -345,25 +302,30 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
         private readonly record struct ResultNotice(DeviceSpectrum Owner, string EventName, int MasterId, SpectrumData? InlineResult,
             MySqlConnectedEndpoint? Endpoint, Func<bool>? OwnsSource = null, Lazy<Task<SpectumResultEntity?>>? Lookup = null,
-            SpectrumMeasurementFileRoots? FileRoots = null);
+            SpectrumMeasurementFileRoots? FileRoots = null, string? Failure = null);
 
         private void ReceiveRemoteNotification(MsgReturn reply)
         {
             DeviceSpectrum owner = Device;
-            if (!CanPresentRemoteResult(owner) || (Config.Code != null && reply.DeviceCode != Config.Code) || reply.Code is not (0 or 102)) return;
+            if (!CanPresentRemoteResult(owner) || (Config.Code != null && reply.DeviceCode != Config.Code) || !reply.HasCode) return;
 
             try
             {
+                // Continuous acquisition also reports individual samples with the progress code.
+                bool failed = reply.IsFinal && reply.Code != 0;
                 switch (reply.EventName)
                 {
-                    case "GetDataAuto":
-                    case "EQE.GetDataAuto":
-                        if (_serviceVersion() > LastInlineResultVersion)
-                            EnqueueStreamResult(owner, reply.EventName, (object?)reply.Data as JObject);
-                        else if (reply.Data is JObject inlineData && inlineData.ToObject<SpectrumData>() is { } inlineResult)
+                    case "GetDataAuto" or "EQE.GetDataAuto" when !failed && ServiceConfig.Instance.RegistrationCenterVersion <= LastInlineResultVersion:
+                        if (reply.Data is JObject inlineData && inlineData.ToObject<SpectrumData>() is { } inlineResult)
                             EnqueueResult(new(owner, reply.EventName, 0, inlineResult, null));
                         break;
-                    case "GetParam":
+                    case "GetData" or "EQE.GetData" when reply.IsFinal:
+                    case "GetDataAuto" or "EQE.GetDataAuto":
+                        if (owner.ResultDatabaseEndpoint is { IsCurrent: true } endpoint && reply.Data is JObject data && ReadServiceResultId(data) is int id)
+                            EnqueueResult(new(owner, reply.EventName, id, null, endpoint, FileRoots: owner.CaptureSpectrumMeasurementFileRoots(),
+                                Failure: failed ? MeasurementFailure.Describe(reply.Code, reply.Message) : null));
+                        break;
+                    case "GetParam" when !failed:
                         AutoIntTimeParam? parameters = JsonConvert.DeserializeObject<AutoIntTimeParam>(JsonConvert.SerializeObject(reply.Data));
                         if (parameters != null)
                         {
@@ -479,57 +441,35 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 && ReferenceEquals(owner.SysResourceModel, resource) && resource.Id == resourceId && !resource.IsDelete
                 && string.Equals(owner.Code, deviceCode, StringComparison.Ordinal)
                 && string.Equals(config.SN, physicalSerial, StringComparison.Ordinal) && owner.SpectrumBackend.OpensLocally == local
-                && (route == null || (ReferenceEquals(owner.ResultDatabaseEndpoint, endpoint) && (endpoint == null || endpoint.IsCurrent)
-                    && route.HasSameDestination(CaptureMqttRoute(pinConnection: true)) && IsMqttRouteUsable(route)));
+                && (route == null || (route.HasSameDestination(CaptureMqttRoute(pinConnection: true)) && IsMqttRouteUsable(route)));
         }
 
-        private sealed class MeasurementResultCapture(Func<bool> ownsCapture)
+        internal sealed class MeasurementResultCapture(Func<bool> ownsCapture)
         {
             internal bool IsCurrent() => ownsCapture();
             internal Func<bool>? OwnsRemoteSource { get; set; }
             internal Lazy<Task<SpectumResultEntity?>>? RemoteLookup { get; set; }
         }
 
-        internal MsgRecord GetDataForCorrection(DeviceSpectrum owner, MySqlConnectedEndpoint? endpoint, double timeoutMilliseconds,
-            Func<bool> ownsCapture) => GetSingleMeasurement(owner, endpoint, timeoutMilliseconds, ownsCapture);
-
-        private MsgRecord GetSingleMeasurement(DeviceSpectrum owner, MySqlConnectedEndpoint? endpoint, double timeoutMilliseconds,
-            Func<bool>? ownsCorrectionCapture = null, MeasurementResultCapture? resultCapture = null)
+        internal MsgRecord GetSingleMeasurement(DeviceSpectrum owner, MySqlConnectedEndpoint? endpoint, double timeoutMilliseconds,
+            MeasurementResultCapture? resultCapture = null, bool acquireLease = true)
         {
-            bool OwnsCapture() => ownsCorrectionCapture?.Invoke() != false && resultCapture?.IsCurrent() != false;
-            Func<bool>? captureGuard = ownsCorrectionCapture != null || resultCapture != null ? OwnsCapture : null;
             var settings = owner.DisplayConfig;
             string eventName = settings.IsLuminousFluxMode ? "EQE.GetData" : "GetData";
             lock (owner.SpectrumBackend.Sync)
             {
-                if (!OwnsCapture())
+                if (resultCapture?.IsCurrent() == false)
                     return CreateRejectedMeasurementRecord(eventName, DeviceSpectrum.CorrectionCaptureSourceChangedMessage);
                 if (owner.SpectrumBackend.OpensLocally) return owner.RunLocalSpectrumCommand(eventName);
             }
             if (!owner.TryValidateMeasurementCalibrationFiles(out string calibrationError))
                 return CreateRejectedMeasurementRecord(eventName, calibrationError);
-            bool acquireLease = ownsCorrectionCapture == null;
             if (acquireLease && !owner.TryEnterSpectrumMeasurement(out string rejectionReason))
                 return CreateRejectedMeasurementRecord(eventName, rejectionReason);
 
             try
             {
-                var Param = new Dictionary<string, object>();
-                MsgSend msg = new()
-                {
-                    EventName = eventName,
-                    Params = Param
-                };
-                Param.Add("IntegralTime", settings.IntTime);
-                Param.Add("NumberOfAverage", settings.AveNum);
-                Param.Add("AutoInitDark", settings.IsAutoDark);
-                Param.Add("SelfAdaptionInitDark", settings.IsShutter);
-                Param.Add("AutoIntegration", settings.IsAutoIntTime);
-                MsgRecord msgRecord = msg.EventName == "EQE.GetData"
-                    ? PublishRemoteEqe(owner, endpoint, msg, Param, settings, timeoutMilliseconds, captureGuard, resultCapture)
-                    : PublishSpectrumCommand(owner, msg, timeoutMilliseconds, captureGuard == null ? null
-                        : () => captureGuard() ? null : DeviceSpectrum.CorrectionCaptureSourceChangedMessage,
-                        resultEndpoint: endpoint, resultCapture: resultCapture);
+                MsgRecord msgRecord = PublishRemoteMeasurement(owner, endpoint, settings, eventName, timeoutMilliseconds, resultCapture);
                 if (acquireLease) owner.ReleaseSpectrumMeasurementWhenTerminal(msgRecord);
                 return msgRecord;
             }
@@ -582,21 +522,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
             try
             {
-                var Param = new Dictionary<string, object>();
-                MsgSend msg = new()
-                {
-                    EventName = "GetDataAuto",
-                    Params = Param
-                };
-                Param.Add("IntegralTime", settings.IntTime);
-                Param.Add("NumberOfAverage", settings.AveNum);
-                Param.Add("AutoInitDark", settings.IsAutoDark);
-                Param.Add("SelfAdaptionInitDark", settings.IsShutter);
-                Param.Add("AutoIntegration", settings.IsAutoIntTime);
-                if (settings.IsLuminousFluxMode) msg.EventName = "EQE.GetDataAuto";
-                MsgRecord msgRecord = msg.EventName == "EQE.GetDataAuto"
-                    ? PublishRemoteEqe(owner, endpoint, msg, Param, settings, 30000)
-                    : PublishSpectrumCommand(owner, msg, 30000);
+                string eventName = settings.IsLuminousFluxMode ? "EQE.GetDataAuto" : "GetDataAuto";
+                MsgRecord msgRecord = PublishRemoteMeasurement(owner, endpoint, settings, eventName, 30000);
                 owner.ReleaseSpectrumContinuousStartWhenTerminal(msgRecord);
                 return msgRecord;
             }
@@ -607,12 +534,25 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             }
         }
 
-        private MsgRecord PublishRemoteEqe(DeviceSpectrum owner, MySqlConnectedEndpoint? endpoint, MsgSend message,
-            Dictionary<string, object> parameters, DisplaySpectrumConfig settings, double timeout, Func<bool>? ownsCapture = null,
-            MeasurementResultCapture? resultCapture = null)
+        private MsgRecord PublishRemoteMeasurement(DeviceSpectrum owner, MySqlConnectedEndpoint? endpoint, DisplaySpectrumConfig settings,
+            string eventName, double timeout, MeasurementResultCapture? resultCapture = null)
         {
-            bool CanPublish() => endpoint?.IsCurrent == true && ReferenceEquals(owner.ResultDatabaseEndpoint, endpoint)
-                && CanPresentRemoteResult(owner) && (ownsCapture?.Invoke() ?? true);
+            var parameters = new Dictionary<string, object>
+            {
+                ["IntegralTime"] = settings.IntTime,
+                ["NumberOfAverage"] = settings.AveNum,
+                ["AutoInitDark"] = settings.IsAutoDark,
+                ["SelfAdaptionInitDark"] = settings.IsShutter,
+                ["AutoIntegration"] = settings.IsAutoIntTime
+            };
+            var message = new MsgSend { EventName = eventName, Params = parameters };
+            if (eventName == "GetDataAuto") return PublishSpectrumCommand(owner, message, timeout);
+            if (eventName == "GetData")
+                return PublishSpectrumCommand(owner, message, timeout, resultCapture == null ? null
+                    : () => resultCapture.IsCurrent() ? null : DeviceSpectrum.CorrectionCaptureSourceChangedMessage,
+                    resultEndpoint: endpoint, resultCapture: resultCapture);
+
+            bool CanPublish() => endpoint?.IsCurrent == true && CanPresentRemoteResult(owner) && resultCapture?.IsCurrent() != false;
 
             if (endpoint == null || !CanPublish()) return RejectEqeDatabase(message.EventName);
 

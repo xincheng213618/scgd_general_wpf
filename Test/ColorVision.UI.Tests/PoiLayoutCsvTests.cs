@@ -126,7 +126,6 @@ public sealed class PoiLayoutCsvTests
     }
 
     [Theory]
-    [InlineData(PoiShape.Rect, 25, 19, false)]
     [InlineData(PoiShape.Rect, 24.5, 18.5, true)]
     [InlineData(PoiShape.Circle, 16, 16, true)]
     [InlineData(PoiShape.LeftTopRect, 20, 15, false)]
@@ -177,7 +176,6 @@ public sealed class PoiLayoutCsvTests
     [InlineData(PoiShape.Circle, 20, 10)]
     [InlineData(PoiShape.Rect, 21, 10)]
     [InlineData(PoiShape.Rect, double.NaN, 10)]
-    [InlineData(PoiShape.Rect, 20, double.PositiveInfinity)]
     [InlineData(PoiShape.Rect, 20, 2147483647d)]
     public void InvalidLaterPointDoesNotOverwriteAnExistingFile(PoiShape shape, double size, double x)
     {

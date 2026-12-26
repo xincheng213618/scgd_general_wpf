@@ -504,6 +504,7 @@ namespace ProjectARVRPro.IntegrationDemo
                    "    public W255TestResult W255TestResult { get; set; }\r\n" +
                    "    public BlackTestResult BlackTestResult { get; set; }\r\n" +
                    "    public Dictionary<string, BlackTestResult> BlackTestResults { get; set; }\r\n" +
+                   "    public Dictionary<string, LineGhostTestResult> LineGhostTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, DemuraTestResult> DemuraTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, RingGhostTestResult> RingGhostTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, DragGhostTestResult> DragGhostTestResults { get; set; }\r\n" +
@@ -521,7 +522,9 @@ namespace ProjectARVRPro.IntegrationDemo
                    "    public Dictionary<string, MTFH07TestResult> MTFH07TestResults { get; set; }\r\n" +
                    "    public Dictionary<string, MTFV07TestResult> MTFV07TestResults { get; set; }\r\n" +
                    "    public DistortionTestResult DistortionTestResult { get; set; }\r\n" +
+                   "    public Dictionary<string, DistortionTestResult> DistortionTestResults { get; set; }\r\n" +
                    "    public OpticCenterTestResult OpticCenterTestResult { get; set; }\r\n" +
+                   "    public Dictionary<string, OpticCenterTestResult> OpticCenterTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, ObservableCollection<ObjectiveTestItem>> DynamicTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, ObservableCollection<PoixyuvData>> DynamicPoixyuvDatas { get; set; }\r\n" +
                    "    public Dictionary<string, ScreenDefectsData> DynamicScreenDefectResults { get; set; }\r\n" +

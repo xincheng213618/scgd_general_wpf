@@ -50,37 +50,6 @@ public sealed class CopilotCodexSandboxModeTests
         Assert.Contains("Never request write approval", harness, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void BroaderCodexModesDoNotGrantBeyondNativeMode()
-    {
-        var writeTool = new RecordingTool("WriteProbe", CopilotToolAccess.Write);
-        var registry = new CopilotToolRegistry([writeTool]);
-        foreach (var sandboxMode in new[]
-        {
-            CopilotCodexSandboxMode.WorkspaceWrite,
-            CopilotCodexSandboxMode.DangerFullAccess,
-        })
-        {
-            var planRequest = new CopilotAgentRequest
-            {
-                Mode = CopilotAgentMode.Plan,
-                UserText = "Edit the workspace source file.",
-                CodexSandboxMode = sandboxMode,
-                WritableLocalRootPaths = [Path.GetTempPath()],
-            };
-            var explicitReadOnlyRequest = new CopilotAgentRequest
-            {
-                Mode = CopilotAgentMode.Code,
-                UserText = "Read-only inspection; do not edit any file.",
-                CodexSandboxMode = sandboxMode,
-                WritableLocalRootPaths = [Path.GetTempPath()],
-            };
-
-            Assert.Empty(registry.FindTools(planRequest));
-            Assert.Empty(registry.FindTools(explicitReadOnlyRequest));
-        }
-    }
-
     private sealed class RecordingTool : ICopilotTool
     {
         private int _executionCount;

@@ -4,13 +4,14 @@ using System.Windows.Input;
 
 namespace ColorVision.ImageEditor.Tooling;
 
-internal enum WorkbenchMode
+public enum WorkbenchMode
 {
     Analysis,
-    Processing
+    Processing,
+    Service
 }
 
-/// <summary>An executable leaf from the current image's measurement or processing menu.</summary>
+/// <summary>An executable leaf from one of the current image's algorithm menus.</summary>
 internal sealed class AnalysisAction(string id, string title, string group, ICommand command, EditorContext context, IIEditorToolContextMenu? provider)
 {
     public string Id { get; } = id;
@@ -25,7 +26,7 @@ internal sealed class AnalysisAction(string id, string title, string group, ICom
 
     private static string Compact(string text) => new(text.Where(c => !char.IsWhiteSpace(c) && c != '·').ToArray());
 
-    public bool CanExecute() => !context.ProcessingContext.IsDisposed && context.DrawCanvas.HasImage
+    public bool CanExecute() => !context.ProcessingContext.IsDisposed && context.DrawCanvas.HasImage && !context.ImageView.IsDisplayingPreviousImage
         && ImageContextMenuComposer.CanExecute(command, context.ImageView);
 
     public void Execute()

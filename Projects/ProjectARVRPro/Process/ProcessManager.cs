@@ -15,8 +15,14 @@ using System.IO;
 using System.Text;
 using Microsoft.Win32;
 using ProjectARVRPro.Process.Blank;
+using ProjectARVRPro.Process.Calibration;
+using ProjectARVRPro.Process.Chessboard;
+using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.Ghost;
+using ProjectARVRPro.Process.KeyedResults;
 using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
+using ProjectARVRPro.Process.MTF;
+using ProjectARVRPro.Process.OpticCenter;
 using ProjectARVRPro.Recipe;
 
 namespace ProjectARVRPro.Process
@@ -57,6 +63,56 @@ namespace ProjectARVRPro.Process
 
         public RecipeConfig RecipeConfig { get; private set; } = new();
 
+        internal IReadOnlyList<OpticalCalibration> OpticalCalibrations { get; private set; } = [];
+
+        internal OpticalCalibration? ActiveOpticalCalibration => ActiveGroup is { OpticalCalibrationEnabled: true, OpticalCalibrationId: { } id }
+            ? OpticalCalibrations.FirstOrDefault(profile => profile.Id == id) : null;
+
+        public string OpticalCalibrationLabel => ActiveOpticalCalibration is { } profile
+            ? $"{profile.Name} · v{profile.Version}" : ActiveGroup?.OpticalCalibrationEnabled == true ? LocalizedText.Get("标定缺失")
+            : ActiveGroup?.OpticalCalibrationId == null ? "" : LocalizedText.Get("未启用");
+
+        internal string? GetOpticalCalibrationError()
+        {
+            if (ActiveGroup?.OpticalCalibrationEnabled != true) return null;
+            var profile = ActiveOpticalCalibration;
+            return profile == null ? "当前流程组引用的光机标定不存在，请重新选择。" : profile.GetError();
+        }
+
+        internal bool TrySetOpticalCalibrations(ProcessGroup group, IReadOnlyList<OpticalCalibration> profiles,
+            string? selectedId, bool enabled, out string errorMessage)
+        {
+            if (!ReferenceEquals(ActiveGroup, group))
+            {
+                errorMessage = LocalizedText.Get("流程组已切换，请重新打开光机标定。");
+                return false;
+            }
+
+            var candidate = CreateProcessGroupsRoot();
+            candidate.OpticalCalibrations = [.. profiles];
+            candidate.Groups[ActiveGroupIndex].OpticalCalibrationId = selectedId;
+            candidate.Groups[ActiveGroupIndex].OpticalCalibrationEnabled = enabled;
+            if (!ValidateOpticalCalibrations(candidate, out errorMessage)) return false;
+
+            var updated = new List<OpticalCalibration>();
+            foreach (var draft in profiles)
+            {
+                var profile = draft.Clone();
+                profile.Name = profile.Name.Trim();
+                var previous = OpticalCalibrations.FirstOrDefault(p => p.Id == profile.Id);
+                profile.Version = previous == null ? 1 : previous.Version + (profile.HasSameValues(previous) ? 0 : 1);
+                updated.Add(profile);
+            }
+            candidate.OpticalCalibrations = updated;
+            return TryApplyGroupChange(candidate, () =>
+            {
+                OpticalCalibrations = updated;
+                group.OpticalCalibrationId = selectedId;
+                group.OpticalCalibrationEnabled = enabled;
+                OnPropertyChanged(nameof(OpticalCalibrationLabel));
+            }, out errorMessage);
+        }
+
         /// <summary>
         /// 当前激活的组索引
         /// </summary>
@@ -71,9 +127,12 @@ namespace ProjectARVRPro.Process
                 {
                     // Unhook old group events
                     UnhookProcessMetasEvents();
+                    SelectedProcessMeta = null;
                     _ActiveGroupIndex = value;
+                    ParserCopyStatus = string.Empty;
                     OnPropertyChanged();
                     OnPropertyChanged(nameof(ActiveGroup));
+                    OnPropertyChanged(nameof(OpticalCalibrationLabel));
                     OnPropertyChanged(nameof(ProcessMetas));
                     // Hook new group events
                     HookProcessMetasEvents();
@@ -117,8 +176,7 @@ namespace ProjectARVRPro.Process
                     return;
 
                 _SelectedProcessMeta = value;
-                IsEditingMetaName = false;
-                SelectedMetaNameDraft = value?.Name ?? string.Empty;
+                StepDraft = null;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(SelectedConfigurationMeta));
                 CommandManager.InvalidateRequerySuggested();
@@ -135,6 +193,7 @@ namespace ProjectARVRPro.Process
                     return;
 
                 _SelectedResultParserMeta = value;
+                ParserCopyStatus = string.Empty;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(SelectedConfigurationMeta));
                 CommandManager.InvalidateRequerySuggested();
@@ -148,17 +207,25 @@ namespace ProjectARVRPro.Process
         public RelayCommand AddMetaCommand { get; set; }
         public RelayCommand DuplicateMetaCommand { get; set; }
         public RelayCommand RemoveMetaCommand { get; set; }
-        public RelayCommand EditMetaNameCommand { get; set; }
-        public RelayCommand SaveMetaNameCommand { get; set; }
-        public RelayCommand CancelMetaNameCommand { get; set; }
+        public RelayCommand EditStepCommand { get; set; }
+        public RelayCommand SaveStepCommand { get; set; }
+        public RelayCommand CancelStepCommand { get; set; }
         public RelayCommand EditMetaTemplateCommand { get; set; }
         public RelayCommand OpenFlowTemplateEditorCommand { get; set; }
         public RelayCommand EditMetaProcessCommand { get; set; }
         public RelayCommand MoveUpCommand { get; set; }
         public RelayCommand MoveDownCommand { get; set; }
         public RelayCommand AddResultParserCommand { get; set; }
+        public RelayCommand CopyGroupParsersCommand { get; }
         public RelayCommand RemoveResultParserCommand { get; set; }
         public RelayCommand UpdateResultParserCommand { get; set; }
+
+        private string _parserCopyStatus = string.Empty;
+        public string ParserCopyStatus
+        {
+            get => _parserCopyStatus;
+            private set => SetProperty(ref _parserCopyStatus, value);
+        }
 
         // Group management commands
         public RelayCommand AddGroupCommand { get; set; }
@@ -169,35 +236,21 @@ namespace ProjectARVRPro.Process
         public RelayCommand ImportLegacyRecipeCommand { get; set; }
         public RelayCommand ExportConfigCommand { get; set; }
 
-        public bool IsEditingMetaName
+        private ProcessStepDraft? _stepDraft;
+        public ProcessStepDraft? StepDraft
         {
-            get => _IsEditingMetaName;
+            get => _stepDraft;
             private set
             {
-                if (_IsEditingMetaName == value)
-                    return;
-
-                _IsEditingMetaName = value;
+                if (_stepDraft == value) return;
+                _stepDraft = value;
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(IsEditingStep));
                 CommandManager.InvalidateRequerySuggested();
             }
         }
-        private bool _IsEditingMetaName;
 
-        public string SelectedMetaNameDraft
-        {
-            get => _SelectedMetaNameDraft;
-            set
-            {
-                if (_SelectedMetaNameDraft == value)
-                    return;
-
-                _SelectedMetaNameDraft = value;
-                OnPropertyChanged();
-                CommandManager.InvalidateRequerySuggested();
-            }
-        }
-        private string _SelectedMetaNameDraft = string.Empty;
+        public bool IsEditingStep => StepDraft != null;
 
         public ProcessManager()
         {
@@ -206,15 +259,9 @@ namespace ProjectARVRPro.Process
             AddMetaCommand = new RelayCommand(a => AddMeta(), a => ActiveGroup != null);
             DuplicateMetaCommand = new RelayCommand(a => DuplicateMeta(), a => SelectedProcessMeta != null);
             RemoveMetaCommand = new RelayCommand(a => RemoveMeta(), a => SelectedProcessMeta != null);
-            EditMetaNameCommand = new RelayCommand(
-                a => BeginEditMetaName(a as ProcessMeta),
-                a => a is ProcessMeta);
-            SaveMetaNameCommand = new RelayCommand(
-                a => SaveMetaName(),
-                a => IsEditingMetaName && SelectedProcessMeta != null && !string.IsNullOrWhiteSpace(SelectedMetaNameDraft));
-            CancelMetaNameCommand = new RelayCommand(
-                a => CancelMetaNameEdit(),
-                a => IsEditingMetaName);
+            EditStepCommand = new RelayCommand(a => BeginStepEdit((ProcessMeta)a), a => a is ProcessMeta && !IsEditingStep);
+            SaveStepCommand = new RelayCommand(a => SaveStepEdit(), a => IsEditingStep);
+            CancelStepCommand = new RelayCommand(a => StepDraft = null, a => IsEditingStep);
             EditMetaTemplateCommand = new RelayCommand(
                 a => UpdateMeta(a as ProcessMeta, ProcessMetaEditTarget.Template),
                 a => a is ProcessMeta);
@@ -227,6 +274,7 @@ namespace ProjectARVRPro.Process
             MoveUpCommand = new RelayCommand(a => MoveUp(), a => CanMoveUp());
             MoveDownCommand = new RelayCommand(a => MoveDown(), a => CanMoveDown());
             AddResultParserCommand = new RelayCommand(a => AddResultParser());
+            CopyGroupParsersCommand = new RelayCommand(_ => CopyGroupParsers(), _ => ProcessMetas.Count > 0 && !IsEditingStep);
             RemoveResultParserCommand = new RelayCommand(a => RemoveResultParser(), a => SelectedResultParserMeta != null);
             UpdateResultParserCommand = new RelayCommand(a => UpdateResultParser(), a => SelectedResultParserMeta != null);
 
@@ -264,57 +312,72 @@ namespace ProjectARVRPro.Process
             return null;
         }
 
-        internal bool TryAddGroup(string name, out string errorMessage)
+        internal bool TryAddGroup(string name, out string errorMessage, ProcessGroup? source = null)
         {
             errorMessage = GetGroupNameError(name, null) ?? string.Empty;
             if (errorMessage.Length > 0)
                 return false;
 
-            string normalizedName = name.Trim();
-            ProcessGroupsRoot candidate = CreateProcessGroupsRoot();
-            candidate.Groups.Add(new ProcessGroupPersist { Name = normalizedName });
-            candidate.ActiveGroupIndex = candidate.Groups.Count - 1;
-            if (!SavePersistedGroups(candidate))
+            var group = new ProcessGroup { Name = name.Trim() };
+            if (source != null)
             {
-                errorMessage = LocalizedText.Get("保存失败，请检查磁盘空间和写入权限后重试。");
-                return false;
+                if (!ProcessGroups.Contains(source))
+                {
+                    errorMessage = LocalizedText.Get("流程组已不存在，请关闭后重新选择。");
+                    return false;
+                }
+                group.OpticalCalibrationId = source.OpticalCalibrationId;
+                group.OpticalCalibrationEnabled = source.OpticalCalibrationEnabled;
+                foreach (var step in source.ProcessMetas)
+                    group.ProcessMetas.Add(CloneProcessMeta(step, step.Name));
             }
 
-            bool wasSuppressed = _suppressPersistence;
-            _suppressPersistence = true;
-            try
+            var candidate = CreateProcessGroupsRoot(RecipeConfig, ProcessGroups.Append(group), ResultParserMetas, ProcessGroups.Count);
+            return TryApplyGroupChange(candidate, () =>
             {
-                ProcessGroups.Add(new ProcessGroup { Name = normalizedName });
+                ProcessGroups.Add(group);
                 ActiveGroupIndex = ProcessGroups.Count - 1;
-            }
-            finally
-            {
-                _suppressPersistence = wasSuppressed;
-            }
-            return true;
+            }, out errorMessage);
         }
 
         private void RemoveGroup()
         {
-            if (ProcessGroups.Count <= 1)
-            {
-                MessageBox.Show(Application.Current.GetActiveWindow(), LocalizedText.Get("至少保留一个组"), "ColorVision");
-                return;
-            }
-            if (ActiveGroup == null) return;
-            if (MessageBox.Show(Application.Current.GetActiveWindow(), LocalizedText.Format($"确定要删除组 \"{ActiveGroup.Name}\" 吗？"), "ColorVision", MessageBoxButton.YesNo) != MessageBoxResult.Yes)
+            if (ActiveGroup is not { } group) return;
+            Window? owner = Application.Current.GetActiveWindow();
+            string prompt = LocalizedText.Format($"确定删除流程组“{group.Name}”及其中的 {group.ProcessMetas.Count} 个步骤吗？");
+            if (MessageBox.Show(owner, prompt, "ColorVision", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
                 return;
 
-            UnhookProcessMetasEvents();
-            int idx = _ActiveGroupIndex;
-            ProcessGroups.RemoveAt(idx);
-            _ActiveGroupIndex = Math.Min(idx, ProcessGroups.Count - 1);
-            OnPropertyChanged(nameof(ActiveGroupIndex));
-            OnPropertyChanged(nameof(ActiveGroup));
-            OnPropertyChanged(nameof(ProcessMetas));
-            HookProcessMetasEvents();
-            ActiveGroupChanged?.Invoke(this, EventArgs.Empty);
-            SavePersistedGroups();
+            if (!TryRemoveGroup(group, out string error))
+                MessageBox.Show(owner, error, "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+
+        internal bool TryRemoveGroup(ProcessGroup group, out string errorMessage)
+        {
+            if (ProcessGroups.Count <= 1 || !ReferenceEquals(ActiveGroup, group))
+            {
+                errorMessage = LocalizedText.Get(ProcessGroups.Count <= 1 ? "至少保留一个组" : "流程组已不存在，请关闭后重新选择。");
+                return false;
+            }
+
+            int index = ActiveGroupIndex;
+            var candidate = CreateProcessGroupsRoot();
+            candidate.Groups.RemoveAt(index);
+            candidate.ActiveGroupIndex = Math.Min(index, candidate.Groups.Count - 1);
+            return TryApplyGroupChange(candidate, () =>
+            {
+                UnhookProcessMetasEvents();
+                SelectedProcessMeta = null;
+                ProcessGroups.RemoveAt(index);
+                _ActiveGroupIndex = candidate.ActiveGroupIndex;
+                ParserCopyStatus = string.Empty;
+                OnPropertyChanged(nameof(ActiveGroupIndex));
+                OnPropertyChanged(nameof(ActiveGroup));
+                OnPropertyChanged(nameof(OpticalCalibrationLabel));
+                OnPropertyChanged(nameof(ProcessMetas));
+                HookProcessMetasEvents();
+                ActiveGroupChanged?.Invoke(this, EventArgs.Empty);
+            }, out errorMessage);
         }
 
         private void RenameGroup()
@@ -355,23 +418,15 @@ namespace ProjectARVRPro.Process
 
         private void DuplicateGroup()
         {
-            if (ActiveGroup == null) return;
-            string baseName = ActiveGroup.Name + "_Copy";
-            string newName = baseName;
-            int counter = 1;
-            while (ProcessGroups.Any(g => g.Name.Equals(newName, StringComparison.OrdinalIgnoreCase)))
-            {
-                newName = $"{baseName}_{counter++}";
-            }
+            if (ActiveGroup is not { } group) return;
+            if (!TryDuplicateGroup(group, out string error))
+                MessageBox.Show(Application.Current.GetActiveWindow(), error, "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
 
-            var newGroup = new ProcessGroup { Name = newName };
-            foreach (var meta in ActiveGroup.ProcessMetas)
-            {
-                newGroup.ProcessMetas.Add(CloneProcessMeta(meta, meta.Name));
-            }
-            ProcessGroups.Add(newGroup);
-            ActiveGroupIndex = ProcessGroups.Count - 1;
-            SavePersistedGroups();
+        internal bool TryDuplicateGroup(ProcessGroup group, out string errorMessage)
+        {
+            var names = ProcessGroups.Select(g => g.Name.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return TryAddGroup(GetUniqueGroupName(group.Name + "_Copy", names), out errorMessage, group);
         }
 
         private void ImportLegacyRecipe()
@@ -706,7 +761,7 @@ namespace ProjectARVRPro.Process
         {
             foreach (Type type in AssemblyHandler.GetInstance().GetImplementationTypes(typeof(IProcess)))
             {
-                if (type.FullName == typeof(DragGhostProcess).FullName)
+                if (ProcessTypeCatalog.IsHistoryOnly(type))
                     continue;
 
                 try
@@ -731,6 +786,7 @@ namespace ProjectARVRPro.Process
 
         private void ResultParserMetas_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
         {
+            ParserCopyStatus = string.Empty;
             ProcessMetaCollectionChanged(e);
         }
 
@@ -783,6 +839,14 @@ namespace ProjectARVRPro.Process
             processManagerWindow.ShowDialog();
         }
 
+        internal IEnumerable<CustomMTFConfig> OtherMtfScreens(ProcessMeta? selected = null)
+        {
+            if (selected != null && !ProcessMetas.Contains(selected)) yield break;
+            foreach (var step in ProcessMetas)
+                if (step.IsEnabled && step != selected && step.Process is CustomMTFProcess mtf)
+                    yield return mtf.Config;
+        }
+
         private void AddMeta()
         {
             if (ActiveGroup == null) return;
@@ -793,6 +857,7 @@ namespace ProjectARVRPro.Process
                 "新增流程项",
                 isMetaNameTaken: name => HasDuplicateMetaName(name))
             {
+                OtherMtfScreens = OtherMtfScreens(),
                 Owner = Application.Current.GetActiveWindow(),
                 WindowStartupLocation = WindowStartupLocation.CenterOwner
             };
@@ -873,11 +938,34 @@ namespace ProjectARVRPro.Process
 
         private void RemoveMeta()
         {
-            if (SelectedProcessMeta != null)
+            if (SelectedProcessMeta is not { } step || ActiveGroup is not { } group) return;
+
+            Window? owner = Application.Current.GetActiveWindow();
+            string prompt = LocalizedText.Format($"确定从流程组“{group.Name}”中删除步骤“{step.Name}”吗？");
+            if (MessageBox.Show(owner, prompt, "ColorVision", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                return;
+
+            if (!TryRemoveStep(step, out string error))
+                MessageBox.Show(owner, error, "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+
+        internal bool TryRemoveStep(ProcessMeta step, out string errorMessage)
+        {
+            var steps = ProcessMetas;
+            int index = steps.IndexOf(step);
+            if (index < 0)
             {
-                ProcessMetas.Remove(SelectedProcessMeta);
-                SelectedProcessMeta = null;
+                errorMessage = LocalizedText.Get("请选择一个处理项");
+                return false;
             }
+
+            var candidate = CreateProcessGroupsRoot();
+            candidate.Groups[candidate.ActiveGroupIndex].Metas.RemoveAt(index);
+            return TryApplyGroupChange(candidate, () =>
+            {
+                steps.RemoveAt(index);
+                SelectedProcessMeta = steps.Count == 0 ? null : steps[Math.Min(index, steps.Count - 1)];
+            }, out errorMessage);
         }
 
         private bool HasDuplicateMetaName(string name, ProcessMeta? ignoredMeta = null)
@@ -885,40 +973,73 @@ namespace ProjectARVRPro.Process
             return ProcessMetas.Any(m => !ReferenceEquals(m, ignoredMeta) && string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
         }
 
-        private void BeginEditMetaName(ProcessMeta? meta)
+        private void BeginStepEdit(ProcessMeta step)
         {
-            if (meta == null)
-                return;
-
-            SelectedProcessMeta = meta;
-            SelectedMetaNameDraft = meta.Name;
-            IsEditingMetaName = true;
+            if (!ProcessMetas.Contains(step)) return;
+            SelectedProcessMeta = step;
+            StepDraft = new ProcessStepDraft(step, this);
         }
 
-        private void SaveMetaName()
+        private void SaveStepEdit()
         {
-            if (SelectedProcessMeta == null)
+            if (StepDraft is not { } draft || !ReferenceEquals(SelectedProcessMeta, draft.Step))
                 return;
 
-            string name = SelectedMetaNameDraft.Trim();
-            if (string.IsNullOrEmpty(name))
-                return;
+            ProcessMeta step = draft.Step;
+            int index = ProcessMetas.IndexOf(step);
+            if (index < 0) return;
 
-            if (HasDuplicateMetaName(name, SelectedProcessMeta))
+            string name = draft.Name.Trim();
+            if (name.Length == 0 || HasDuplicateMetaName(name, step))
             {
-                MessageBox.Show(Application.Current.GetActiveWindow(), LocalizedText.Get("名称重复"), "ColorVision");
+                draft.Error = LocalizedText.Get(name.Length == 0 ? "名称不能为空" : "名称重复");
                 return;
             }
 
-            SelectedProcessMeta.Name = name;
-            SelectedMetaNameDraft = name;
-            IsEditingMetaName = false;
-        }
+            if (!draft.HasChanges)
+            {
+                StepDraft = null;
+                return;
+            }
 
-        private void CancelMetaNameEdit()
-        {
-            SelectedMetaNameDraft = SelectedProcessMeta?.Name ?? string.Empty;
-            IsEditingMetaName = false;
+            // 与拖动排序一样，先写入完整候选配置。写入失败时保留原步骤和编辑内容。
+            ProcessGroupsRoot candidate = CreateProcessGroupsRoot();
+            ProcessMetaPersist edited = candidate.Groups[candidate.ActiveGroupIndex].Metas[index];
+            edited.Name = name;
+            edited.SocketCode = draft.SocketCode;
+            if (draft.ChangesTemplate)
+            {
+                edited.FlowTemplate = draft.Template!.Key;
+                edited.FlowCameraParameterOverrideConfig = new FlowCameraParameterOverrideConfig();
+            }
+
+            IProcess? process = null;
+            if (draft.ChangesProcess)
+            {
+                process = CreateConfiguredProcess(draft.ProcessType!.Process, out string configJson);
+                edited.ProcessTypeFullName = process.GetType().FullName!;
+                edited.ConfigJson = configJson;
+            }
+
+            if (!TryApplyGroupChange(candidate, () =>
+            {
+                if (draft.ChangesTemplate)
+                {
+                    step.FlowCameraParameterOverrideConfig = edited.FlowCameraParameterOverrideConfig;
+                    step.FlowTemplate = edited.FlowTemplate;
+                }
+                if (process != null)
+                {
+                    step.ConfigJson = edited.ConfigJson;
+                    step.Process = process;
+                }
+                if (step.SocketCode != edited.SocketCode) step.SocketCode = edited.SocketCode;
+                if (step.Name != name) step.Name = name;
+                StepDraft = null;
+            }, out string error))
+            {
+                draft.Error = error;
+            }
         }
 
         private void UpdateMeta(ProcessMeta? meta, ProcessMetaEditTarget editTarget)
@@ -927,7 +1048,7 @@ namespace ProjectARVRPro.Process
                 return;
 
             SelectedProcessMeta = meta;
-            CancelMetaNameEdit();
+            StepDraft = null;
 
             var dialog = new ProcessMetaEditWindow(
                 templateModels,
@@ -945,6 +1066,7 @@ namespace ProjectARVRPro.Process
                 isEdit: true,
                 editTarget: editTarget)
             {
+                OtherMtfScreens = OtherMtfScreens(meta),
                 Owner = Application.Current.GetActiveWindow(),
                 WindowStartupLocation = WindowStartupLocation.CenterOwner
             };
@@ -1037,13 +1159,43 @@ namespace ProjectARVRPro.Process
             SelectedResultParserMeta = meta;
         }
 
-        private void RemoveResultParser()
+        private void CopyGroupParsers()
         {
-            if (SelectedResultParserMeta == null)
+            if (ActiveGroup is not { } group || IsEditingStep)
                 return;
 
-            ResultParserMetas.Remove(SelectedResultParserMeta);
-            SelectedResultParserMeta = null;
+            var additions = CreateMissingResultParsers(group.ProcessMetas, ResultParserMetas).ToList();
+            if (additions.Count == 0)
+            {
+                ParserCopyStatus = LocalizedText.Get("没有可新增的映射。已有映射会保留，空流程和不可用的处理类型会跳过。");
+                return;
+            }
+
+            var candidate = CreateProcessGroupsRoot(RecipeConfig, ProcessGroups, ResultParserMetas.Concat(additions), ActiveGroupIndex);
+            if (!TryApplyGroupChange(candidate, () =>
+            {
+                foreach (var mapping in additions)
+                    ResultParserMetas.Add(mapping);
+                SelectedResultParserMeta = additions[0];
+            }, out string error, $"从当前组新增 {additions.Count} 条解析映射"))
+            {
+                ParserCopyStatus = error;
+                return;
+            }
+
+            int skipped = group.ProcessMetas.Count - additions.Count;
+            ParserCopyStatus = skipped == 0
+                ? LocalizedText.Format($"已新增 {additions.Count} 条映射。")
+                : LocalizedText.Format($"已新增 {additions.Count} 条映射，跳过 {skipped} 个重复或无可用解析的步骤。");
+        }
+
+        private void RemoveResultParser()
+        {
+            if (SelectedResultParserMeta is not { } selected) return;
+            int index = ResultParserMetas.IndexOf(selected);
+            if (index < 0) return;
+            ResultParserMetas.RemoveAt(index);
+            SelectedResultParserMeta = ResultParserMetas.Count == 0 ? null : ResultParserMetas[Math.Min(index, ResultParserMetas.Count - 1)];
         }
 
         private void UpdateResultParser()
@@ -1209,21 +1361,10 @@ namespace ProjectARVRPro.Process
             persistedMetas.RemoveAt(sourceIndex);
             persistedMetas.Insert(destinationIndex, movedMeta);
             string change = $"流程项 {JsonConvert.ToString(movedMeta.Name)} 从第 {sourceIndex + 1} 项移到第 {destinationIndex + 1} 项";
-            if (!SavePersistedGroups(candidate, change))
+            if (!TryApplyGroupChange(candidate, () => metas.Move(sourceIndex, destinationIndex), out string saveError, change))
             {
-                errorMessage = LocalizedText.Get("保存失败，请检查磁盘空间和写入权限后重试。");
+                errorMessage = saveError;
                 return false;
-            }
-
-            bool wasSuppressed = _suppressPersistence;
-            _suppressPersistence = true;
-            try
-            {
-                metas.Move(sourceIndex, destinationIndex);
-            }
-            finally
-            {
-                _suppressPersistence = wasSuppressed;
             }
             SelectedProcessMeta = meta;
             CommandManager.InvalidateRequerySuggested();
@@ -1263,6 +1404,7 @@ namespace ProjectARVRPro.Process
             {
                 log.Error($"加载{GroupPersistFileName}失败", ex);
                 ProcessGroups.Clear();
+                OpticalCalibrations = [];
                 RecipeConfig = new RecipeConfig();
             }
 
@@ -1295,13 +1437,16 @@ namespace ProjectARVRPro.Process
             }
 
             RecipeConfig = root.RecipeConfig ?? new RecipeConfig();
+            OpticalCalibrations = root.OpticalCalibrations ?? [];
+            bool upgraded = false;
 
             foreach (var gp in root.Groups)
             {
-                var group = new ProcessGroup { Name = gp.Name };
+                var group = new ProcessGroup { Name = gp.Name, OpticalCalibrationId = gp.OpticalCalibrationId, OpticalCalibrationEnabled = gp.OpticalCalibrationEnabled };
                 foreach (var item in gp.Metas)
                 {
-                    var meta = DeserializeProcessMeta(item);
+                    var meta = DeserializeProcessMeta(item, out bool changed);
+                    upgraded |= changed;
                     group.ProcessMetas.Add(meta);
                 }
                 ProcessGroups.Add(group);
@@ -1309,7 +1454,8 @@ namespace ProjectARVRPro.Process
 
             foreach (var item in root.ResultParsers ?? new List<ProcessMetaPersist>())
             {
-                ResultParserMetas.Add(DeserializeProcessMeta(item));
+                ResultParserMetas.Add(DeserializeProcessMeta(item, out bool changed));
+                upgraded |= changed;
             }
 
             bool migrated = root.Version < 3;
@@ -1317,7 +1463,7 @@ namespace ProjectARVRPro.Process
                 SeedResultParsersFromGroups();
 
             _ActiveGroupIndex = Math.Max(0, Math.Min(root.ActiveGroupIndex, ProcessGroups.Count - 1));
-            return migrated;
+            return migrated || upgraded;
         }
 
         private void MigrateFromOldFormat(string filePath)
@@ -1329,7 +1475,7 @@ namespace ProjectARVRPro.Process
             var defaultGroup = new ProcessGroup { Name = "Default" };
             foreach (var item in list)
             {
-                var meta = DeserializeProcessMeta(item);
+                var meta = DeserializeProcessMeta(item, out _);
                 defaultGroup.ProcessMetas.Add(meta);
             }
             ProcessGroups.Add(defaultGroup);
@@ -1435,11 +1581,15 @@ namespace ProjectARVRPro.Process
 
         private void SeedResultParsersFromGroups()
         {
-            var mappedTemplates = new HashSet<string>(
-                ResultParserMetas.Select(meta => meta.FlowTemplate),
-                StringComparer.OrdinalIgnoreCase);
+            foreach (var mapping in CreateMissingResultParsers(ProcessGroups.SelectMany(g => g.ProcessMetas), ResultParserMetas))
+                ResultParserMetas.Add(mapping);
+        }
 
-            foreach (ProcessMeta source in ProcessGroups.SelectMany(group => group.ProcessMetas))
+        // 解析映射只带处理类型及实例参数。按模板取首个可用方案，不带入切图、相机覆盖或 Socket 指令。
+        private static IEnumerable<ProcessMeta> CreateMissingResultParsers(IEnumerable<ProcessMeta> sources, IEnumerable<ProcessMeta> existing)
+        {
+            var mappedTemplates = existing.Select(meta => meta.FlowTemplate).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (ProcessMeta source in sources)
             {
                 if (string.IsNullOrWhiteSpace(source.FlowTemplate)
                     || ProcessTypeCatalog.IsBlankProcess(source.Process)
@@ -1451,18 +1601,52 @@ namespace ProjectARVRPro.Process
                 if (process != null && !string.IsNullOrWhiteSpace(configJson))
                     process.SetProcessConfig(configJson);
 
-                ResultParserMetas.Add(new ProcessMeta
+                yield return new ProcessMeta
                 {
                     Name = source.FlowTemplate,
                     FlowTemplate = source.FlowTemplate,
                     Process = process,
                     ConfigJson = configJson
-                });
+                };
             }
         }
 
-        private ProcessMeta DeserializeProcessMeta(ProcessMetaPersist item)
+        private static bool UpgradeKeyedProcess(ProcessMetaPersist item)
         {
+            bool distortion = item.ProcessTypeFullName == typeof(DistortionDynamicProcess).FullName;
+            bool center = item.ProcessTypeFullName == typeof(OpticCenterDynamicProcess).FullName;
+            bool chessboard = item.ProcessTypeFullName == typeof(ChessboardDynamicProcess).FullName;
+            if (!distortion && !center && !chessboard)
+                return false;
+
+            var config = string.IsNullOrWhiteSpace(item.ConfigJson) ? new JObject() : JsonConvert.DeserializeObject<JObject>(item.ConfigJson) ?? new JObject();
+            if (chessboard)
+            {
+                string? key = config.Value<string>("Key");
+                config["Key"] = KeyedTestResultDictionary.NormalizeKey(
+                    string.IsNullOrWhiteSpace(key) ? config.Value<string>("Name") : key, ChessboardProcessConfig.DefaultKey);
+                config["Unit"] ??= "%";
+                config["ShowConfig"] ??= "F3";
+                item.ProcessTypeFullName = typeof(ChessboardProcess).FullName!;
+            }
+            else
+            {
+                string defaultKey = distortion ? DistortionProcessConfig.DefaultKey : OpticCenterProcessConfig.DefaultKey;
+                config["Key"] = KeyedTestResultDictionary.NormalizeKey(config.Value<string>("Name") ?? config.Value<string>("Key"), defaultKey);
+                if (distortion) config.Remove("PointSource");
+                config["Unit"] ??= distortion ? "%" : "degree";
+                config["ShowConfig"] ??= distortion ? "F5" : "F4";
+                item.ProcessTypeFullName = distortion ? typeof(DistortionProcess).FullName! : typeof(OpticCenterProcess).FullName!;
+            }
+            config.Remove("Name");
+            config.Remove("$type");
+            item.ConfigJson = config.ToString(Formatting.None);
+            return true;
+        }
+
+        private ProcessMeta DeserializeProcessMeta(ProcessMetaPersist item, out bool upgraded)
+        {
+            upgraded = UpgradeKeyedProcess(item);
             bool isRetiredDragGhost = item.ProcessTypeFullName == typeof(DragGhostProcess).FullName;
             IProcess templateProc = Processes.FirstOrDefault(p => p.GetType().FullName == item.ProcessTypeFullName);
             if (templateProc == null && !isRetiredDragGhost)
@@ -1522,6 +1706,29 @@ namespace ProjectARVRPro.Process
                 .ToArray();
 
             return matches.Length == 1 ? matches[0] : null;
+        }
+
+        // 提交一次完整配置后才更新绑定对象，避免属性和集合通知再次写入中间状态。
+        private bool TryApplyGroupChange(ProcessGroupsRoot candidate, Action apply, out string errorMessage, string? change = null)
+        {
+            if (!SavePersistedGroups(candidate, change))
+            {
+                errorMessage = LocalizedText.Get("保存失败，请检查磁盘空间和写入权限后重试。");
+                return false;
+            }
+
+            bool wasSuppressed = _suppressPersistence;
+            _suppressPersistence = true;
+            try
+            {
+                apply();
+            }
+            finally
+            {
+                _suppressPersistence = wasSuppressed;
+            }
+            errorMessage = string.Empty;
+            return true;
         }
 
         private bool SavePersistedGroups()
@@ -1615,7 +1822,7 @@ namespace ProjectARVRPro.Process
             return CreateProcessGroupsRoot(RecipeConfig, ProcessGroups, ResultParserMetas, _ActiveGroupIndex);
         }
 
-        private static ProcessGroupsRoot CreateProcessGroupsRoot(
+        private ProcessGroupsRoot CreateProcessGroupsRoot(
             RecipeConfig recipeConfig,
             IEnumerable<ProcessGroup> processGroups,
             IEnumerable<ProcessMeta> resultParsers,
@@ -1626,9 +1833,12 @@ namespace ProjectARVRPro.Process
                 Version = 3,
                 ActiveGroupIndex = activeGroupIndex,
                 RecipeConfig = recipeConfig,
+                OpticalCalibrations = [.. OpticalCalibrations],
                 Groups = processGroups.Select(g => new ProcessGroupPersist
                 {
                     Name = g.Name,
+                    OpticalCalibrationId = g.OpticalCalibrationId,
+                    OpticalCalibrationEnabled = g.OpticalCalibrationEnabled,
                     Metas = g.ProcessMetas.Select(CreateProcessMetaPersist).ToList()
                 }).ToList(),
                 ResultParsers = resultParsers.Select(CreateProcessMetaPersist).ToList()
@@ -1729,11 +1939,43 @@ namespace ProjectARVRPro.Process
                 return false;
             }
 
+            return ValidateOpticalCalibrations(groupsRoot, out errorMessage);
+        }
+
+        private static bool ValidateOpticalCalibrations(ProcessGroupsRoot root, out string errorMessage)
+        {
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var profile in root.OpticalCalibrations ?? [])
+            {
+                if (profile == null || profile.GetError() is not null)
+                {
+                    errorMessage = profile?.GetError() ?? "光机标定为空。";
+                    return false;
+                }
+                if (!ids.Add(profile.Id) || !names.Add(profile.Name.Trim()))
+                {
+                    errorMessage = $"光机标定“{profile.Name}”的名称或编号重复。";
+                    return false;
+                }
+            }
+            foreach (var group in root.Groups)
+            {
+                if (group is { OpticalCalibrationEnabled: true, OpticalCalibrationId: null } ||
+                    group?.OpticalCalibrationId is { } id && !ids.Contains(id))
+                {
+                    errorMessage = $"流程组“{group.Name}”引用的光机标定不存在。";
+                    return false;
+                }
+            }
+            errorMessage = string.Empty;
             return true;
         }
 
         internal void ApplyImportedGroups(ProcessGroupsRoot importedGroups, RecipeConfig? importedRecipe)
         {
+            if (!ValidateOpticalCalibrations(importedGroups, out string error))
+                throw new InvalidDataException(error);
             var importedProcessGroups = new List<ProcessGroup>();
             var importedResultParsers = new List<ProcessMeta>();
             var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1744,7 +1986,9 @@ namespace ProjectARVRPro.Process
 
                 var group = new ProcessGroup
                 {
-                    Name = GetUniqueGroupName(groupPersist.Name, usedNames)
+                    Name = GetUniqueGroupName(groupPersist.Name, usedNames),
+                    OpticalCalibrationId = groupPersist.OpticalCalibrationId,
+                    OpticalCalibrationEnabled = groupPersist.OpticalCalibrationEnabled
                 };
 
                 foreach (var metaPersist in groupPersist.Metas ?? new List<ProcessMetaPersist>())
@@ -1752,7 +1996,7 @@ namespace ProjectARVRPro.Process
                     if (metaPersist == null)
                         continue;
 
-                    group.ProcessMetas.Add(DeserializeProcessMeta(metaPersist));
+                    group.ProcessMetas.Add(DeserializeProcessMeta(metaPersist, out _));
                 }
 
                 importedProcessGroups.Add(group);
@@ -1761,35 +2005,12 @@ namespace ProjectARVRPro.Process
             foreach (var metaPersist in importedGroups.ResultParsers ?? new List<ProcessMetaPersist>())
             {
                 if (metaPersist != null)
-                    importedResultParsers.Add(DeserializeProcessMeta(metaPersist));
+                    importedResultParsers.Add(DeserializeProcessMeta(metaPersist, out _));
             }
 
             if (importedGroups.Version < 3)
             {
-                var mappedTemplates = new HashSet<string>(
-                    importedResultParsers.Select(meta => meta.FlowTemplate),
-                    StringComparer.OrdinalIgnoreCase);
-
-                foreach (ProcessMeta source in importedProcessGroups.SelectMany(group => group.ProcessMetas))
-                {
-                    if (string.IsNullOrWhiteSpace(source.FlowTemplate)
-                        || ProcessTypeCatalog.IsBlankProcess(source.Process)
-                        || !mappedTemplates.Add(source.FlowTemplate))
-                        continue;
-
-                    string configJson = GetProcessConfigJson(source);
-                    IProcess? process = source.Process?.CreateInstance();
-                    if (process != null && !string.IsNullOrWhiteSpace(configJson))
-                        process.SetProcessConfig(configJson);
-
-                    importedResultParsers.Add(new ProcessMeta
-                    {
-                        Name = source.FlowTemplate,
-                        FlowTemplate = source.FlowTemplate,
-                        Process = process,
-                        ConfigJson = configJson
-                    });
-                }
+                importedResultParsers.AddRange(CreateMissingResultParsers(importedProcessGroups.SelectMany(g => g.ProcessMetas), importedResultParsers));
             }
 
             if (importedProcessGroups.Count == 0)
@@ -1806,6 +2027,7 @@ namespace ProjectARVRPro.Process
                 importedProcessGroups,
                 importedResultParsers,
                 importedActiveGroupIndex);
+            candidateRoot.OpticalCalibrations = importedGroups.OpticalCalibrations?.Select(profile => profile.Clone()).ToList() ?? [];
             if (!SavePersistedGroups(candidateRoot))
                 throw new IOException($"保存导入的 {GroupPersistFileName} 失败，当前配置未被替换。");
 
@@ -1827,6 +2049,9 @@ namespace ProjectARVRPro.Process
             }
 
             _ActiveGroupIndex = importedActiveGroupIndex;
+            OpticalCalibrations = candidateRoot.OpticalCalibrations;
+            OnPropertyChanged(nameof(OpticalCalibrationLabel));
+            ParserCopyStatus = string.Empty;
             RecipeConfig = candidateRecipeConfig;
 
             OnPropertyChanged(nameof(RecipeConfig));

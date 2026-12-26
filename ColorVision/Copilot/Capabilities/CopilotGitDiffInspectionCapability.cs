@@ -50,22 +50,6 @@ namespace ColorVision.Copilot
         private const string ShellTruncationMarker = "...<shell output truncated>...";
         private const string PatchTruncationMarker = "...<Git diff excerpt truncated>...";
         private static readonly TimeSpan ExecutionTimeout = TimeSpan.FromSeconds(20);
-        private readonly ICopilotShellProcessRunner _runner;
-        private readonly Func<string?> _gitExecutableProvider;
-
-        public CopilotGitDiffInspectionService()
-            : this(new CopilotShellProcessRunner(), CopilotGitProcessSupport.FindTrustedGitExecutable)
-        {
-        }
-
-        public CopilotGitDiffInspectionService(
-            ICopilotShellProcessRunner runner,
-            Func<string?> gitExecutableProvider)
-        {
-            _runner = runner ?? throw new ArgumentNullException(nameof(runner));
-            _gitExecutableProvider = gitExecutableProvider ?? throw new ArgumentNullException(nameof(gitExecutableProvider));
-        }
-
         public async Task<CopilotToolResult> ExecuteAsync(
             CopilotAgentRequest request,
             CopilotAgentToolInput input,
@@ -103,7 +87,7 @@ namespace ColorVision.Copilot
             if (!string.Equals(repositoryRoot, selectedPath, StringComparison.OrdinalIgnoreCase) && string.IsNullOrWhiteSpace(pathFilter))
                 return Failure(CopilotToolFailureKind.Validation, "The requested Git diff path could not be made repository-relative.", "The selected path is not safely addressable within the discovered repository.");
 
-            var gitExecutable = CopilotGitProcessSupport.NormalizeFile(_gitExecutableProvider());
+            var gitExecutable = CopilotGitProcessSupport.NormalizeFile(CopilotGitProcessSupport.FindTrustedGitExecutable());
             if (string.IsNullOrWhiteSpace(gitExecutable))
                 return Failure(CopilotToolFailureKind.NotFound, "Git could not be located.", "A trusted Git for Windows executable was not found.");
 
@@ -690,7 +674,7 @@ namespace ColorVision.Copilot
             CopilotShellProcessResult processResult;
             try
             {
-                processResult = await _runner.RunAsync(new CopilotShellProcessCommand(
+                processResult = await CopilotShellProcessRunner.RunAsync(new CopilotShellProcessCommand(
                     CopilotShellKind.PowerShell,
                     gitExecutable,
                     arguments,

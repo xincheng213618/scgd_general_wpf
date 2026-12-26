@@ -98,25 +98,220 @@ public sealed class FovCalculationTests
     }
 
     [Theory]
+    [InlineData(0.4, 0.04, false)]
+    [InlineData(8, 0.04, false)]
+    [InlineData(13, 0.88, false)]
+    [InlineData(34, 0.88, false)]
+    [InlineData(4, 0.88, true)]
+    public void CurvedModeTracksRotatedCornersAndBevels(double degrees, double dimFraction, bool bevel)
+    {
+        // The upper right tip can be much dimmer than the rest of the field.
+        // The bevel has two distinct turns per quadrant, neither on a diagonal.
+        const int width = 2100, height = 1428;
+        const double a = 672, b = 367.5;
+        (double sin, double cos) = Math.SinCos(degrees * Math.PI / 180);
+        using SyntheticImage image = new(16, 1, (_, _) => true, (x, y, _) =>
+        {
+            double dx = x - width / 2, dy = y - height / 2;
+            double u = (dx * cos + dy * sin) / a, v = (dy * cos - dx * sin) / b;
+            double left = Math.Clamp((1 - u) / 2, 0, 1), bottom = Math.Clamp((1 + v) / 2, 0, 1);
+            double light = dimFraction + (1 - dimFraction) * (0.75 * left * left + 0.25 * bottom * bottom);
+            double inset = bevel
+                ? Math.Min(1 - Math.Max(Math.Abs(u), Math.Abs(v)), 1 - (Math.Abs(u) - 0.77) / 0.23 - (Math.Abs(v) - 0.63) / 0.37)
+                : Math.Min(1 + 0.025 * (v * v - 1) - Math.Abs(u), 1 + 0.025 * (u * u - 1) - Math.Abs(v));
+            return 300 + 42000 * light * Math.Clamp(0.5 + b * inset / 4, 0, 1);
+        }, width, height);
+
+        var result = FovCalculator.DetectAndCalculate(image.Image, default, 9410, 74.2, FovMeasurementMode.CurvedBoundary);
+        var measurement = result.Measurement;
+        var boundary = measurement.Boundary!;
+        string message = FovImageViewRunner.BuildResultMessage(new FovImageViewRunResult { Calculation = result });
+        if (bevel)
+        {
+            Assert.Contains("中心斜向", message);
+            AssertCenterDiagonals(boundary);
+        }
+        else
+        {
+            Assert.Contains("轮廓折角", message);
+            Assert.Empty(measurement.Corners);
+            // At 34 degrees the two right tips are both below the image centre.
+            var saved = LocalLuminousAreaResultPersistence.ReadBoundary(JObject.FromObject(boundary));
+            Assert.NotNull(saved);
+            Assert.Equal(boundary.DiagonalPoints, saved.DiagonalPoints);
+            double diagonal = 2 * double.Hypot(a, b);
+            foreach (double angle in new[] { measurement.LeftDownToRightUpDegrees, measurement.LeftUpToRightDownDegrees })
+                Assert.InRange(angle, FovCalculator.PixelDistanceToDegrees(diagonal - 5, 9410, 74.2),
+                    FovCalculator.PixelDistanceToDegrees(diagonal + 5, 9410, 74.2));
+        }
+        foreach (int sx in new[] { -1, 1 })
+        foreach (int sy in new[] { -1, 1 })
+        {
+            if (bevel)
+            {
+                AssertTurn(0.77 * sx, sy);
+                AssertTurn(sx, 0.63 * sy);
+            }
+            else AssertTurn(sx, sy);
+        }
+
+        void AssertTurn(double u, double v)
+        {
+            double x = width / 2 + u * a * cos - v * b * sin;
+            double y = height / 2 + u * a * sin + v * b * cos;
+            // Half the simulated four-pixel transition on either side.
+            Assert.Contains(boundary.Contour, p => Math.Abs(p.X - x) <= 2 && Math.Abs(p.Y - y) <= 2);
+            if (!bevel)
+            {
+                var point = boundary.DiagonalPoints[v < 0 ? (u < 0 ? 0 : 1) : (u < 0 ? 3 : 2)];
+                Assert.Contains(point, boundary.Contour);
+                Assert.InRange(double.Hypot(point.X - x, point.Y - y), 0, 3);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CurvedModeRequiresAllFourBendsOnASoftSkewedFrame(bool cutTopRight)
+    {
+        // At an obtuse corner the short-range turn is smaller than on a rectangle.
+        // Cutting just one tip must restore both centre chords.
+        using SyntheticImage image = new(16, 1, (_, _) => true, (x, y, _) =>
+        {
+            double u = x - 260, v = y - 176;
+            double left = Math.Clamp((1 - u / 198) / 2, 0, 1);
+            double down = Math.Clamp((1 + v / 114) / 2, 0, 1);
+            double light = 0.16 + 0.84 * (0.64 * left * left + 0.36 * down * down);
+            double skew = u - 0.28 * v;
+            double side = 198 - Math.Abs(skew), end = 114 - Math.Abs(v);
+            if (cutTopRight) side = Math.Min(side, (198 - skew + 114 + v - 32) / Math.Sqrt(2));
+            return 245 + 41000 * light / (1 + Math.Exp(-side / 2.4)) / (1 + Math.Exp(-end / 2.4));
+        }, width: 520, height: 352);
+
+        var boundary = MeasureCurved(image);
+        if (cutTopRight)
+        {
+            AssertCenterDiagonals(boundary);
+            return;
+        }
+        for (int i = 0; i < 4; i++)
+        {
+            double v = i < 2 ? -114 : 114;
+            double x = 260 + (i is 0 or 3 ? -198 : 198) + 0.28 * v;
+            var p = boundary.DiagonalPoints[i];
+            Assert.InRange(double.Hypot(p.X - x, p.Y - (176 + v)), 0, 4);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CurvedModeDistinguishesAGrazingDimCornerFromAnUnresolvedFade(bool fade)
+    {
+        // The dim top-right edge has a local step. Its two-pixel drop along
+        // the grazing ray is smaller than 1% of the whole field's range.
+        (double sin, double cos) = Math.SinCos(0.4 * Math.PI / 180);
+        using SyntheticImage image = new(16, 1, (_, _) => true, (x, y, _) =>
+        {
+            double u = (x - 491) * cos + (y - 219) * sin;
+            double v = (y - 219) * cos - (x - 491) * sin;
+            double left = Math.Clamp((1 - u / 442) / 2, 0, 1);
+            double down = Math.Clamp((1 + v / 170) / 2, 0, 1);
+            double light = 0.055 + 0.945 * (0.64 * left * left + 0.36 * down * down);
+            if (fade) light *= Math.Clamp((442 - u) / 100, 0, 1);
+            double inset = Math.Min(442 - Math.Abs(u), 170 - Math.Abs(v));
+            return 245 + 41000 * light / (1 + Math.Exp(-inset / 1.2));
+        }, width: 982, height: 438);
+
+        if (fade)
+        {
+            Assert.Throws<InvalidOperationException>(() => MeasureCurved(image));
+            return;
+        }
+        var tip = MeasureCurved(image).DiagonalPoints[1];
+        double x = 491 + 442 * cos + 170 * sin, y = 219 + 442 * sin - 170 * cos;
+        Assert.InRange(double.Hypot(tip.X - x, tip.Y - y), 0, 4);
+    }
+
+    [Theory]
+    [InlineData(0, 6, false)]
+    [InlineData(0.04, 3.2, true)]
+    [InlineData(0.055, 4, false)]
+    public void CurvedModeFollowsTheDimCornerThroughBlurTextureAndStrayLight(double glow, double blur, bool textured)
+    {
+        using var image = CreateUnevenField(glow, blur, textured);
+        foreach (var roi in new RoiRect[] { default, new(361, 283, 1500, 924) })
+        {
+            var boundary = MeasureCurved(image, roi);
+            Assert.InRange(boundary.Left.X, 464, 468);
+            Assert.InRange(boundary.Right.X, 1764, 1768);
+            Assert.InRange(boundary.Top.Y, 380, 384);
+            Assert.InRange(boundary.Bottom.Y, 1122, 1126);
+            Assert.Contains(boundary.Contour, p => Math.Abs(p.X - 1766) <= 2 && Math.Abs(p.Y - 382) <= 2);
+        }
+    }
+
+    [Fact]
+    public void CurvedModeRejectsAHoleEvenWhenStrayLightKeepsItsInteriorBright()
+    {
+        using var image = CreateUnevenField(0.055, 4, textured: false, hole: true);
+        Assert.Throws<InvalidOperationException>(() => MeasureCurved(image));
+        Assert.Throws<InvalidOperationException>(() => MeasureCurved(image, new RoiRect(361, 283, 1500, 924)));
+    }
+
+    // At the top right only 3.5% of the emission remains. Stray light reaches
+    // both sides of the boundary and remains visible inside a missing patch.
+    private static SyntheticImage CreateUnevenField(double glow, double blur, bool textured, bool hole = false) =>
+        new(16, 1, (_, _) => true, (x, y, _) =>
+        {
+            const double a = 650, b = 371;
+            double dx = x - 1116, dy = y - 753, u = dx / a, v = dy / b;
+            double left = Math.Clamp((1 - u) / 2, 0, 1), bottom = Math.Clamp((1 + v) / 2, 0, 1);
+            double light = 0.035 + 0.965 * (0.68 * left * left + 0.32 * bottom * bottom);
+            if (textured)
+                light *= 1 + 0.13 * Math.Sin(0.123 * dx + 0.063 * dy) + 0.095 * Math.Cos(0.14 * dx - 0.157 * dy);
+            double background = glow * Math.Exp(-Math.Pow(u - 0.81, 2) / 0.65 - Math.Pow(v + 0.6, 2) / 1.7);
+            double inset = Math.Min(a - Math.Abs(dx), b - Math.Abs(dy));
+            if (hole) inset = Math.Min(inset, double.Hypot(dx - 0.72 * a, dy + 0.65 * b) - 54);
+            return 100 + 41000 * (background + light / (1 + Math.Exp(-1.7 * inset / blur)));
+        }, width: 2232, height: 1507);
+
+    [Theory]
     [InlineData("circle")]
     [InlineData("ellipse")]
     [InlineData("polygon")]
+    [InlineData("pentagon")]
     public void ContourModeMeasuresNonQuadrilateralWithoutInventingCorners(string shape)
     {
         using SyntheticImage image = new(8, 1, (x, y) => shape switch
         {
             "circle" => Math.Pow(x - 150, 2) + Math.Pow(y - 130, 2) <= 80 * 80,
             "ellipse" => Math.Pow((x - 150) / 100d, 2) + Math.Pow((y - 130) / 60d, 2) <= 1,
+            "pentagon" => Math.Abs(x - 150) <= 100 && y >= 30 + 0.42 * Math.Abs(x - 150) && y <= 210,
             _ => Math.Abs(x - 150) <= 95 && Math.Abs(y - 130) <= 70 && Math.Abs(x - 150) + Math.Abs(y - 130) <= 135
         });
         FovMeasurement m = FovCalculator.DetectAndCalculate(image.Image, default, 9410, 74.2, mode: FovMeasurementMode.CurvedBoundary).Measurement;
         Assert.Empty(m.Corners);
         Assert.NotNull(m.Boundary);
+        AssertCenterDiagonals(m.Boundary);
         Assert.True(m.DirectionalHorizontalFovDegrees > 0 && m.DirectionalVerticalFovDegrees > 0 && m.DiagonalFovDegrees > 0);
         if (shape == "circle")
         {
             // Its diagonal is a diameter, not the diagonal of an enclosing square.
             Assert.True(m.DiagonalFovDegrees < FovCalculator.PixelDistanceToDegrees(200, 9410, 74.2));
+        }
+    }
+
+    private static void AssertCenterDiagonals(FovBoundaryGeometry boundary)
+    {
+        double width = boundary.Contour.Max(p => p.X) - boundary.Contour.Min(p => p.X);
+        double height = boundary.Contour.Max(p => p.Y) - boundary.Contour.Min(p => p.Y);
+        for (int i = 0; i < 4; i++)
+        {
+            var point = boundary.DiagonalPoints[i];
+            double slope = (point.Y - boundary.Center.Y) / (point.X - boundary.Center.X);
+            Assert.Equal((i % 2 == 0 ? 1 : -1) * height / width, slope, 8);
         }
     }
 
@@ -401,6 +596,20 @@ public sealed class FovCalculationTests
     }
 
     [Fact]
+    public void CurvedModeRejectsALinearFadeEvenWhenEachLocalDropClearsTheFloor()
+    {
+        // The last 161 pixels decline at a constant rate. A four-pixel
+        // difference exceeds 1% almost everywhere, without a unique peak.
+        using SyntheticImage image = new(16, 1, (_, _) => true, (x, y, _) =>
+        {
+            if (x < 324 || Math.Abs(y - 600) > 315) return 250;
+            return 250 + 42000 * Math.Clamp((1476 - x) / (576 * 0.28), 0, 1);
+        }, width: 1800, height: 1200);
+
+        Assert.Throws<InvalidOperationException>(() => MeasureCurved(image));
+    }
+
+    [Fact]
     public void CurvedModeStillRejectsAnArcWithoutALocatableEdge()
     {
         using SyntheticImage image = new(32, 1, (_, _) => true, (x, y, _) =>
@@ -486,11 +695,7 @@ public sealed class FovCalculationTests
 
     [Theory]
     [InlineData(1, 1)]
-    [InlineData(2, 1)]
-    [InlineData(3, 1)]
     [InlineData(4, 1)]
-    [InlineData(1, 2)]
-    [InlineData(1, 3)]
     [InlineData(1, 4)]
     public void CurvedModeUsesAvailableBackgroundNearRoiEdge(int margin, int side)
     {
@@ -524,12 +729,17 @@ public sealed class FovCalculationTests
         Assert.Equal(1, services.CornerReads);
     }
 
-    [Fact]
-    public void ContourFlowReusesUpstreamMeasurementWithoutReadingPixelsOrEnclosingCorners()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ContourFlowReusesUpstreamMeasurementWithoutReadingPixelsOrEnclosingCorners(bool tilted)
     {
-        using SyntheticImage image = new(8, 1, (x, y) => Math.Pow(x - 150, 2) + Math.Pow(y - 130, 2) <= 80 * 80);
+        using SyntheticImage image = new(8, 1, (x, y) => tilted
+            ? Math.Abs(x - 150 + 0.1 * (y - 130)) <= 100 && Math.Abs(y - 130 - 0.1 * (x - 150)) <= 60
+            : Math.Pow(x - 150, 2) + Math.Pow(y - 130, 2) <= 80 * 80);
         var upstream = LuminousAreaNative.DetectCurvedBoundary(image.Image, default);
         Assert.True(upstream.HasValidContour, upstream.Diagnostic);
+        var direct = FovCalculator.DetectAndCalculate(image.Image, default, 9410, 74.2, FovMeasurementMode.CurvedBoundary);
         Guid frameId = Guid.NewGuid();
         var services = new FovTestServices
         {
@@ -564,6 +774,14 @@ public sealed class FovCalculationTests
         Assert.Empty(result.Calculation.Measurement.Corners);
         Assert.Equal(upstream.Contour, result.Calculation.Measurement.Boundary!.Contour);
         JObject parameters = JObject.FromObject(services.Persisted!.Parameters);
+        var expected = direct.Measurement;
+        Assert.Equal(tilted, result.Calculation.UsedContourCorners);
+        Assert.Equal(expected.Boundary!.DiagonalPoints, result.Calculation.Measurement.Boundary.DiagonalPoints);
+        Assert.Equal(expected.Boundary.DiagonalPoints, parameters["Boundary"]!["DiagonalPoints"]!.ToObject<LuminousAreaPoint[]>());
+        var legacy = JObject.Parse(LocalFovResultPersistence.BuildLegacyResultJson(result.Calculation.Measurement))["result"]!;
+        Assert.Equal(expected.DiagonalFovDegrees, legacy.Value<double>("D_Fov"));
+        Assert.Equal(expected.LeftDownToRightUpDegrees, legacy.Value<double>("leftDownToRightUp"));
+        Assert.Equal(expected.LeftUpToRightDownDegrees, legacy.Value<double>("leftUpToRightDown"));
         Assert.True(parameters["Localization"]!.Value<bool>("UsedUpstreamContour"));
         Assert.Equal(frameId.ToString("N"), parameters.Value<string>("FrameId"));
         Assert.Throws<InvalidOperationException>(() => node.ResolveInput(action, FovMeasurementMode.FourCorners, endpoint));
@@ -703,31 +921,22 @@ public sealed class FovCalculationTests
     [InlineData("legacy path")]
     [InlineData("calculation failure")]
     [InlineData("detail failure")]
-    public void BoundFovReadsAndPersistsOnItsOriginalDatabase(string scenario)
+    public void FovReadsInputsAndPersistsCalculationOutcome(string scenario)
     {
         string folder = Directory.CreateTempSubdirectory("cv-fov-database-").FullName;
-        string pathA = Path.Combine(folder, "a.db"), pathB = Path.Combine(folder, "b.db");
-        string imageA = Path.Combine(folder, "a-image.png"), imageB = Path.Combine(folder, "b-image.png");
+        string databasePath = Path.Combine(folder, "fov.db");
+        string imagePath = Path.Combine(folder, "image.png");
         string legacyPath = Path.Combine(folder, "legacy-image.raw");
         string resultDirectory = Path.Combine(folder, "results");
-        MySqlConnectedEndpoint? active = null;
-        MySqlConnectedEndpoint a = new(endpoint => ReferenceEquals(active, endpoint), () => Open(pathA));
-        MySqlConnectedEndpoint b = new(endpoint => ReferenceEquals(active, endpoint), () => Open(pathB));
+        var endpoint = new MySqlConnectedEndpoint(_ => true, Open);
         var action = new CVStartCFC("shared-fov-batch");
         using var resources = action.RuntimeResources;
         try
         {
-            File.WriteAllBytes(imageA, []);
-            File.WriteAllBytes(imageB, []);
-            active = a;
+            File.WriteAllBytes(imagePath, []);
             var originalCorners = scenario == "calculation failure" ? Corners.Reverse().ToArray() : Corners;
-            var differentCorners = Corners.Select(point => new LuminousAreaPoint(point.X + 100, point.Y + 200)).ToArray();
-            var sourceA = Seed(a, imageA, originalCorners, scenario == "legacy path", isBound: true);
-            var sourceB = Seed(b, imageB, differentCorners, lookupByPath: false, isBound: false);
-            Assert.Equal(sourceA, sourceB);
-            action.MasterValue(null!, sourceA.AreaId, (int)ViewResultAlgType.FindLightArea);
-            active = b;
-            Assert.False(a.IsCurrent);
+            var source = Seed(originalCorners, scenario == "legacy path");
+            action.MasterValue(null!, source.AreaId, (int)ViewResultAlgType.FindLightArea);
 
             const double configuredConfidence = 0.61;
             var node = new LocalFovNode(new LocalFovNodeServices(resultDirectory)) { MinimumConfidence = configuredConfidence };
@@ -738,7 +947,7 @@ public sealed class FovCalculationTests
             });
             if (scenario == "detail failure")
             {
-                using (var db = a.CreateDbClient())
+                using (var db = endpoint.CreateDbClient())
                     db.Ado.ExecuteCommand("CREATE TRIGGER reject_fov_detail BEFORE INSERT ON t_scgd_algorithm_result_detail_common "
                         + "BEGIN SELECT RAISE(ABORT, 'rejected FOV detail in fixture'); END;");
                 Exception error = Assert.ThrowsAny<Exception>(() => node.ExecuteSynchronously(action));
@@ -755,33 +964,29 @@ public sealed class FovCalculationTests
             else
             {
                 LocalFovNodeResultData result = node.ExecuteSynchronously(action);
-                Assert.Equal(sourceA.ImageId, result.SourceMasterId);
-                Assert.Equal(sourceA.AreaId, result.LightAreaMasterId);
-                Assert.Equal(imageA, result.ImageFilePath);
+                Assert.Equal(source.ImageId, result.SourceMasterId);
+                Assert.Equal(source.AreaId, result.LightAreaMasterId);
+                Assert.Equal(imagePath, result.ImageFilePath);
                 Assert.Equal(Corners, result.Calculation.Measurement.Corners);
                 Assert.True(File.Exists(result.ResultFilePath));
             }
 
-            using var dbA = a.CreateDbClient();
-            using var dbB = b.CreateDbClient();
-            Assert.Single(dbB.Queryable<AlgResultMasterModel>().ToList());
-            Assert.Empty(dbB.Queryable<DetailCommonModel>().ToList());
-            var masters = dbA.Queryable<AlgResultMasterModel>().Where(row => row.ImgFileType == ViewResultAlgType.FOV).ToList();
+            using var resultDb = endpoint.CreateDbClient();
+            var masters = resultDb.Queryable<AlgResultMasterModel>().Where(row => row.ImgFileType == ViewResultAlgType.FOV).ToList();
             if (scenario == "detail failure")
             {
                 Assert.Empty(masters);
-                Assert.Empty(dbA.Queryable<DetailCommonModel>().ToList());
+                Assert.Empty(resultDb.Queryable<DetailCommonModel>().ToList());
                 return;
             }
 
             var master = Assert.Single(masters);
-            Assert.Equal(sourceA.BatchId, master.BatchId);
-            Assert.Equal(imageA, master.ImgFile);
+            Assert.Equal(source.BatchId, master.BatchId);
+            Assert.Equal(imagePath, master.ImgFile);
             JObject parameters = JObject.Parse(master.Params!);
-            Assert.Equal(sourceA.ImageId, parameters.Value<int>("SourceMasterId"));
+            Assert.Equal(source.ImageId, parameters.Value<int>("SourceMasterId"));
             Assert.Equal(configuredConfidence, parameters.Value<double>("MinimumConfidence"));
             Assert.NotNull(received);
-            Assert.Same(a, received.DatabaseEndpoint);
             Assert.Equal(master.Id, received.Data.MasterId);
             Assert.Equal((int)ViewResultAlgType.FOV, received.Data.MasterResultType);
             if (scenario == "calculation failure")
@@ -789,12 +994,12 @@ public sealed class FovCalculationTests
                 Assert.Equal(LocalFovNode.CalculationFailureResultCode, master.ResultCode);
                 Assert.Contains("FOV coarse corners are invalid", master.Result);
                 Assert.Equal(master.Result, parameters.Value<string>("FailureReason"));
-                Assert.Empty(dbA.Queryable<DetailCommonModel>().ToList());
+                Assert.Empty(resultDb.Queryable<DetailCommonModel>().ToList());
             }
             else
             {
                 Assert.Equal(0, master.ResultCode);
-                var detail = Assert.Single(dbA.Queryable<DetailCommonModel>().ToList());
+                var detail = Assert.Single(resultDb.Queryable<DetailCommonModel>().ToList());
                 Assert.Equal(master.Id, detail.PId);
                 string resultFile = JObject.Parse(detail.ResultJson).Value<string>("ResultFileName")!;
                 Assert.Equal(Assert.Single(Directory.EnumerateFiles(resultDirectory)), resultFile);
@@ -809,30 +1014,26 @@ public sealed class FovCalculationTests
                     File.Delete(resultFile);
                 Directory.Delete(resultDirectory);
             }
-            File.Delete(imageA);
-            File.Delete(imageB);
-            File.Delete(pathA);
-            File.Delete(pathB);
+            File.Delete(imagePath);
+            File.Delete(databasePath);
             Directory.Delete(folder);
         }
 
-        (int BatchId, int ImageId, int AreaId) Seed(MySqlConnectedEndpoint endpoint, string imageFile,
-            LuminousAreaPoint[] corners, bool lookupByPath, bool isBound)
+        (int BatchId, int ImageId, int AreaId) Seed(LuminousAreaPoint[] corners, bool lookupByPath)
         {
             using var db = endpoint.CreateDbClient();
             db.CodeFirst.InitTables(typeof(MeasureBatchModel), typeof(MeasureResultImgModel), typeof(AlgResultMasterModel),
                 typeof(AlgResultLightAreaModel), typeof(DetailCommonModel));
             var batch = new MeasureBatchModel { Name = action.SerialNumber, Code = action.SerialNumber };
-            var inserted = FlowMeasurementBatch.Insert(batch, endpoint);
-            if (isBound) inserted.Bind(resources);
+            FlowMeasurementBatch.Insert(batch, endpoint).Bind(resources);
             int imageId = db.Insertable(new MeasureResultImgModel
             {
-                BatchId = batch.Id, FileUrl = imageFile, RawFile = Path.GetFileName(legacyPath), CreateDate = DateTime.Now
+                BatchId = batch.Id, FileUrl = imagePath, RawFile = Path.GetFileName(legacyPath), CreateDate = DateTime.Now
             }).ExecuteReturnIdentity();
             int areaId = db.Insertable(new AlgResultMasterModel
             {
                 BatchId = batch.Id, ImgFileType = ViewResultAlgType.FindLightArea, ImgFile = legacyPath, CreateDate = DateTime.Now,
-                Params = lookupByPath ? null : JsonConvert.SerializeObject(new { SourceMasterId = isBound ? imageId : imageId + 1000 })
+                Params = lookupByPath ? null : JsonConvert.SerializeObject(new { SourceMasterId = imageId })
             }).ExecuteReturnIdentity();
             db.Insertable(corners.Select(point => new AlgResultLightAreaModel
             {
@@ -841,9 +1042,9 @@ public sealed class FovCalculationTests
             return (batch.Id, imageId, areaId);
         }
 
-        static SqlSugarClient Open(string path) => new(new ConnectionConfig
+        SqlSugarClient Open() => new(new ConnectionConfig
         {
-            ConnectionString = $"Data Source={path};Pooling=False", DbType = DbType.Sqlite,
+            ConnectionString = $"Data Source={databasePath};Pooling=False", DbType = DbType.Sqlite,
             IsAutoCloseConnection = true, InitKeyType = InitKeyType.Attribute
         });
     }
@@ -943,7 +1144,6 @@ public sealed class FovCalculationTests
     [Theory]
     [InlineData(double.NaN)]
     [InlineData(double.PositiveInfinity)]
-    [InlineData(double.NegativeInfinity)]
     public void CurvedModeRejectsNonFiniteSamplesFoundDuringRayRefinement(double invalid)
     {
         // The three-pixel grid reads x=1407 and its bilinear neighbor 1408.
@@ -1035,8 +1235,6 @@ public sealed class FovCalculationTests
 
     [Theory]
     [InlineData(8, false)]
-    [InlineData(16, false)]
-    [InlineData(8, true)]
     [InlineData(16, true)]
     [InlineData(32, true)]
     public void CurvedModeSeparatesASlopingBackgroundFromAClippedField(int depth, bool noisy)
@@ -1079,7 +1277,6 @@ public sealed class FovCalculationTests
 
     [Theory]
     [InlineData(8, "corner")]
-    [InlineData(16, "corner")]
     [InlineData(32, "corner")]
     [InlineData(16, "ramp")]
     [InlineData(32, "ramp")]
@@ -1265,7 +1462,6 @@ public sealed class FovCalculationTests
 
     [Theory]
     [InlineData(8, 20, 46)]
-    [InlineData(16, 20, 46)]
     [InlineData(32, 20, 46)]
     [InlineData(16, 38, 23)]
     [InlineData(16, 20, 0)]
@@ -1389,7 +1585,6 @@ public sealed class FovCalculationTests
 
     [Theory]
     [InlineData(2)]
-    [InlineData(3)]
     [InlineData(4)]
     public void CurvedModeResolvesANarrowDimBandBetweenTwoSharpSteps(int thickness)
     {

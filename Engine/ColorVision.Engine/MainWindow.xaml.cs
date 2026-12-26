@@ -135,8 +135,7 @@ namespace ColorVision.Engine
         {
             string? assemblyName = type.Assembly.GetName().Name;
             return !string.Equals(assemblyName, "ColorVision.Solution", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(assemblyName, "ColorVision.UI.Desktop", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(assemblyName, "ColorVision.Copilot", StringComparison.OrdinalIgnoreCase);
+                && !string.Equals(assemblyName, "ColorVision.UI.Desktop", StringComparison.OrdinalIgnoreCase);
         }
 
         private static bool IsStandaloneDockPanelProvider(Type type)

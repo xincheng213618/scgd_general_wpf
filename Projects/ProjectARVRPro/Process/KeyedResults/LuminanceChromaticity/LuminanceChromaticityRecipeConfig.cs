@@ -43,6 +43,12 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
         public RecipeBase MinimumLuminance { get => _MinimumLuminance; set { _MinimumLuminance = value; OnPropertyChanged(); } }
         private RecipeBase _MinimumLuminance = new(0, 0);
 
+        [Category("光机标定"), DisplayName("波导光效 (nit/lm)")]
+        public RecipeBase WaveguideEfficiency { get; set => SetProperty(ref field, value); } = new(0, 0);
+
+        [Category("光机标定"), DisplayName("波导亮度均匀性 (比例)")]
+        public RecipeBase WaveguideUniformity { get; set => SetProperty(ref field, value); } = new(0, 0);
+
         [Category(CategoryName)]
         public RecipeBase CenterCIE1931ChromaticCoordinatesx { get => _CenterCIE1931ChromaticCoordinatesx; set { _CenterCIE1931ChromaticCoordinatesx = value; OnPropertyChanged(); } }
         private RecipeBase _CenterCIE1931ChromaticCoordinatesx = new(0, 0);

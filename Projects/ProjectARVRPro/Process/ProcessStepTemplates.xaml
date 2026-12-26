@@ -1,0 +1,290 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:display="clr-namespace:ProjectARVRPro"
+                    xmlns:local="clr-namespace:ProjectARVRPro.Process"
+                    xmlns:socket="clr-namespace:ColorVision.SocketProtocol;assembly=ColorVision.SocketProtocol"
+                    xmlns:themes="https://schemas.colorvision.cn/wpf/themes">
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/ColorVision.Themes;component/Themes/Components/Dialog.xaml"/>
+    </ResourceDictionary.MergedDictionaries>
+
+    <local:StepNumberConverter x:Key="StepNumber"/>
+    <BooleanToVisibilityConverter x:Key="ShowIfTrue"/>
+    <SolidColorBrush x:Key="SelectionTint" Color="{DynamicResource CV.Color.Accent.Primary}" Opacity="0.07"/>
+
+    <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource CV.Button.Text}">
+        <Setter Property="Width" Value="30"/>
+        <Setter Property="Height" Value="30"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Foreground" Value="{DynamicResource CV.Text.Secondary}"/>
+        <Setter Property="ContentTemplate">
+            <Setter.Value>
+                <DataTemplate>
+                    <TextBlock Text="{Binding}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                </DataTemplate>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}"/>
+    </Style>
+    <Style x:Key="StepBadge" TargetType="Border">
+        <Setter Property="CornerRadius" Value="8"/>
+        <Setter Property="Width" Value="34"/>
+        <Setter Property="Height" Value="34"/>
+        <Setter Property="Background" Value="{DynamicResource CV.Tag.Background}"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="StepNumberText" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="FontFamily" Value="Segoe UI"/>
+        <Setter Property="Foreground" Value="{DynamicResource CV.Accent.Primary}"/>
+        <Setter Property="HorizontalAlignment" Value="Center"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="StepCaption" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource CV.Text.Secondary}"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="StepInput" TargetType="TextBox">
+        <Setter Property="MinHeight" Value="30"/>
+        <Setter Property="Padding" Value="8 4"/>
+        <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}"/>
+        <Setter Property="Background" Value="{DynamicResource CV.Surface.Window}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource CV.Border.Control}"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TextBox">
+                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="1" CornerRadius="6">
+                        <ScrollViewer x:Name="PART_ContentHost"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="LuxOnly" TargetType="FrameworkElement">
+        <Setter Property="Visibility" Value="Collapsed"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding SocketPhraseType, Source={x:Static socket:SocketConfig.Instance}}" Value="{x:Static socket:SocketPhraseType.Text}">
+                <Setter Property="Visibility" Value="Visible"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <DataTemplate x:Key="StepSummary" DataType="{x:Type local:ProcessMeta}">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <DockPanel x:Name="Title">
+                <Border x:Name="Code" Style="{StaticResource LuxOnly}" DockPanel.Dock="Right" Margin="6 0 0 0" Background="{DynamicResource CV.Surface.Alternate}"
+                        CornerRadius="4" Padding="5 1" MaxWidth="96" ToolTip="{Binding SocketCode}">
+                    <TextBlock Text="{Binding SocketCode, StringFormat='LUX {0}'}" Style="{StaticResource StepCaption}"/>
+                </Border>
+                <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontSize="14" FontWeight="SemiBold"
+                           Foreground="{DynamicResource CV.Text.Primary}" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+            <Grid Grid.Row="1" Margin="0 3 0 0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="3*"/>
+                    <ColumnDefinition Width="5*"/>
+                </Grid.ColumnDefinitions>
+                <DockPanel x:Name="TemplateLine" ToolTip="{Binding FlowTemplate}">
+                    <Rectangle x:Name="FlowIcon" Width="12" Height="12" Fill="{DynamicResource CV.Text.Secondary}" Margin="0 0 6 0">
+                        <Rectangle.OpacityMask>
+                            <ImageBrush ImageSource="{DynamicResource DrawingImageFlow}" Stretch="Uniform"/>
+                        </Rectangle.OpacityMask>
+                    </Rectangle>
+                    <TextBlock x:Name="Warning" Text="&#xE7BA;" FontFamily="Segoe MDL2 Assets" Margin="0 0 6 0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource DangerBrush}" Visibility="Collapsed"/>
+                    <TextBlock x:Name="TemplateName" Text="{Binding FlowTemplate, TargetNullValue={display:DisplayText Key='重新选择流程模板'}}" Style="{StaticResource StepCaption}"/>
+                </DockPanel>
+                <DockPanel Grid.Column="1" x:Name="ProcessLine" Margin="8 0 0 0" ToolTip="{Binding ProcessTypeFullName}">
+                    <TextBlock Text="&#xE943;" FontFamily="Segoe MDL2 Assets" Margin="0 0 6 0" Style="{StaticResource StepCaption}"/>
+                    <TextBlock x:Name="Type" Text="{Binding ProcessTypeName}" Style="{StaticResource StepCaption}"/>
+                </DockPanel>
+            </Grid>
+            <Button Grid.Column="1" Grid.RowSpan="2" Style="{StaticResource IconButton}" Margin="6 0 4 0"
+                    Content="&#xE70F;" ToolTip="{display:DisplayText Key='快速编辑 (F2)'}"
+                    Command="{Binding DataContext.EditStepCommand, RelativeSource={RelativeSource AncestorType=ListView}}"
+                    CommandParameter="{Binding}"/>
+            <themes:ToggleSwitch Grid.Column="2" Grid.RowSpan="2" IsChecked="{Binding IsEnabled, Mode=TwoWay}"
+                                 VerticalAlignment="Center" ToolTip="{display:DisplayText Key='启用'}" AutomationProperties.Name="{Binding Name}"/>
+        </Grid>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding SocketCode}" Value="">
+                <Setter TargetName="Code" Property="Visibility" Value="Collapsed"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding SocketCode}" Value="{x:Null}">
+                <Setter TargetName="Code" Property="Visibility" Value="Collapsed"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsEnabled}" Value="False">
+                <Setter TargetName="Title" Property="Opacity" Value="0.6"/>
+                <Setter TargetName="ProcessLine" Property="Opacity" Value="0.7"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsFlowTemplateMissing}" Value="True">
+                <Setter TargetName="FlowIcon" Property="Visibility" Value="Collapsed"/>
+                <Setter TargetName="Warning" Property="Visibility" Value="Visible"/>
+                <Setter TargetName="TemplateLine" Property="ToolTip" Value="{Binding FlowTemplateError}"/>
+                <Setter TargetName="TemplateName" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding FlowTemplate}" Value="">
+                <Setter TargetName="TemplateName" Property="Text" Value="{display:DisplayText Key='重新选择流程模板'}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Process}" Value="{x:Null}">
+                <Setter TargetName="Type" Property="Text" Value="{Binding ProcessTypeFullName}"/>
+                <Setter TargetName="Type" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <DataTemplate x:Key="StepEditor">
+        <StackPanel DataContext="{Binding DataContext.StepDraft, RelativeSource={RelativeSource AncestorType=ListView}}"
+                    KeyboardNavigation.TabNavigation="Cycle">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock Text="{display:DisplayText Key='名称'}" Style="{StaticResource StepCaption}" Margin="0 0 0 4"/>
+                    <TextBox x:Name="StepName" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource StepInput}"
+                             AutomationProperties.Name="{display:DisplayText Key='名称'}"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Style="{StaticResource LuxOnly}" Width="92" Margin="8 0 0 0"
+                            ToolTip="{display:DisplayText Key='LUX 命令 T00XX 的末两位，例如 21；00、01、31 为专用命令。'}">
+                    <TextBlock Text="SocketCode" Style="{StaticResource StepCaption}" Margin="0 0 0 4"/>
+                    <TextBox Text="{Binding SocketCode, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource StepInput}"
+                             AutomationProperties.Name="SocketCode"/>
+                </StackPanel>
+            </Grid>
+            <TextBlock Text="{display:DisplayText Key='流程模板'}" Style="{StaticResource StepCaption}" Margin="0 8 0 4"/>
+            <Grid>
+                <ComboBox x:Name="Templates" ItemsSource="{Binding Templates}" SelectedItem="{Binding Template, Mode=TwoWay}"
+                          DisplayMemberPath="Key" TextSearch.TextPath="Key" IsSynchronizedWithCurrentItem="False"
+                          AutomationProperties.Name="{display:DisplayText Key='流程模板'}" MinHeight="30"/>
+                <TextBlock x:Name="MissingTemplate" Text="{Binding Step.FlowTemplate}" Visibility="Collapsed" IsHitTestVisible="False"
+                           Style="{StaticResource StepCaption}" Margin="8 0 34 0" Foreground="{DynamicResource DangerBrush}"/>
+            </Grid>
+            <TextBlock Text="{display:DisplayText Key='切换模板后将清除本步骤的相机参数覆盖。'}" TextWrapping="Wrap" Margin="0 4 0 0"
+                       Foreground="{DynamicResource DangerBrush}" Visibility="{Binding ResetsCameraOverride, Converter={StaticResource ShowIfTrue}}"/>
+            <TextBlock Text="{display:DisplayText Key='处理类型'}" Style="{StaticResource StepCaption}" Margin="0 8 0 4"/>
+            <Grid>
+                <ComboBox x:Name="Types" ItemsSource="{Binding ProcessTypes}" SelectedItem="{Binding ProcessType, Mode=TwoWay}"
+                          TextSearch.TextPath="TypeName" IsSynchronizedWithCurrentItem="False" MinHeight="30"
+                          AutomationProperties.Name="{display:DisplayText Key='处理类型'}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding TypeName}" ToolTip="{Binding DisplayName}" TextTrimming="CharacterEllipsis"/>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock x:Name="MissingType" Text="{Binding Step.ProcessTypeFullName}" Visibility="Collapsed" IsHitTestVisible="False"
+                           Style="{StaticResource StepCaption}" Margin="8 0 34 0" Foreground="{DynamicResource DangerBrush}"/>
+            </Grid>
+            <TextBlock Text="{display:DisplayText Key='切换处理类型后将使用新类型的 Recipe 和 Process 参数。'}" TextWrapping="Wrap" Margin="0 4 0 0"
+                       Foreground="{DynamicResource DangerBrush}" Visibility="{Binding ChangesProcess, Converter={StaticResource ShowIfTrue}}"/>
+            <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Error}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0 10 0 0">
+                <Button Content="{display:DisplayText Key='取消'}" Padding="14 5" MinWidth="62" Style="{StaticResource CV.Button.Secondary}"
+                        Command="{Binding DataContext.CancelStepCommand, RelativeSource={RelativeSource AncestorType=ListView}}"/>
+                <Button Content="{display:DisplayText Key='保存'}" Padding="14 5" MinWidth="62" Margin="6 0 0 0" Style="{StaticResource CV.Button.Primary}"
+                        Command="{Binding DataContext.SaveStepCommand, RelativeSource={RelativeSource AncestorType=ListView}}"/>
+            </StackPanel>
+        </StackPanel>
+        <DataTemplate.Triggers>
+            <Trigger SourceName="Templates" Property="SelectedIndex" Value="-1">
+                <Setter TargetName="MissingTemplate" Property="Visibility" Value="Visible"/>
+            </Trigger>
+            <Trigger SourceName="Types" Property="SelectedIndex" Value="-1">
+                <Setter TargetName="MissingType" Property="Visibility" Value="Visible"/>
+            </Trigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <Style x:Key="ProcessStepCard" TargetType="ListViewItem">
+        <Setter Property="Margin" Value="0 0 4 6"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListViewItem">
+                    <Border x:Name="Card" Background="{DynamicResource CV.Surface.Window}"
+                            BorderBrush="{DynamicResource CV.Border.Weak}" BorderThickness="1" CornerRadius="9" Padding="11 8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="Badge" Style="{StaticResource StepBadge}" Margin="0 0 12 0"
+                                    Background="{DynamicResource CV.Surface.Alternate}" ToolTip="{display:DisplayText Key='拖动调整执行顺序'}">
+                                <TextBlock x:Name="Number" Style="{StaticResource StepNumberText}" Foreground="{DynamicResource CV.Text.Secondary}"
+                                           Text="{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource StepNumber}}"/>
+                            </Border>
+                            <ContentPresenter Grid.Column="1" x:Name="Body" Content="{TemplateBinding Content}" ContentTemplate="{StaticResource StepSummary}"/>
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Card" Property="Background" Value="{DynamicResource CV.Surface.ControlHover}"/>
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Card" Property="Background" Value="{StaticResource SelectionTint}"/>
+                            <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
+                            <Setter TargetName="Badge" Property="Background" Value="{DynamicResource CV.Tag.Background}"/>
+                            <Setter TargetName="Number" Property="Foreground" Value="{DynamicResource CV.Accent.Primary}"/>
+                        </Trigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                <Condition Binding="{Binding DataContext.IsEditingStep, RelativeSource={RelativeSource AncestorType=ListView}}" Value="True"/>
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="Body" Property="ContentTemplate" Value="{StaticResource StepEditor}"/>
+                            <Setter TargetName="Badge" Property="VerticalAlignment" Value="Top"/>
+                        </MultiDataTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="False"/>
+                    <Condition Binding="{Binding DataContext.IsEditingStep, RelativeSource={RelativeSource AncestorType=ListView}}" Value="True"/>
+                </MultiDataTrigger.Conditions>
+                <Setter Property="IsHitTestVisible" Value="False"/>
+                <Setter Property="Focusable" Value="False"/>
+                <Setter Property="KeyboardNavigation.TabNavigation" Value="None"/>
+                <Setter Property="KeyboardNavigation.DirectionalNavigation" Value="None"/>
+            </MultiDataTrigger>
+        </Style.Triggers>
+    </Style>
+</ResourceDictionary>

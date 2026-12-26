@@ -134,6 +134,19 @@
         <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}" />
     </Style>
 
+    <Style x:Key="CV.Button.AutoIcon" TargetType="{x:Type Button}" BasedOn="{StaticResource CV.Button.WorkspaceIcon}">
+        <Setter Property="ContentTemplate">
+            <Setter.Value>
+                <DataTemplate>
+                    <Path Width="16" Height="16" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                          StrokeThickness="1.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                          Data="M14.5,7.5 A6.5,6.5 0 1 1 13,4 M13,1 V4 H10 M5.5,11 L8,5 L10.5,11 M6.4,9 H9.6"/>
+                </DataTemplate>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
+    </Style>
+
     <Style x:Key="CV.Button.SettingsIcon" TargetType="{x:Type Button}" BasedOn="{StaticResource CV.Button.WorkspaceIcon}">
         <Setter Property="Background" Value="{DynamicResource CV.Surface.WorkspaceIcon}" />
         <Setter Property="Content" Value="&#xE713;" />
@@ -187,6 +200,25 @@
 
     <Style x:Key="CV.DeviceControl.HeaderAction" TargetType="{x:Type primitives:ButtonBase}" BasedOn="{StaticResource CV.Button.WorkspaceIcon}">
         <Setter Property="IsHitTestVisible" Value="False"/>
+        <!-- Keyboard navigation needs a visible target without keeping mouse-clicked buttons on screen. -->
+        <Setter Property="FocusVisualStyle">
+            <Setter.Value>
+                <Style TargetType="Control">
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate>
+                                <Border BorderBrush="{DynamicResource CV.Border.WorkspaceSelection}" BorderThickness="1" CornerRadius="4"
+                                        Background="{DynamicResource CV.Surface.WorkspaceChrome}" IsHitTestVisible="False">
+                                    <TextBlock Text="{Binding AdornedElement.Content, RelativeSource={RelativeSource AncestorType=Adorner}}"
+                                               Style="{StaticResource CV.Text.WorkspaceIcon}" FontSize="13" Foreground="{DynamicResource CV.Text.Primary}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </Setter.Value>
+        </Setter>
         <Setter Property="ContentTemplate">
             <Setter.Value>
                 <DataTemplate>
@@ -196,9 +228,6 @@
         </Setter>
         <Style.Triggers>
             <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
-                <Setter Property="IsHitTestVisible" Value="True"/>
-            </DataTrigger>
-            <DataTrigger Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
                 <Setter Property="IsHitTestVisible" Value="True"/>
             </DataTrigger>
             <Trigger Property="IsHitTestVisible" Value="False">
@@ -309,7 +338,35 @@
         </Setter>
     </Style>
 
+    <Thickness x:Key="CV.DeviceControl.HeaderPadding">4,2,0,2</Thickness>
     <Style x:Key="CV.DeviceControl.HeaderToggle" TargetType="{x:Type ToggleButton}" BasedOn="{StaticResource ButtonPageControl1}">
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="Foreground" Value="{DynamicResource CV.Text.WorkspaceMuted}" />
+        <Setter Property="Padding" Value="{DynamicResource CV.DeviceControl.HeaderPadding}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                        <DockPanel HorizontalAlignment="Left" VerticalAlignment="Center">
+                            <Path x:Name="Chevron" DockPanel.Dock="Right" Width="12" Height="12" Margin="5,0,0,0"
+                                  VerticalAlignment="Center" Data="M4,2.5 L7.5,6 L4,9.5"
+                                  Stroke="{DynamicResource CV.Text.WorkspaceMuted}" StrokeThickness="1.4"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Chevron" Property="Data" Value="M2.5,4 L6,7.5 L9.5,4" />
+                            <Setter TargetName="Chevron" Property="Visibility" Value="Hidden" />
+                        </Trigger>
+                        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                            <Setter TargetName="Chevron" Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
         <Setter Property="FocusVisualStyle">
             <Setter.Value>
                 <Style TargetType="{x:Type Control}">
@@ -325,8 +382,8 @@
             </Setter.Value>
         </Setter>
         <Style.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Background" Value="Transparent" />
+            <Trigger Property="primitives:Selector.IsSelected" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}" />
             </Trigger>
         </Style.Triggers>
     </Style>

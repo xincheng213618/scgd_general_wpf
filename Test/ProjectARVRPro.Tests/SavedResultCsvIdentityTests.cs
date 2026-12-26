@@ -1,16 +1,62 @@
 using Newtonsoft.Json;
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.Chessboard;
+using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.OpticCenter;
-using System.Collections.ObjectModel;
 using System.IO;
-using System.Reflection;
-using System.Runtime.CompilerServices;
 
 namespace ProjectARVRPro.Tests;
 
 [Collection(ProcessManagerPersistenceTestGroup.Name)]
 public sealed class SavedResultCsvIdentityTests
 {
+    [Theory]
+    [InlineData(true, "Distortion_W")]
+    [InlineData(false, "Optical_Center_R")]
+    public void ArchivedDynamicGeometryKeepsItsItemsAndScreenAfterTheTemplatesAreMerged(bool distortion, string screen)
+    {
+        IProcess old = distortion
+            ? new DistortionDynamicProcess { Config = new() { Name = screen } }
+            : new OpticCenterDynamicProcess { Config = new() { Name = screen } };
+        var step = new ProjectARVRReuslt { Model = "Archived", ViewResultJson = """{"Items":[{"Name":"Saved","Value":2,"TestValue":"2.00"}]}""" };
+        ResultProcessResolver.Capture(step, old);
+        IProcess[] templates = [new DistortionProcess(), new OpticCenterProcess()];
+        var process = ResultProcessResolver.Resolve(step, templates, []);
+        Assert.IsType(old.GetType(), process);
+        var reader = new ProjectARVRResultCsvExporter.FlowCsvReader(templates);
+        var row = Assert.Single(reader.CollectRows([step]));
+        Assert.Equal(screen, row.TestScreen);
+        Assert.Equal("Saved", row.TestItem);
+        Assert.Equal("2.00", row.MetricValue);
+        Assert.Equal(old.GetType().FullName, step.ProcessTypeFullName);
+    }
+
+    [Theory]
+    [InlineData("""{"Key":" Near "}""", "Near")]
+    [InlineData("""{"Name":" Far "}""", "Far")]
+    [InlineData("""{"Key":" "}""", "Chessboard")]
+    public void ArchivedDynamicChessboardUsesItsWrappedItemsAndOriginalScreen(string config, string screen)
+    {
+        var step = new ProjectARVRReuslt
+        {
+            Model = "Board",
+            ProcessTypeFullName = typeof(ChessboardDynamicProcess).FullName,
+            ProcessConfigJson = config,
+            ViewResultJson = """
+                {"ChessboardViewTestResult":{"ChessboardContrast":{"Name":"Detail","Value":9}},
+                 "Items":[{"Name":"SavedContrast","Value":42,"TestValue":"42.00","Unit":"%"}]}
+                """
+        };
+        IProcess[] templates = [new ChessboardProcess()];
+        var mapping = new ProcessMeta { FlowTemplate = "Board", Process = new ChessboardProcess { Config = new() { Key = "Today" } } };
+        Assert.IsType<ChessboardDynamicProcess>(ResultProcessResolver.ResolveForRender(step, templates, [mapping]));
+        var reader = new ProjectARVRResultCsvExporter.FlowCsvReader(templates);
+        var row = Assert.Single(reader.CollectRows([step]));
+        Assert.Equal((screen, "SavedContrast", "42.00", "%"), (row.TestScreen, row.TestItem, row.MetricValue, row.Unit));
+        Assert.Equal(typeof(ChessboardDynamicProcess).FullName, step.ProcessTypeFullName);
+        Assert.Equal(config, step.ProcessConfigJson);
+    }
+
     [Fact]
     public void UnavailableSavedProcessorDoesNotExportThroughTheCurrentMapping()
     {
@@ -18,34 +64,17 @@ public sealed class SavedResultCsvIdentityTests
         var current = new OpticCenterProcess { Config = new() { Key = "Today" } };
         ProjectARVRReuslt step = CreateStep("OptionalVendor.SavedOpticProcessor");
         var mapping = new ProcessMeta { FlowTemplate = step.Model, Process = current };
-        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
-        var manager = (ProcessManager)RuntimeHelpers.GetUninitializedObject(typeof(ProcessManager));
-        typeof(ProcessManager).GetField("<ProcessGroups>k__BackingField", fields)!
-            .SetValue(manager, new ObservableCollection<ProcessGroup>());
-        typeof(ProcessManager).GetField("<ResultParserMetas>k__BackingField", fields)!
-            .SetValue(manager, new ObservableCollection<ProcessMeta> { mapping });
-        FieldInfo singleton = typeof(ProcessManager).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
-        object? previous = singleton.GetValue(null);
+        // The compatible viewer can read this payload with the current mapping. Its CSV key would be wrong.
+        IProcess? compatibility = ResultProcessResolver.Resolve(step, [template], [mapping]);
+        Assert.Same(current, compatibility);
+        Assert.Equal("Today", Assert.Single(compatibility!.GetObjectiveCsvRows(step)).TestScreen);
 
-        try
-        {
-            singleton.SetValue(null, manager);
-            // The compatible viewer can read this payload with the current mapping. Its CSV key would be wrong.
-            IProcess? compatibility = ResultProcessResolver.Resolve(step, [template], manager.GetResultProcessMappings());
-            Assert.Same(current, compatibility);
-            Assert.Equal("Today", Assert.Single(compatibility!.GetObjectiveCsvRows(step)).TestScreen);
+        var reader = new ProjectARVRResultCsvExporter.FlowCsvReader([template]);
 
-            var reader = new ProjectARVRResultCsvExporter.FlowCsvReader([template]);
-
-            Assert.Empty(reader.CollectRows([step]));
-            Assert.Empty(reader.CollectMetrics([step], out _));
-            Assert.Equal("SN-ARCHIVE", step.SN);
-            Assert.Equal("OptionalVendor.SavedOpticProcessor", step.ProcessTypeFullName);
-        }
-        finally
-        {
-            singleton.SetValue(null, previous);
-        }
+        Assert.Empty(reader.CollectRows([step]));
+        Assert.Empty(reader.CollectMetrics([step], out _));
+        Assert.Equal("SN-ARCHIVE", step.SN);
+        Assert.Equal("OptionalVendor.SavedOpticProcessor", step.ProcessTypeFullName);
     }
 
     [Fact]

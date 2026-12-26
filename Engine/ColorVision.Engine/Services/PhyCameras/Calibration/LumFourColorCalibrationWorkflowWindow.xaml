@@ -1,9 +1,11 @@
 <Window x:Class="ColorVision.Engine.Services.PhyCameras.Calibration.LumFourColorCalibrationWorkflowWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:display="clr-namespace:ColorVision.Engine"
+        xmlns:display="clr-namespace:ColorVision.Engine"
+        xmlns:hc="https://handyorg.github.io/handycontrol"
+        xmlns:themeControls="clr-namespace:ColorVision.Themes.Controls;assembly=ColorVision.Themes"
         xmlns:editor="clr-namespace:ColorVision.ImageEditor;assembly=ColorVision.ImageEditor"
-        Title="{display:EngineLang Key='用户校正'}" Width="1600" Height="1060" MinWidth="1020" MinHeight="720"
+        Title="{display:EngineLang Key='用户校正'}" Width="1120" Height="740" MinWidth="900" MinHeight="560"
         WindowStartupLocation="CenterOwner" Closed="Window_Closed"
         Background="{DynamicResource UpdateDialog.Background}" Foreground="{DynamicResource UpdateDialog.TextPrimary}"
         UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display">
@@ -12,189 +14,315 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/ColorVision.Themes;component/Themes/UpdateDialogTheme.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="Section" TargetType="Border">
+                <Setter Property="Background" Value="{DynamicResource UpdateDialog.Surface}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource UpdateDialog.Border}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="Padding" Value="12" />
+            </Style>
+            <Style x:Key="Heading" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="16" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            </Style>
             <Style x:Key="CaptionStyle" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="12" />
                 <Setter Property="Foreground" Value="{DynamicResource UpdateDialog.TextSecondary}" />
                 <Setter Property="TextWrapping" Value="Wrap" />
             </Style>
+            <Style x:Key="Placeholder" TargetType="TextBlock" BasedOn="{StaticResource CaptionStyle}">
+                <Setter Property="IsHitTestVisible" Value="False" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Margin" Value="9,0,28,0" />
+                <Setter Property="TextWrapping" Value="NoWrap" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            </Style>
             <Style x:Key="FieldComboStyle" TargetType="ComboBox" BasedOn="{StaticResource ComboBox.Small}">
                 <Setter Property="Height" Value="32" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
             </Style>
-            <Style x:Key="DataValueStyle" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="15" />
-                <Setter Property="FontWeight" Value="SemiBold" />
-                <Setter Property="Margin" Value="0,3,0,0" />
+            <Style x:Key="Input" TargetType="TextBox" BasedOn="{StaticResource TextBox.Small}">
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="Height" Value="34" />
+                <Setter Property="Margin" Value="8,5,0,0" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
             </Style>
+            <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource UpdateDialogSecondaryButtonStyle}">
+                <Setter Property="Height" Value="32" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="Margin" Value="6,0,0,0" />
+                <Setter Property="Padding" Value="12,0" />
+                <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+            </Style>
+            <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource UpdateDialogPrimaryButtonStyle}">
+                <Setter Property="Height" Value="32" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="Padding" Value="16,0" />
+                <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+            </Style>
+            <Style x:Key="Restore" TargetType="Button" BasedOn="{StaticResource UpdateDialogTextButtonStyle}">
+                <Setter Property="HorizontalAlignment" Value="Right" />
+                <Setter Property="Foreground" Value="{DynamicResource UpdateDialog.Accent}" />
+                <Style.Triggers>
+                    <Trigger Property="IsEnabled" Value="False"><Setter Property="Visibility" Value="Hidden" /></Trigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="Mode" TargetType="RadioButton">
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Foreground" Value="{DynamicResource UpdateDialog.TextPrimary}" />
+                <Setter Property="ToolTip" Value="{display:EngineLang Key='切换模式会清空本次测量数据。'}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="RadioButton">
+                            <Border x:Name="Choice" Background="Transparent" Padding="10,0" CornerRadius="5">
+                                <ContentPresenter VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Choice" Property="Background" Value="{DynamicResource UpdateDialog.SurfaceAlt}" /></Trigger>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="Choice" Property="Background" Value="{DynamicResource UpdateDialog.TagBackground}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource UpdateDialog.Accent}" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5" /></Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <BooleanToVisibilityConverter x:Key="VisibleIfTrue" />
         </ResourceDictionary>
     </Window.Resources>
-    <Grid Margin="22,18" Background="{DynamicResource UpdateDialog.Background}">
+
+    <Grid Margin="12,10">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
             <RowDefinition Height="*" /><RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <Grid Margin="0,0,0,14">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-            <StackPanel Orientation="Horizontal">
-                <TextBlock Text="{display:EngineLang Key='用户校正'}" FontSize="26" FontWeight="SemiBold" />
-            </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal">
-                <Button x:Name="ManualInputButton" Click="OpenManual_Click" Content="{display:EngineLang Key='手工数值…'}" Height="32"
-                        Style="{StaticResource UpdateDialogTextButtonStyle}" />
-            </StackPanel>
-        </Grid>
-        <Border Grid.Row="1" Padding="14,12" Style="{StaticResource UpdateDialogCardStyle}">
+
+        <Border Style="{StaticResource Section}" Padding="10,8" Margin="0,0,0,8">
             <Grid>
-                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="74" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                <TextBlock Text="{display:EngineLang Key='原校正文件'}" VerticalAlignment="Center" FontWeight="SemiBold" />
-                <TextBox x:Name="SourcePathBox" Grid.Column="1" Margin="0,0,10,0" IsReadOnly="True" Height="32"
-                         VerticalContentAlignment="Center" Style="{StaticResource TextBox.Small}" TextChanged="SourcePathBox_TextChanged" />
-                <Button x:Name="BrowseSourceButton" Grid.Column="2" Content="{display:EngineLang Key='选择文件'}" Click="BrowseSource_Click" Width="96" Height="32"
-                        Style="{StaticResource UpdateDialogSecondaryButtonStyle}" />
-                <TextBlock x:Name="SourceStateText" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,5,0,0" Text="">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock" BasedOn="{StaticResource CaptionStyle}">
-                            <Style.Triggers>
-                                <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
-                <Grid Grid.Row="2" Grid.ColumnSpan="3" Margin="0,10,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="74" /><ColumnDefinition Width="*" /><ColumnDefinition Width="78" />
-                        <ColumnDefinition Width="*" /><ColumnDefinition Width="66" /><ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="{display:EngineLang Key='相机'}" VerticalAlignment="Center" />
-                    <ComboBox x:Name="CameraCombo" Grid.Column="1" DisplayMemberPath="Name" Style="{StaticResource FieldComboStyle}" SelectionChanged="CameraCombo_SelectionChanged" />
-                    <TextBlock Grid.Column="2" Text="{display:EngineLang Key='校正模板'}" Margin="14,0,0,0" VerticalAlignment="Center" />
-                    <ComboBox x:Name="CalibrationCombo" Grid.Column="3" DisplayMemberPath="Key" Style="{StaticResource FieldComboStyle}" SelectionChanged="CalibrationCombo_SelectionChanged" />
-                    <TextBlock Grid.Column="4" Text="{display:EngineLang Key='光谱仪'}" Margin="14,0,0,0" VerticalAlignment="Center" />
-                    <ComboBox x:Name="SpectrumCombo" Grid.Column="5" DisplayMemberPath="Name" Style="{StaticResource FieldComboStyle}" SelectionChanged="SpectrumCombo_SelectionChanged" />
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="1.3*" />
+                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{display:EngineLang Key='相机'}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <ComboBox x:Name="CameraCombo" Grid.Column="1" DisplayMemberPath="Name" Style="{StaticResource FieldComboStyle}" SelectionChanged="CameraCombo_SelectionChanged" />
+                <TextBlock Grid.Column="2" Text="{display:EngineLang Key='校正模板'}" VerticalAlignment="Center" Margin="20,0,10,0" />
+                <Grid Grid.Column="3">
+                    <ComboBox x:Name="CalibrationCombo" DisplayMemberPath="Key" Style="{StaticResource FieldComboStyle}" SelectionChanged="CalibrationCombo_SelectionChanged" />
+                    <TextBlock Text="{display:EngineLang Key='选择模板，自动带入原文件'}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Placeholder}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding SelectedIndex, ElementName=CalibrationCombo}" Value="-1"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                 </Grid>
+                <TextBlock Grid.Column="4" Text="{display:EngineLang Key='光谱仪'}" Margin="20,0,10,0" VerticalAlignment="Center" />
+                <ComboBox x:Name="SpectrumCombo" Grid.Column="5" DisplayMemberPath="Name" Style="{StaticResource FieldComboStyle}" SelectionChanged="SpectrumCombo_SelectionChanged" />
+                <TextBlock Grid.Row="1" Text="{display:EngineLang Key='原校正文件'}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,8,10,0" />
+                <DockPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="5" Margin="0,8,0,0">
+                    <Border DockPanel.Dock="Right" Style="{StaticResource Section}" Height="32" Padding="2" Margin="12,0,0,0">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="SinglePointMode" GroupName="Mode" Content="{display:EngineLang Key='单点'}" Style="{StaticResource Mode}" IsChecked="True" Checked="CorrectionMode_Checked" />
+                            <RadioButton x:Name="FourColorMode" GroupName="Mode" Content="{display:EngineLang Key='RGBW 四色'}" Style="{StaticResource Mode}" Checked="CorrectionMode_Checked" />
+                        </StackPanel>
+                    </Border>
+                    <Button x:Name="BrowseSourceButton" DockPanel.Dock="Right" Content="{display:EngineLang Key='选择文件'}" Click="BrowseSource_Click" Style="{StaticResource Action}" />
+                    <TextBlock x:Name="SourceStateText" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="10,0,4,0" MaxWidth="245"
+                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                    <themeControls:FilePathTextBox x:Name="SourcePathBox" IsReadOnly="True" Height="32" hc:InfoElement.ContentHeight="32" VerticalContentAlignment="Center"
+                                                   hc:InfoElement.Placeholder="{display:EngineLang Key='从模板带入或手动选择 .dat / .json 文件'}"
+                                                   Style="{StaticResource CV.FilePathTextBox.Small}" TextChanged="SourcePathBox_TextChanged" />
+                </DockPanel>
             </Grid>
         </Border>
-        <Grid Grid.Row="2" Margin="0,12">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center">
-                <RadioButton x:Name="FourColorMode" GroupName="Mode" Content="{display:EngineLang Key='RGBW 四色'}" HorizontalAlignment="Left" IsChecked="True" Checked="CorrectionMode_Checked" />
-                <RadioButton x:Name="SinglePointMode" GroupName="Mode" Content="{display:EngineLang Key='单点'}" HorizontalAlignment="Left" Margin="0,6,0,0" Checked="CorrectionMode_Checked" />
+
+        <DockPanel Grid.Row="1" Margin="0,0,0,8" Visibility="{Binding IsChecked, ElementName=FourColorMode, Converter={StaticResource VisibleIfTrue}}">
+            <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="14,0,2,0">
+                <TextBlock x:Name="ProgressText" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                <Button x:Name="NextSampleButton" Click="NextSample_Click" Style="{StaticResource UpdateDialogTextButtonStyle}"
+                        Foreground="{DynamicResource UpdateDialog.Accent}" ToolTip="{display:EngineLang Key='下个未完成'}" />
             </StackPanel>
-            <ListBox x:Name="SampleList" Grid.Column="1" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                     SelectionChanged="SampleList_SelectionChanged">
+            <ListBox x:Name="SampleList" Background="Transparent" BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     ScrollViewer.VerticalScrollBarVisibility="Disabled" SelectionChanged="SampleList_SelectionChanged">
                 <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ListBox.ItemsPanel>
                 <ListBox.ItemContainerStyle>
                     <Style TargetType="ListBoxItem">
                         <Setter Property="Foreground" Value="{DynamicResource UpdateDialog.TextPrimary}" />
-                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                         <Setter Property="Margin" Value="3,0" />
+                        <Setter Property="Cursor" Value="Hand" />
                         <Setter Property="Template">
-                            <Setter.Value><ControlTemplate TargetType="ListBoxItem">
-                                <Border x:Name="Card" Padding="12,9" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource UpdateDialog.Border}"
-                                        Background="{DynamicResource UpdateDialog.Surface}"><ContentPresenter /></Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsSelected" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource UpdateDialog.Accent}" /><Setter TargetName="Card" Property="Background" Value="{DynamicResource UpdateDialog.SurfaceAlt}" /></Trigger>
-                                    <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Card" Property="BorderThickness" Value="2" /></Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate></Setter.Value>
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="Tab" Padding="10,6" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource UpdateDialog.Border}"
+                                            Background="{DynamicResource UpdateDialog.Surface}"><ContentPresenter /></Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tab" Property="Background" Value="{DynamicResource UpdateDialog.SurfaceAlt}" /></Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource UpdateDialog.Accent}" />
+                                            <Setter TargetName="Tab" Property="Background" Value="{DynamicResource UpdateDialog.TagBackground}" />
+                                        </Trigger>
+                                        <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Tab" Property="BorderThickness" Value="2" /><Setter TargetName="Tab" Property="Padding" Value="9,5" /></Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
                         </Setter>
                     </Style>
                 </ListBox.ItemContainerStyle>
-                <ListBox.ItemTemplate><DataTemplate>
-                    <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="38" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                        <TextBlock Text="{Binding Name}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
-                        <StackPanel Grid.Column="1">
-                            <TextBlock Text="{Binding CameraState}" Style="{StaticResource CaptionStyle}" />
-                            <TextBlock Text="{Binding SpectrumState}" Margin="0,4,0,0" Style="{StaticResource CaptionStyle}" />
-                        </StackPanel>
-                    </Grid>
-                </DataTemplate></ListBox.ItemTemplate>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel>
+                            <Ellipse Width="13" Height="13" Margin="0,0,8,0" Stroke="#40000000">
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Target}" Value="Red"><Setter Property="Fill" Value="#EC5956" /></DataTrigger>
+                                            <DataTrigger Binding="{Binding Target}" Value="Green"><Setter Property="Fill" Value="#30B277" /></DataTrigger>
+                                            <DataTrigger Binding="{Binding Target}" Value="Blue"><Setter Property="Fill" Value="#4387F3" /></DataTrigger>
+                                            <DataTrigger Binding="{Binding Target}" Value="White"><Setter Property="Fill" Value="White" /><Setter Property="Stroke" Value="#9EA7B5" /></DataTrigger>
+                                            <DataTrigger Binding="{Binding Target}" Value="SinglePoint"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                            <TextBlock Text="{Binding Name}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding CameraState}" ToolTip="{Binding CameraState}" TextTrimming="CharacterEllipsis" FontSize="12" />
+                                <TextBlock Text="{Binding SpectrumState}" ToolTip="{Binding SpectrumState}" TextTrimming="CharacterEllipsis" FontSize="12" />
+                            </StackPanel>
+                        </DockPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
             </ListBox>
-        </Grid>
-        <Grid x:Name="MeasurementPanel" Grid.Row="3">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="14" /><ColumnDefinition Width="330" /></Grid.ColumnDefinitions>
-            <Border Padding="14" Style="{StaticResource UpdateDialogCardStyle}">
+        </DockPanel>
+
+        <Grid x:Name="MeasurementPanel" Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" /><ColumnDefinition Width="8" /><ColumnDefinition Width="0.45*" MinWidth="328" MaxWidth="410" />
+            </Grid.ColumnDefinitions>
+            <Border Style="{StaticResource Section}" Padding="10">
                 <Grid>
-                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                    <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                        <TextBlock x:Name="CurrentTargetText" FontSize="17" FontWeight="SemiBold" />
-                        <StackPanel Grid.Column="1" Orientation="Horizontal">
-                            <TextBlock Text="POI" Margin="0,0,8,0" VerticalAlignment="Center" />
-                            <ComboBox x:Name="PoiShapeCombo" Width="100" Style="{StaticResource FieldComboStyle}" SelectionChanged="PoiShapeCombo_SelectionChanged">
-                                <ComboBoxItem Content="{display:EngineLang Key='圆形'}" /><ComboBoxItem Content="{display:EngineLang Key='矩形'}" />
-                            </ComboBox>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" /><RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <DockPanel Margin="0,0,0,10">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button x:Name="LoadCieButton" Content="{display:EngineLang Key='UserCalibration_Import'}" Click="LoadCie_Click" Style="{StaticResource Action}" />
+                            <Button x:Name="LoadLatestImageButton" Content="{display:EngineLang Key='UserCalibration_Latest'}" Click="LoadLatestImage_Click" Style="{StaticResource Action}" />
+                            <ToggleButton x:Name="RecentToggle" Checked="RecentToggle_Checked" Margin="6,0,0,0" Height="32" Padding="9,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{display:EngineLang Key='UserCalibration_Recent'}" />
+                                    <Path Data="M0,0 L4,4 8,0" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                          StrokeThickness="1.4" VerticalAlignment="Center" Margin="7,0,0,0" />
+                                </StackPanel>
+                            </ToggleButton>
                         </StackPanel>
-                    </Grid>
-                    <DockPanel Grid.Row="1" Margin="0,10,0,10">
-                        <Button x:Name="ApplyPoiTemplateButton" DockPanel.Dock="Right" Content="{display:EngineLang Key='应用'}" Width="62" Height="32" Margin="8,0,0,0" Click="ApplyPoiTemplate_Click" Style="{StaticResource UpdateDialogSecondaryButtonStyle}" ToolTip="{display:EngineLang Key='使用模板中的第一个 POI'}" />
-                        <TextBlock Text="{display:EngineLang Key='POI 模板'}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                        <ComboBox x:Name="PoiTemplateCombo" DisplayMemberPath="Key" Style="{StaticResource FieldComboStyle}" SelectionChanged="PoiTemplateCombo_SelectionChanged" ToolTip="{display:EngineLang Key='选择模板后应用第一个 POI；也可手动绘制'}" />
+                        <TextBlock x:Name="CurrentTargetText" Style="{StaticResource Heading}" Margin="0,0,8,0" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
                     </DockPanel>
-                    <Grid x:Name="ImageSurface" Grid.Row="2" ClipToBounds="True" Background="#151515">
-                        <editor:ImageView x:Name="CieImageView" />
-                        <StackPanel x:Name="EmptyImagePanel" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock Text="{display:EngineLang Key='暂无图像'}" Foreground="#AAAAAA" FontSize="16" HorizontalAlignment="Center" />
-                        </StackPanel>
-                    </Grid>
-                    <Grid Grid.Row="3" Margin="0,10,0,0">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                        <Button x:Name="CaptureCameraButton" Content="{display:EngineLang Key='相机取图'}" Height="34" Margin="0,0,6,0" Click="CaptureCamera_Click" Style="{StaticResource UpdateDialogPrimaryButtonStyle}" />
-                        <Button x:Name="LoadCieButton" Grid.Column="1" Content="{display:EngineLang Key='图像导入'}" Height="34" Margin="0,0,6,0" Click="LoadCie_Click" Style="{StaticResource UpdateDialogSecondaryButtonStyle}" ToolTip="{display:EngineLang Key='从文件夹选择 CVCIE 图像'}" />
-                        <Button x:Name="LoadLatestImageButton" Grid.Column="2" Content="{display:EngineLang Key='导入最新图像'}" Height="34" Margin="0,0,6,0" Click="LoadLatestImage_Click" Style="{StaticResource UpdateDialogSecondaryButtonStyle}" />
-                        <Button x:Name="DrawPoiButton" Grid.Column="3" Content="{display:EngineLang Key='绘制 POI'}" Height="34" Margin="0,0,6,0" Click="DrawPoi_Click" Style="{StaticResource UpdateDialogSecondaryButtonStyle}" />
-                        <Button x:Name="NextSampleButton" Grid.Column="4" Content="{display:EngineLang Key='下个未完成'}" Height="34" Padding="6,0" Click="NextSample_Click" Style="{StaticResource UpdateDialogTextButtonStyle}" />
-                    </Grid>
-                    <DockPanel Grid.Row="4" Margin="0,8,0,0">
-                        <Button x:Name="ImportRecentImageButton" DockPanel.Dock="Right" Content="{display:EngineLang Key='导入'}" Width="62" Height="30" Margin="6,0,0,0" Click="ImportRecentImage_Click" Style="{StaticResource UpdateDialogSecondaryButtonStyle}" />
-                        <Button x:Name="RefreshRecentImagesButton" DockPanel.Dock="Right" Content="{display:EngineLang Key='刷新'}" Width="62" Height="30" Margin="6,0,0,0" Click="RefreshRecentImages_Click" Style="{StaticResource UpdateDialogSecondaryButtonStyle}" />
-                        <TextBlock Text="{display:EngineLang Key='最近图像'}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <DockPanel Grid.Row="1" Margin="0,0,0,10" Visibility="{Binding IsChecked, ElementName=RecentToggle, Converter={StaticResource VisibleIfTrue}}">
+                        <Button x:Name="ImportRecentImageButton" DockPanel.Dock="Right" Content="{display:EngineLang Key='导入'}" Click="ImportRecentImage_Click" Style="{StaticResource Action}" />
+                        <Button x:Name="RefreshRecentImagesButton" DockPanel.Dock="Right" Content="{display:EngineLang Key='刷新'}" Click="RefreshRecentImages_Click" Style="{StaticResource Action}" />
                         <ComboBox x:Name="RecentImagesCombo" DisplayMemberPath="DisplayName" Style="{StaticResource FieldComboStyle}" SelectionChanged="RecentImages_SelectionChanged"
                                   ToolTip="{Binding SelectedItem.FilePath, RelativeSource={RelativeSource Self}}" />
                     </DockPanel>
+                    <Grid x:Name="ImageSurface" Grid.Row="2" ClipToBounds="True">
+                        <Grid.Style>
+                            <Style TargetType="Grid">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasImage}" Value="True"><Setter Property="Background" Value="#151515" /></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Grid.Style>
+                        <editor:ImageView x:Name="CieImageView" />
+                        <Border x:Name="EmptyImagePanel" Background="{DynamicResource UpdateDialog.Background}" BorderBrush="{DynamicResource UpdateDialog.Border}" BorderThickness="1" CornerRadius="6">
+                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="14,0">
+                                <Path Stroke="{DynamicResource UpdateDialog.Accent}" StrokeThickness="2" StrokeLineJoin="Round" HorizontalAlignment="Center"
+                                      Data="M5,1 H39 Q43,1 43,5 V29 Q43,33 39,33 H5 Q1,33 1,29 V5 Q1,1 5,1 Z M1,26 L13,14 24,25 31,18 43,30 M34,10 A3,3 0 1 1 28,10 A3,3 0 1 1 34,10" />
+                                <TextBlock x:Name="EmptyTitle" Style="{StaticResource Heading}" TextAlignment="Center" Margin="0,14,0,5" />
+                                <TextBlock x:Name="EmptyHint" Style="{StaticResource CaptionStyle}" TextAlignment="Center" MaxWidth="440" />
+                                <Button x:Name="SetupButton" Click="Setup_Click" Style="{StaticResource Primary}" Margin="0,16,0,0" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                    <DockPanel Grid.Row="3" Margin="0,10,0,0">
+                        <Button x:Name="DrawPoiButton" DockPanel.Dock="Right" Content="{display:EngineLang Key='绘制 POI'}" Click="DrawPoi_Click" Style="{StaticResource Action}" />
+                        <ComboBox x:Name="PoiShapeCombo" DockPanel.Dock="Right" Margin="16,0,0,0" MinWidth="90" Style="{StaticResource FieldComboStyle}" SelectionChanged="PoiShapeCombo_SelectionChanged">
+                            <ComboBoxItem Content="{display:EngineLang Key='圆形'}" /><ComboBoxItem Content="{display:EngineLang Key='矩形'}" />
+                        </ComboBox>
+                        <Button x:Name="ApplyPoiTemplateButton" DockPanel.Dock="Right" Content="{display:EngineLang Key='应用'}" Click="ApplyPoiTemplate_Click" Style="{StaticResource Action}" ToolTip="{display:EngineLang Key='使用模板中的第一个 POI'}" />
+                        <TextBlock Text="{display:EngineLang Key='POI 模板'}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <Button x:Name="ForgetPoiButton" DockPanel.Dock="Right" Content="×" Click="ForgetPoi_Click" Width="26" Height="32"
+                                ToolTip="{display:EngineLang Key='清除选择'}" AutomationProperties.Name="{display:EngineLang Key='清除选择'}" Style="{StaticResource UpdateDialogTextButtonStyle}" />
+                        <Grid>
+                            <ComboBox x:Name="PoiTemplateCombo" DisplayMemberPath="Key" Style="{StaticResource FieldComboStyle}" SelectionChanged="PoiTemplateCombo_SelectionChanged" ToolTip="{display:EngineLang Key='选择模板后应用第一个 POI；也可手动绘制'}" />
+                            <TextBlock x:Name="PoiPlaceholder" Style="{StaticResource Placeholder}" />
+                        </Grid>
+                    </DockPanel>
                 </Grid>
             </Border>
-            <Border Grid.Column="2" Padding="14" Style="{StaticResource UpdateDialogCardStyle}">
-                <DockPanel>
-                    <Button x:Name="CalculateButton" DockPanel.Dock="Bottom" Margin="0,12,0,0" Height="38" Content="{display:EngineLang Key='计算校正'}" Click="Calculate_Click" IsEnabled="False"
-                            Style="{StaticResource UpdateDialogPrimaryButtonStyle}" />
+            <Border Grid.Column="2" Style="{StaticResource Section}" Padding="12,10">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel>
-                        <TextBlock Text="{display:EngineLang Key='测量数据'}" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,10" />
-                        <StackPanel x:Name="CameraInputsPanel">
-                            <DockPanel Margin="0,0,0,4">
-                                <Button x:Name="RestoreCameraButton" DockPanel.Dock="Right" Content="{display:EngineLang Key='恢复'}" Click="RestoreCamera_Click" IsEnabled="{Binding CanRestoreCamera}" Height="26" Padding="8,0" Style="{StaticResource UpdateDialogTextButtonStyle}" ToolTip="{display:EngineLang Key='恢复原始 POI 测量值'}" />
-                                <TextBlock Text="{display:EngineLang Key='相机'}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            </DockPanel>
-                            <UniformGrid Columns="3">
-                                <StackPanel Margin="0,0,4,0"><TextBlock Text="Y" Style="{StaticResource CaptionStyle}" /><TextBox x:Name="CameraYBox" Text="{Binding CameraYInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource TextBox.Small}" Margin="0,4,0,0" Height="32" VerticalContentAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" /></StackPanel>
-                                <StackPanel Margin="2,0,2,0"><TextBlock Text="CIE x" Style="{StaticResource CaptionStyle}" /><TextBox x:Name="CameraCieXBox" Text="{Binding CameraCieXInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource TextBox.Small}" Margin="0,4,0,0" Height="32" VerticalContentAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" /></StackPanel>
-                                <StackPanel Margin="4,0,0,0"><TextBlock Text="CIE y" Style="{StaticResource CaptionStyle}" /><TextBox x:Name="CameraCieYBox" Text="{Binding CameraCieYInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource TextBox.Small}" Margin="0,4,0,0" Height="32" VerticalContentAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" /></StackPanel>
-                            </UniformGrid>
-                            <TextBlock Text="{Binding CameraQuality}" Style="{StaticResource CaptionStyle}" Margin="0,3,0,0" />
-                        </StackPanel>
-                        <StackPanel x:Name="ReferenceInputsPanel" Margin="0,10,0,0">
-                            <DockPanel Margin="0,0,0,4">
-                                <Button x:Name="RestoreReferenceButton" DockPanel.Dock="Right" Content="{display:EngineLang Key='恢复'}" Click="RestoreReference_Click" IsEnabled="{Binding CanRestoreReference}" Height="26" Padding="8,0" Style="{StaticResource UpdateDialogTextButtonStyle}" ToolTip="{display:EngineLang Key='恢复原始光谱参考值'}" />
-                                <TextBlock Text="{display:EngineLang Key='光谱'}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            </DockPanel>
-                            <UniformGrid Columns="3">
-                                <StackPanel Margin="0,0,4,0"><TextBlock Text="Y" Style="{StaticResource CaptionStyle}" /><TextBox x:Name="ReferenceYBox" Text="{Binding ReferenceYInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource TextBox.Small}" Margin="0,4,0,0" Height="32" VerticalContentAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" /></StackPanel>
-                                <StackPanel Margin="2,0,2,0"><TextBlock Text="CIE x" Style="{StaticResource CaptionStyle}" /><TextBox x:Name="ReferenceCieXBox" Text="{Binding ReferenceCieXInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource TextBox.Small}" Margin="0,4,0,0" Height="32" VerticalContentAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" /></StackPanel>
-                                <StackPanel Margin="4,0,0,0"><TextBlock Text="CIE y" Style="{StaticResource CaptionStyle}" /><TextBox x:Name="ReferenceCieYBox" Text="{Binding ReferenceCieYInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource TextBox.Small}" Margin="0,4,0,0" Height="32" VerticalContentAlignment="Center" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" /></StackPanel>
-                            </UniformGrid>
-                        </StackPanel>
-                        <TextBlock Text="{Binding SpectrumQuality}" Style="{StaticResource CaptionStyle}" Margin="0,3,0,0" ToolTip="{display:EngineLang Key='光谱 IP 合格范围：30%～95%'}" />
-                        <UniformGrid Columns="2" Margin="0,8,0,12">
-                            <Button x:Name="CaptureSpectrumButton" Content="{display:EngineLang Key='采集光谱'}" Height="34" Margin="0,0,4,0" Click="CaptureSpectrum_Click" Style="{StaticResource UpdateDialogPrimaryButtonStyle}" />
-                            <Button x:Name="SelectSpectrumButton" Content="{display:EngineLang Key='选择已有…'}" Height="34" Margin="4,0,0,0" Click="SelectSpectrum_Click" Style="{StaticResource UpdateDialogSecondaryButtonStyle}" />
+                        <UniformGrid Columns="2" Margin="0,0,0,10">
+                            <Button x:Name="CaptureCameraButton" Content="{display:EngineLang Key='UserCalibration_Capture'}" Click="CaptureCamera_Click" Style="{StaticResource Primary}" Margin="0,0,4,0" />
+                            <Button x:Name="CaptureSpectrumButton" Content="{display:EngineLang Key='采集光谱'}" Click="CaptureSpectrum_Click" Style="{StaticResource Primary}" Margin="4,0,0,0" />
                         </UniformGrid>
+                        <DockPanel>
+                            <Button x:Name="SelectSpectrumButton" DockPanel.Dock="Right" Content="{display:EngineLang Key='选择已有光谱…'}" Click="SelectSpectrum_Click" Height="26"
+                                    Foreground="{DynamicResource UpdateDialog.Accent}" Style="{StaticResource UpdateDialogTextButtonStyle}" ToolTipService.ShowOnDisabled="True" />
+                            <TextBlock x:Name="MeasurementTitle" Style="{StaticResource Heading}" />
+                        </DockPanel>
+                        <Grid Margin="0,4,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="26" /><RowDefinition Height="39" /><RowDefinition Height="39" /><RowDefinition Height="39" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="1" Text="Y" VerticalAlignment="Center" />
+                            <TextBlock Grid.Row="2" Text="CIE x" VerticalAlignment="Center" />
+                            <TextBlock Grid.Row="3" Text="CIE y" VerticalAlignment="Center" />
+                            <StackPanel x:Name="CameraInputsPanel" Grid.Column="1" Grid.RowSpan="4">
+                                <DockPanel Height="26" Margin="8,0,0,0">
+                                    <Button x:Name="RestoreCameraButton" DockPanel.Dock="Right" Content="{display:EngineLang Key='恢复'}" Click="RestoreCamera_Click"
+                                            IsEnabled="{Binding CanRestoreCamera}" Style="{StaticResource Restore}" ToolTip="{display:EngineLang Key='恢复原始 POI 测量值'}" />
+                                    <TextBlock Text="{display:EngineLang Key='相机'}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <TextBox x:Name="CameraYBox" Text="{Binding CameraYInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" AutomationProperties.Name="相机 Y" />
+                                <TextBox x:Name="CameraCieXBox" Text="{Binding CameraCieXInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" AutomationProperties.Name="相机 CIE x" />
+                                <TextBox x:Name="CameraCieYBox" Text="{Binding CameraCieYInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" AutomationProperties.Name="相机 CIE y" />
+                            </StackPanel>
+                            <StackPanel x:Name="ReferenceInputsPanel" Grid.Column="2" Grid.RowSpan="4">
+                                <DockPanel Height="26" Margin="8,0,0,0">
+                                    <Button x:Name="RestoreReferenceButton" DockPanel.Dock="Right" Content="{display:EngineLang Key='恢复'}" Click="RestoreReference_Click"
+                                            IsEnabled="{Binding CanRestoreReference}" Style="{StaticResource Restore}" ToolTip="{display:EngineLang Key='恢复原始光谱参考值'}" />
+                                    <TextBlock Text="{display:EngineLang Key='光谱'}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <TextBox x:Name="ReferenceYBox" Text="{Binding ReferenceYInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" AutomationProperties.Name="光谱 Y" />
+                                <TextBox x:Name="ReferenceCieXBox" Text="{Binding ReferenceCieXInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" AutomationProperties.Name="光谱 CIE x" />
+                                <TextBox x:Name="ReferenceCieYBox" Text="{Binding ReferenceCieYInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Input}" AutomationProperties.Name="光谱 CIE y" />
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock x:Name="CameraSummary" Margin="0,12,0,0" Style="{StaticResource CaptionStyle}" />
+                        <TextBlock x:Name="CameraQualityText" Style="{StaticResource CaptionStyle}" Foreground="{DynamicResource CV.Status.Error}" />
+                        <TextBlock x:Name="SpectrumSummary" Margin="0,6,0,0" Style="{StaticResource CaptionStyle}" ToolTip="{display:EngineLang Key='光谱 IP 合格范围：30%～95%'}" />
+                        <TextBlock Margin="0,8,0,0" Style="{StaticResource CaptionStyle}" Text="{display:EngineLang Key='采集前请在设备面板确认 ND 档位。'}"
+                                   Visibility="{Binding SelectedItem.Config.NDConfig.HasConfiguredWheel, ElementName=SpectrumCombo, Converter={StaticResource VisibleIfTrue}, FallbackValue=Collapsed}" />
+                        <Border Height="1" Background="{DynamicResource UpdateDialog.Border}" Margin="0,10" />
                         <Expander x:Name="MeasurementDetailsExpander" Header="{display:EngineLang Key='测量详情'}" IsExpanded="False">
                             <StackPanel Margin="0,10,0,0">
                                 <TextBlock Text="{display:EngineLang Key='相机记录'}" FontWeight="SemiBold" />
-                                <TextBlock x:Name="CameraQualityText" Style="{StaticResource CaptionStyle}" />
+                                <TextBlock x:Name="CameraRecordQuality" Style="{StaticResource CaptionStyle}" />
                                 <TextBlock Text="{Binding CameraSource}" Style="{StaticResource CaptionStyle}" />
                                 <TextBlock Text="{Binding PoiDescription}" Style="{StaticResource CaptionStyle}" />
                                 <TextBlock Text="{Binding CameraGain, StringFormat={display:EngineLang Key='增益：{0:G7}'}}" Style="{StaticResource CaptionStyle}" />
@@ -221,26 +349,37 @@
                                 </Expander>
                             </StackPanel>
                         </Expander>
+                        <Button x:Name="ManualInputButton" HorizontalAlignment="Left" Click="OpenManual_Click" Content="{display:EngineLang Key='手工数值…'}"
+                                Foreground="{DynamicResource UpdateDialog.Accent}" Height="30" Style="{StaticResource UpdateDialogTextButtonStyle}" />
                     </StackPanel>
                 </ScrollViewer>
-                </DockPanel>
             </Border>
         </Grid>
-        <Grid Grid.Row="4" Margin="0,14,0,0">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
-                <TextBlock x:Name="ProgressText" FontWeight="SemiBold" />
-                <TextBlock x:Name="StatusText" Margin="0,4,0,0" Style="{StaticResource CaptionStyle}" />
+
+        <DockPanel Grid.Row="3" Margin="0,8,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                <Button x:Name="CalculateButton" Content="{display:EngineLang Key='计算校正'}" Click="Calculate_Click" Height="36" IsEnabled="False" Style="{StaticResource Primary}" />
+                <Button x:Name="SaveButton" Content="{display:EngineLang Key='另存为'}" Click="SaveAs_Click" Height="36" IsEnabled="False" Style="{StaticResource Action}" />
+                <Button x:Name="ReplaceButton" Content="{display:EngineLang Key='替换当前文件并重启服务'}" Click="ReplaceCurrent_Click" Height="36" IsEnabled="False"
+                        ToolTip="{display:EngineLang Key='备份原校正文件后替换，并重启 ColorVision 服务。'}" Style="{StaticResource Action}" />
+                <Button x:Name="CloseButton" Content="{display:EngineLang Key='关闭'}" Click="Close_Click" Margin="12,0,0,0" Padding="8,0" Height="36" Style="{StaticResource UpdateDialogTextButtonStyle}" />
+            </StackPanel>
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock x:Name="ReviewText" Foreground="{DynamicResource CV.Status.Error}" FontWeight="SemiBold" />
+                <TextBlock x:Name="GuidanceText" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock x:Name="StatusText" TextWrapping="Wrap" MaxHeight="54" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource CaptionStyle}">
+                            <Setter Property="Margin" Value="0,4,0,0" />
+                            <Style.Triggers>
+                                <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
                 <TextBlock x:Name="BackupPathText" Margin="0,4,0,0" Visibility="Collapsed" TextTrimming="CharacterEllipsis"
                            ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Foreground="{DynamicResource UpdateDialog.TextSecondary}" />
             </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button x:Name="CloseButton" Width="72" Content="{display:EngineLang Key='关闭'}" Click="Close_Click" Style="{StaticResource UpdateDialogTextButtonStyle}" />
-                <Button x:Name="SaveButton" Width="112" Margin="8,0,0,0" Content="{display:EngineLang Key='另存为'}" Click="SaveAs_Click" IsEnabled="False" Style="{StaticResource UpdateDialogSecondaryButtonStyle}" />
-                <Button x:Name="ReplaceButton" Width="216" Margin="8,0,0,0" Content="{display:EngineLang Key='替换当前文件并重启服务'}" Click="ReplaceCurrent_Click" IsEnabled="False"
-                        ToolTipService.ShowOnDisabled="True" ToolTip="{display:EngineLang Key='备份原校正文件后替换，并重启 ColorVision 服务。'}"
-                        Style="{StaticResource UpdateDialogPrimaryButtonStyle}" />
-            </StackPanel>
-        </Grid>
+        </DockPanel>
     </Grid>
 </Window>

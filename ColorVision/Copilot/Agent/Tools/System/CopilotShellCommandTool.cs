@@ -1,4 +1,3 @@
-using ColorVision.Copilot.Mcp;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -29,17 +28,7 @@ namespace ColorVision.Copilot
                 ["required"] = new[] { "command" },
                 ["additionalProperties"] = false,
             }));
-        private readonly CopilotShellCommandService _service;
-
-        public CopilotShellCommandTool()
-            : this(new CopilotShellCommandService())
-        {
-        }
-
-        internal CopilotShellCommandTool(CopilotShellCommandService service)
-        {
-            _service = service ?? throw new ArgumentNullException(nameof(service));
-        }
+        private readonly CopilotShellCommandService _service = new();
 
         public string Name => "RunShellCommand";
 
@@ -159,18 +148,7 @@ namespace ColorVision.Copilot
                     ["additionalProperties"] = false,
                 }));
 
-        private readonly CopilotShellCommandOutputArchiveRegistry _registry;
-
-        public CopilotReadShellCommandOutputTool()
-            : this(CopilotShellCommandOutputArchiveRegistry.Shared)
-        {
-        }
-
-        internal CopilotReadShellCommandOutputTool(
-            CopilotShellCommandOutputArchiveRegistry registry)
-        {
-            _registry = registry ?? throw new ArgumentNullException(nameof(registry));
-        }
+        private readonly CopilotShellCommandOutputArchiveRegistry _registry = CopilotShellCommandOutputArchiveRegistry.Shared;
 
         public string Name => "ReadShellCommandOutput";
 

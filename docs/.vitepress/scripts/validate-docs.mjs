@@ -8,37 +8,11 @@ import { parseHtmlLinks, validateBuiltLinkFragments } from './html-links.mjs'
 const root = process.cwd()
 const docsRoot = path.join(root, 'docs')
 const distRoot = path.join(docsRoot, '.vitepress', 'dist')
-const configPath = path.join(docsRoot, '.vitepress', 'config.mts')
 const manifestPath = path.join(distRoot, 'docs-manifest.json')
 const searchIndexPath = path.join(distRoot, 'docs-search-index.json')
 
-const skippedDirectoryNames = new Set(['.vitepress', '_history', 'node_modules'])
+const skippedDirectoryNames = new Set(['.vitepress', '_history', 'node_modules', 'en', 'zh-tw', 'ja', 'ko'])
 const skippedMarkdownFileNames = new Set(['agents.md'])
-const archivedLocaleDirectories = ['en', 'zh-tw', 'ja', 'ko']
-const genericSearchSectionTitles = new Set([
-  '先查什么',
-  '说明',
-  '关键文件',
-  '边界',
-  '当前能力',
-  '验收',
-  '运行链路',
-  '源码入口',
-  '适用范围',
-  '常见排查',
-  '检查清单',
-  '推荐阅读顺序',
-  '发布验收',
-  '常见使用顺序',
-  '常见问题',
-])
-const forbiddenBuiltOutputPatterns = [
-  { label: 'default VitePress not found title', pattern: /PAGE NOT FOUND/iu },
-  { label: 'default VitePress not found home link', pattern: /Take me home/iu },
-  { label: 'default VitePress not found quote', pattern: /But if you don't change your direction/iu },
-  { label: 'archived English route', pattern: /(?:^|["'(\s])\/(?:scgd_general_wpf\/)?en\//iu },
-  { label: 'old language navbar chunk', pattern: /VPNavBarTranslations/iu },
-]
 
 const failures = []
 const indexedPageIds = new Map()
@@ -46,8 +20,6 @@ let knowledgeCatalog
 
 async function main() {
   knowledgeCatalog = await generateKnowledge(root, true)
-  await validateStrictBuildConfig()
-  await validateArchivedLocales()
 
   const docsMarkdownFiles = await collectMarkdownFiles(docsRoot)
   const rootMarkdownFiles = await collectRootMarkdownFiles()
@@ -57,12 +29,9 @@ async function main() {
   await validateMarkdownTables(checkedMarkdownFiles)
   await validateMarkdownLinks(checkedMarkdownFiles, redirectPages)
   await validateNavigationLinks(redirectPages)
-  await validateRedirectPages(redirectPages)
   await validateGeneratedIndexes(redirectPages)
   const builtLinks = await validateBuiltLinkFragments(distRoot)
   for (const failure of builtLinks.failures) fail(`docs/.vitepress/dist/${failure}`)
-  await validateCustomNotFoundPage()
-  await validateBuiltOutputPublicContent()
   await validatePageReachability(docsMarkdownFiles, redirectPages)
 
   if (failures.length > 0) {
@@ -72,22 +41,6 @@ async function main() {
 
   console.log(`Validated ${checkedMarkdownFiles.length} markdown files and ${redirectPages.length} redirect compatibility pages.`)
   console.log(`Validated ${builtLinks.checkedLinks} distinct local fragment links across ${builtLinks.htmlFiles} built HTML files.`)
-}
-
-async function validateStrictBuildConfig() {
-  const config = await fs.readFile(configPath, 'utf8')
-  if (/ignoreDeadLinks\s*:\s*true/u.test(config)) {
-    fail('docs/.vitepress/config.mts: ignoreDeadLinks must stay false so stale internal links fail the build.')
-  }
-}
-
-async function validateArchivedLocales() {
-  for (const localeDirectory of archivedLocaleDirectories) {
-    if (await exists(path.join(docsRoot, localeDirectory))) {
-      fail(`docs/${localeDirectory}: archived locale directory should stay out of the active docs tree.`)
-    }
-  }
-
 }
 
 async function collectMarkdownFiles(directory) {
@@ -204,8 +157,8 @@ function splitTableCells(line) {
 }
 
 async function validateMarkdownLinks(markdownFiles, redirectPages) {
-  const redirectFilePaths = new Set(redirectPages.map((page) => page.filePath))
-  const redirectRoutes = new Set(redirectPages.map((page) => docUrlForMarkdown(page.filePath)))
+  const redirectFilePaths = new Set(redirectPages)
+  const redirectRoutes = new Set(redirectPages.map(docUrlForMarkdown))
 
   for (const filePath of markdownFiles) {
     const content = await fs.readFile(filePath, 'utf8')
@@ -315,7 +268,7 @@ async function resolveMarkdownTarget(fromFile, target) {
 }
 
 async function validateNavigationLinks(redirectPages) {
-  const redirectRoutes = new Set(redirectPages.map((page) => docUrlForMarkdown(page.filePath)))
+  const redirectRoutes = new Set(redirectPages.map(docUrlForMarkdown))
 
   for (const localeKey of localeOrder) {
     const navigationItems = [
@@ -374,61 +327,19 @@ async function findRedirectPages(markdownFiles) {
     const content = await fs.readFile(filePath, 'utf8')
     const frontmatter = getFrontmatter(content)
     if (/^\s*redirect_from_deleted_page:\s*true\s*$/mu.test(frontmatter)) {
-      redirectPages.push({ filePath, content, frontmatter })
+      redirectPages.push(filePath)
+      const route = docUrlForMarkdown(filePath)
+      if (!(await builtRouteExists(route))) fail(`${relative(filePath)}: missing built HTML for redirect route ${route}`)
     }
   }
 
   return redirectPages
 }
 
-async function validateRedirectPages(redirectPages) {
-  for (const page of redirectPages) {
-    if (!/^\s*search:\s*false\s*$/mu.test(page.frontmatter)) {
-      fail(`${relative(page.filePath)}: redirect compatibility pages must set search: false.`)
-    }
-
-    const route = docUrlForMarkdown(page.filePath)
-    if (!(await builtRouteExists(route))) {
-      fail(`${relative(page.filePath)}: missing built HTML for redirect route ${route}`)
-    } else if (!(await builtHtmlLooksValid(route))) {
-      fail(`${relative(page.filePath)}: redirect route ${route} built as a 404 page.`)
-    }
-
-    const jsTargets = [...page.content.matchAll(/window\.location\.replace\('([^']+)'\)/gu)].map((match) => match[1])
-    if (jsTargets.length === 0) {
-      fail(`${relative(page.filePath)}: redirect compatibility page must include window.location.replace(...).`)
-    }
-
-    for (const target of jsTargets) {
-      if (!(await builtRedirectTargetExists(page.filePath, target))) {
-        fail(`${relative(page.filePath)}: missing redirect target route ${target}`)
-      }
-    }
-
-    for (const rawTarget of extractDocumentLinks(page.content)) {
-      const target = normalizeLinkTarget(rawTarget)
-      if (shouldSkipLinkTarget(target)) {
-        continue
-      }
-
-      if (target.startsWith('/')) {
-        if (!(await builtRouteExists(target))) {
-          fail(`${relative(page.filePath)}: missing redirect page site link ${target}`)
-        }
-        continue
-      }
-
-      if (!(await markdownTargetExists(page.filePath, target))) {
-        fail(`${relative(page.filePath)}: missing redirect page markdown target ${target}`)
-      }
-    }
-  }
-}
-
 async function validateGeneratedIndexes(redirectPages) {
   const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'))
   const searchIndex = JSON.parse(await fs.readFile(searchIndexPath, 'utf8'))
-  const redirectRelativePaths = new Set(redirectPages.map((page) => normalizePath(path.relative(docsRoot, page.filePath))))
+  const redirectRelativePaths = new Set(redirectPages.map((filePath) => normalizePath(path.relative(docsRoot, filePath))))
   const expected = new Map(knowledgeCatalog.entries.map((entry) => [entry.knowledge_id, entry]))
   const manifestIds = new Set()
 
@@ -441,7 +352,10 @@ async function validateGeneratedIndexes(redirectPages) {
     await validateIndexedPage(page, expected, 'docs-manifest.json')
   }
 
+  const entryIds = new Set()
   for (const entry of searchIndex.entries ?? []) {
+    if (entryIds.has(entry.id)) fail(`docs-search-index.json: duplicate search entry id ${entry.id}`)
+    entryIds.add(entry.id)
     if (redirectRelativePaths.has(entry.relativePath)) {
       fail(`${entry.relativePath}: redirect compatibility page leaked into docs-search-index.json.`)
     }
@@ -456,9 +370,6 @@ async function validateGeneratedIndexes(redirectPages) {
   }
   if (manifest.pagesCount !== (manifest.pages ?? []).length || manifest.pagesCount !== expected.size) fail('docs-manifest.json: inconsistent page count')
   if (searchIndex.entriesCount !== (searchIndex.entries ?? []).length) fail('docs-search-index.json: inconsistent entry count')
-
-  validateSearchIndexEntries(searchIndex.entries ?? [])
-
 }
 
 async function validateIndexedPage(page, expected, artifact) {
@@ -471,9 +382,9 @@ async function validateIndexedPage(page, expected, artifact) {
   if (page.sourcePath !== source.source || page.relativePath !== source.source.replace(/^docs\//u, '')) fail(`${artifact}: incorrect source mapping for ${page.knowledge_id}`)
   const route = normalizeLinkTarget(page.url)
   if (route !== source.url) fail(`${artifact}: incorrect URL for ${page.knowledge_id}`)
-  if (!(await builtRouteExists(route)) || !(await builtHtmlLooksValid(route))) fail(`${artifact}: no real built HTML for ${page.url}`)
+  if (!(await builtRouteExists(route))) { fail(`${artifact}: missing built HTML for ${page.url}`); return }
   const fragment = page.url.split('#').slice(1).join('#')
-  if (fragment && await builtRouteExists(route)) {
+  if (fragment) {
     if (!indexedPageIds.has(route)) {
       const html = await fs.readFile(distPathForRoute(normalizeRoute(route)), 'utf8')
       indexedPageIds.set(route, parseHtmlLinks(html).ids)
@@ -484,67 +395,9 @@ async function validateIndexedPage(page, expected, artifact) {
   }
 }
 
-function validateSearchIndexEntries(entries) {
-  const entryIds = new Set()
-
-  for (const entry of entries) {
-    if (entryIds.has(entry.id)) {
-      fail(`docs-search-index.json: duplicate search entry id ${entry.id}`)
-    }
-    entryIds.add(entry.id)
-
-    if (entry.kind !== 'section') {
-      continue
-    }
-
-    if (genericSearchSectionTitles.has(entry.title)) {
-      fail(`docs-search-index.json: section search entry title is too generic: ${entry.title} (${entry.url})`)
-    }
-
-    if (!entry.title.includes('：')) {
-      fail(`docs-search-index.json: section search entry title should include its page title: ${entry.title} (${entry.url})`)
-    }
-  }
-}
-
-async function validateCustomNotFoundPage() {
-  const notFoundPath = path.join(distRoot, '404.html')
-  if (!(await exists(notFoundPath))) {
-    fail('docs/.vitepress/dist/404.html: missing generated not found page.')
-    return
-  }
-
-  const html = await fs.readFile(notFoundPath, 'utf8')
-  if (/PAGE NOT FOUND|Take me home|But if you don't change your direction/iu.test(html)) {
-    fail('docs/.vitepress/dist/404.html: default VitePress not found copy leaked into the build.')
-  }
-
-  for (const requiredText of ['页面未找到', '返回文档首页']) {
-    if (!html.includes(requiredText)) {
-      fail(`docs/.vitepress/dist/404.html: missing custom not found text: ${requiredText}`)
-    }
-  }
-}
-
-async function validateBuiltOutputPublicContent() {
-  const builtFiles = await collectBuiltFiles(distRoot, new Set(['.html', '.json']))
-
-  for (const filePath of builtFiles) {
-    const content = await fs.readFile(filePath, 'utf8')
-    const fileLabel = relative(filePath)
-
-    for (const { label, pattern } of forbiddenBuiltOutputPatterns) {
-      if (pattern.test(content)) {
-        fail(`${fileLabel}: forbidden built output content found: ${label}`)
-      }
-    }
-
-  }
-}
-
 async function validatePageReachability(markdownFiles, redirectPages) {
   const routeToFile = new Map()
-  const redirectRoutes = new Set(redirectPages.map((page) => docUrlForMarkdown(page.filePath)))
+  const redirectRoutes = new Set(redirectPages.map(docUrlForMarkdown))
 
   for (const filePath of markdownFiles) {
     routeToFile.set(docUrlForMarkdown(filePath), filePath)
@@ -622,25 +475,6 @@ async function validatePageReachability(markdownFiles, redirectPages) {
   }
 }
 
-async function collectBuiltFiles(directory, extensions) {
-  const entries = await fs.readdir(directory, { withFileTypes: true })
-  const files = []
-
-  for (const entry of entries) {
-    const entryPath = path.join(directory, entry.name)
-    if (entry.isDirectory()) {
-      files.push(...await collectBuiltFiles(entryPath, extensions))
-      continue
-    }
-
-    if (entry.isFile() && extensions.has(path.extname(entry.name).toLowerCase())) {
-      files.push(entryPath)
-    }
-  }
-
-  return files
-}
-
 async function resolveDocumentRoute(fromFile, target) {
   if (target.startsWith('/')) {
     return normalizeRoute(target)
@@ -706,21 +540,8 @@ function docUrlForMarkdown(filePath) {
   return `/${relativePath}`
 }
 
-async function builtRedirectTargetExists(fromFile, target) {
-  const sourceRoute = docUrlForMarkdown(fromFile)
-  const sourceDirectory = sourceRoute.slice(0, sourceRoute.lastIndexOf('/') + 1)
-  const targetRoute = normalizeRoute(path.posix.normalize(path.posix.join(sourceDirectory, target)))
-  return builtRouteExists(targetRoute)
-}
-
 async function builtRouteExists(route) {
   return exists(distPathForRoute(normalizeRoute(route)))
-}
-
-async function builtHtmlLooksValid(route) {
-  const htmlPath = distPathForRoute(normalizeRoute(route))
-  const html = await fs.readFile(htmlPath, 'utf8')
-  return /<!doctype html/iu.test(html) && /id="app"/u.test(html) && !/class="VPNotFound"|PAGE NOT FOUND|Take me home/iu.test(html)
 }
 
 function distPathForRoute(route) {

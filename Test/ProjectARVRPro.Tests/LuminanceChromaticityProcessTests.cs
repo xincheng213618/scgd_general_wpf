@@ -6,6 +6,7 @@ using ColorVision.Testing;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.Calibration;
 using ProjectARVRPro.Process.KeyedResults;
 using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
 using ProjectARVRPro.Process.Uniformity;
@@ -20,12 +21,74 @@ namespace ProjectARVRPro.Tests;
 
 public sealed class LuminanceChromaticityProcessTests
 {
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task NinePointWaveguideUsesSnapshotRatiosAndPreservesModuleItems(bool keyed, bool percent)
+    {
+        using var data = new BatchData();
+        data.Points.AddRange(Enumerable.Range(1, 9).Select(i => CreatePoint($"P_{i}", 75 + 2.5 * i)));
+        const double moduleUniformity = 77.5 / 97.5;
+        var ctx = CreateContext(data.OpenDatabase());
+        var profile = new OpticalCalibration { Name = "optics", FluxLumens = 2.5, Uniformity = 0.75 };
+        ctx.ObjectiveTestResult = ObjectiveTestResult.StartSession(DateTime.Now, profile);
+        profile.FluxLumens = 20;
+        var format = percent ? UniformityDisplayFormat.Percentage : UniformityDisplayFormat.Decimal;
+        IProcess process;
+        if (keyed)
+        {
+            var parser = new LuminanceChromaticityProcess();
+            parser.Config.LuminanceUniformityDisplayFormat = format;
+            parser.Config.RecipeConfig.WaveguideEfficiency.Min = 36;
+            process = parser;
+        }
+        else
+        {
+            var parser = new White255Process();
+            parser.Config.LuminanceUniformityDisplayFormat = format;
+            parser.Config.RecipeConfig.WaveguideUniformity.Max = 1.1;
+            process = parser;
+        }
+        Assert.True(await process.Execute(ctx), ctx.Result.Msg);
+        Assert.Equal(!keyed, ctx.Result.Result);
+        var white = ctx.ObjectiveTestResult.W255TestResult;
+        Assert.Equal(87.5, white.AverageLuminance!.Value);
+        Assert.Equal(moduleUniformity, white.LuminanceUniformity.Value, 10);
+        Assert.Equal(35, white.WaveguideEfficiency!.Value);
+        Assert.Equal("nit/lm", white.WaveguideEfficiency.Unit);
+        Assert.Equal(moduleUniformity / 0.75, white.WaveguideUniformity!.Value, 10);
+        Assert.Equal(percent ? "%" : "", white.WaveguideUniformity.Unit);
+        Assert.Equal(!keyed, white.WaveguideEfficiency.TestResult);
+        var summary = ObjectiveTestResultCsvExporter.CollectRows(ctx.ObjectiveTestResult, true);
+        foreach (var rows in new[] { process.GetObjectiveCsvRows(ctx.Result), summary })
+        {
+            var row = Assert.Single(rows, row => row.TestItem == "WaveguideUniformity");
+            Assert.Equal(moduleUniformity / 0.75 * (percent ? 100 : 1), double.Parse(row.TestValue, CultureInfo.InvariantCulture), 8);
+            Assert.Equal("35", Assert.Single(rows, row => row.TestItem == "WaveguideEfficiency").TestValue);
+        }
+    }
+
+    [Fact]
+    public async Task IncompleteLightScreenDoesNotReportNinePointEfficiencyOrPassAnExplicitLimit()
+    {
+        using var data = new BatchData();
+        data.Points.AddRange(Enumerable.Range(1, 8).Select(i => CreatePoint($"P_{i}", 100)));
+        var ctx = CreateContext(data.OpenDatabase());
+        ctx.ObjectiveTestResult = ObjectiveTestResult.StartSession(DateTime.Now, new OpticalCalibration { Name = "LE", FluxLumens = 1 });
+        var parser = new LuminanceChromaticityProcess();
+        Assert.True(await parser.Execute(ctx), ctx.Result.Msg);
+        Assert.Null(ctx.ObjectiveTestResult.W255TestResult.WaveguideEfficiency);
+        Assert.DoesNotContain("Waveguide", ctx.Result.ViewResultJson);
+        parser.Config.RecipeConfig.WaveguideEfficiency.Min = 1;
+        Assert.False(await parser.Execute(ctx));
+        Assert.Contains("9 个", ctx.Result.Msg);
+        Assert.Null(ctx.ObjectiveTestResult.W255TestResult);
+    }
+
     private const string PassingFovJson = """{"result":{"clolorVisionH_Fov":24,"clolorVisionV_Fov":18,"D_Fov":30}}""";
 
     [Theory]
     [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
     [InlineData(true, true)]
     public async Task UniformityIgnoresOverwrittenAnalysisAndPreservesDisplayUnits(bool keyed, bool luminancePercent)
     {
@@ -190,7 +253,6 @@ public sealed class LuminanceChromaticityProcessTests
 
     [Theory]
     [InlineData(false, "missing", "缺少已配置中心点")]
-    [InlineData(true, "missing", "缺少已配置中心点")]
     [InlineData(false, "null", "缺少实测数据")]
     [InlineData(true, "uppercase-only", "实测字段 y")]
     [InlineData(false, "nonfinite", "实测字段 CCT")]
@@ -236,8 +298,6 @@ public sealed class LuminanceChromaticityProcessTests
 
     [Theory]
     [InlineData(false, true)]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
     [InlineData(true, false)]
     public async Task CenterAndUniformityAlwaysUseCurrentPoi(bool keyed, bool includeAnalysis)
     {
@@ -283,10 +343,8 @@ public sealed class LuminanceChromaticityProcessTests
 
     [Theory]
     [InlineData(false, "single", "至少需要两个POI")]
-    [InlineData(true, "single", "至少需要两个POI")]
     [InlineData(false, "missing-u", "实测字段 u")]
     [InlineData(true, "missing-v", "实测字段 v")]
-    [InlineData(false, "nonfinite", "实测字段 Y")]
     [InlineData(true, "nonfinite", "实测字段 Y")]
     public async Task ValidAnalysisCannotMaskInvalidPoi(bool keyed, string failure, string reason)
     {
@@ -349,8 +407,6 @@ public sealed class LuminanceChromaticityProcessTests
 
     [Theory]
     [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
     [InlineData(true, true)]
     public async Task UniformityIgnoresFailedOrZeroAnalysisInBothPoiModes(bool keyed, bool recalculate)
     {

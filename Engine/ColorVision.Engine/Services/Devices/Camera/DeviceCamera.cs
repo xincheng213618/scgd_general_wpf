@@ -1,13 +1,10 @@
 using LocalizedText = global::ColorVision.Engine.EngineLocalization;
 #pragma warning disable CA1822,CA1863,CS8602
 using ColorVision.Common.MVVM;
-using ColorVision.Database;
 using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Services.Logging;
-using ColorVision.Engine.Services.Dao;
 using ColorVision.Engine.Services.Devices.Camera.Configs;
-using ColorVision.Engine.Services.Devices.Camera.Dao;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Camera.Views;
 using ColorVision.Engine.Services.PhyCameras;
@@ -15,14 +12,11 @@ using ColorVision.Engine.Services.PhyCameras.Calibration;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Services.RC;
-using ColorVision.ImageEditor.Settings;
-using ColorVision.Themes.Controls;
 using ColorVision.UI;
 using ColorVision.UI.Authorizations;
 using ColorVision.UI.LogImp;
 using ColorVision.UI.Views;
 using cvColorVision;
-using SqlSugar;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -53,6 +47,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
         private int _disposeState;
         internal bool IsDisposed => Volatile.Read(ref _disposeState) != 0;
         internal DockViewRegistration ViewRegistration => _view;
+        internal string? ImageViewConfigurationCode => string.IsNullOrWhiteSpace(Code) ? null : $"Camera:{Code}";
         internal ViewCamera? ExistingView => _view.Current as ViewCamera;
         internal ViewCamera ViewShell => (ViewCamera)_view.GetOrCreate();
         public ViewCamera View
@@ -65,9 +60,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             }
         }
         public MQTTCamera DService { get; set; }
-        internal bool OwnsResultDatabase(MySqlConnectedEndpoint? endpoint) => endpoint?.IsCurrent == true
-            && ReferenceEquals(ResultDatabaseEndpoint, endpoint);
-        public RelayCommand FetchLatestTemperatureCommand { get; set; }
 
         public DisplayCameraConfig DisplayConfig => DisplayConfigManager.Instance.GetDisplayConfig<DisplayCameraConfig>(Config.Code);
         internal LocalCameraSession LocalCameraSession { get; }
@@ -93,8 +85,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             _view = new DockViewRegistration(() => new ViewCamera(this, true), Config.Name, DisPlayManager.IsControlVisible(Config.Code, Config.Name))
                 { PersistenceKey = Config.Code };
             EditCommand = new RelayCommand(a => EditCameraAction(), b => CanConfigure);
-
-            FetchLatestTemperatureCommand = new RelayCommand(a => FetchLatestTemperature(a));
 
             DisplayCameraControlLazy = new Lazy<DisplayCamera>(() => new DisplayCamera(this));
             _view.ViewReleasing += view =>
@@ -125,19 +115,11 @@ namespace ColorVision.Engine.Services.Devices.Camera
             OpenCameraLogCommand = new RelayCommand(a => OpenCameraLog());
             ReleaseLocalCalibrationCacheCommand = new RelayCommand(_ => LocalCalibrationCacheManagerWindow.OpenWindow());
 
-            this.ContextMenu.Items.Add(new MenuItem
-            {
-                Header = "Log",
-                Command = new RelayCommand(_ => FlowEngineManager.GetInstance().WindowsServiceX64.OpenLog())
-            });
-            this.ContextMenu.Items.Add(new MenuItem() { Header = "CameraLog", Command = OpenCameraLogCommand });
-
-
-            MenuItem menuItem = new MenuItem() { Header = "Local" };
-            menuItem.Click += (s, e) => OpenLocalCameraWindow();
-
-            ContextMenu.Items.Add(menuItem);
-            ContextMenu.Items.Add(new MenuItem() { Header = LocalizedText.Get("本地缓存管理"), Command = ReleaseLocalCalibrationCacheCommand });
+            ContextMenu.Items.Add(new Separator());
+            AddMenuAction(LocalizedText.Get("运行日志"), "\uE9F9", new RelayCommand(_ => FlowEngineManager.GetInstance().WindowsServiceX64.OpenLog()));
+            AddMenuAction(Properties.Resources.CameraLog, "\uE8A5", OpenCameraLogCommand);
+            AddMenuAction(Properties.Resources.LocalCamera, "\uE722", new RelayCommand(_ => OpenLocalCameraWindow()));
+            AddMenuAction(LocalizedText.Get("本地缓存管理"), "\uEDA2", ReleaseLocalCalibrationCacheCommand);
 
         }
 
@@ -199,16 +181,18 @@ namespace ColorVision.Engine.Services.Devices.Camera
         [Description("使用单点或 RGBW 测量修正校正文件")]
         public RelayCommand UserCalibrationCommand { get; set; }
 
-        public DefaultRealtimeCameraConfig RealtimeCameraConfig { get; } = DefaultRealtimeCameraConfig.Current;
         public RelayCommand EditRealtimeCameraConfigCommand { get; set; }
 
         private void EditRealtimeCameraConfig()
         {
-            new PropertyEditorWindow(RealtimeCameraConfig)
+            var focus = DisplayConfig.RealtimeFocus;
+            var original = (focus.IsEnabled, focus.Algorithm);
+            new PropertyEditorWindow(focus)
             {
                 Owner = Application.Current.GetActiveWindow(),
                 WindowStartupLocation = WindowStartupLocation.CenterOwner
             }.ShowDialog();
+            if (original != (focus.IsEnabled, focus.Algorithm)) ConfigService.Instance.Save<DisplayConfigManager>();
         }
 
         public void PhyCameraConfigChanged(object? sender, PhyCameras.Configs.ConfigPhyCamera e)
@@ -278,6 +262,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         [CommandDisplay("TitleEditCameraConfig", CategoryOrder = 0)]
         [Category("DeviceConnection")]
+        [Description("CommandEditPhysicalCameraHint")]
         public RelayCommand EditPhyCameraConfigCommand { get; set; }
 
         [RequiresPermission(PermissionMode.Administrator, ActionId = "physical-camera.manage")]
@@ -286,20 +271,13 @@ namespace ColorVision.Engine.Services.Devices.Camera
         private void ShowPhyCameraManager(Window? host)
         {
             AccessControl.Demand("physical-camera.manage", PermissionMode.Administrator, Code);
-            if (PhyCamera != null)
+            if (host is CameraLicenseExpiredWindow alert)
             {
-                foreach (var item in PhyCameraManager.GetInstance().PhyCameras)
-                {
-                    item.IsSelected = false;
-                }
-                PhyCamera.IsSelected = true;
+                alert.OpenManager();
+                return;
             }
-            var manager = new PhyCameraManagerWindow(restoreWindowPlacement: host == null)
-            {
-                Owner = host ?? Application.Current.GetActiveWindow(),
-                WindowStartupLocation = WindowStartupLocation.CenterOwner
-            };
-            manager.ShowDialog();
+
+            new PhyCameraManagerWindow(PhyCamera?.LicenseCameraCode) { Owner = host ?? Application.Current.GetActiveWindow() }.ShowDialog();
         }
 
         [Browsable(false)]
@@ -357,35 +335,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private protected override void OnResourceDeleted(DeviceConfigurationTarget configuration)
             => _subscribedPhyCamera?.ReleaseDeviceCamera(this, configuration);
-
-        private void FetchLatestTemperature(object a)
-        {
-            try
-            {
-                var Db = new SqlSugarClient(new ConnectionConfig { ConnectionString = MySqlControl.GetConnectionString(), DbType = SqlSugar.DbType.MySql, IsAutoCloseConnection = true });
-
-                var list = Db.Queryable<CameraTempModel>()
-                    .Where(x => x.RescourceId == SysResourceModel.Id)
-                    .OrderBy(x => x.CreateDate, OrderByType.Desc)
-                    .Take(100)
-                    .ToList();
-
-                if (list != null && list.Count > 0)
-                {
-                    list.Reverse(); // 如果需要按时间升序显示，保留 Reverse
-                    TemperatureChartWindow window = new TemperatureChartWindow(list);
-                    window.Show();
-                }
-                else
-                {
-                    MessageBox1.Show(Application.Current.GetActiveWindow(), ColorVision.Engine.Properties.Resources.TemperatureDataNotFound);
-                }
-            }
-            catch (Exception ex)
-            {
-                MessageBox1.Show(Application.Current.GetActiveWindow(), ColorVision.Engine.Properties.Resources.ErrorQueryingTemperatureData + " : " + ex.Message);
-            }
-        }
 
         public override UserControl GetDeviceInfo() => new InfoCamera(this);
 

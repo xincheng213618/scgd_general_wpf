@@ -11,7 +11,7 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
         [PropertyEditorType(typeof(FilterWheelLicensePropertiesEditor))]
         public override string SN { get => base.SN; set => base.SN = value; }
 
-        [LocalizedDisplayName(nameof(Resources.AutoConnect))]
+        [LocalizedDisplayName("ServiceAutoConnect")]
         public bool IsAutoOpen { get => _IsAutoOpen; set { _IsAutoOpen = value; OnPropertyChanged(); } }
         private bool _IsAutoOpen;
 
@@ -29,7 +29,7 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
 
         [LocalizedDisplayName(nameof(Resources.RetryCount))]
         public int RetryCount { get => _RetryCount; set { _RetryCount = value; OnPropertyChanged(); } }
-        private int _RetryCount =3;
+        private int _RetryCount = 1;
 
         [LocalizedDisplayName(nameof(Resources.FilterWheelCount))]
         public int Ports { get => _Ports; set { _Ports = value; OnPropertyChanged(); } } 

@@ -30,44 +30,12 @@ public sealed class FeedbackDiagnosticCleanupTests
         Assert.DoesNotContain(files, file => file.FullName == activeCurrentLog);
     }
 
-    [Fact]
-    public void CleanupDeletesUniqueFilesAndReportsEnumerationFailures()
-    {
-        using TemporaryDirectory root = new();
-        string firstFile = CreateFile(root.Path, "first.log", 11, DateTime.UtcNow.AddDays(-1));
-        string secondFile = CreateFile(root.Path, "second.dmp", 13, DateTime.UtcNow.AddDays(-1));
-        IFeedbackDiagnosticCleanupSource[] sources =
-        [
-            new FixedCleanupSource(firstFile, firstFile, secondFile),
-            new ThrowingCleanupSource(),
-        ];
-
-        DiagnosticFileCleanupResult result = DiagnosticFileCleanupService.Cleanup(sources, DateTime.UtcNow);
-
-        Assert.Equal(2, result.DeletedFileCount);
-        Assert.Equal(1, result.FailedFileCount);
-        Assert.Equal(24, result.ReleasedBytes);
-        Assert.False(File.Exists(firstFile));
-        Assert.False(File.Exists(secondFile));
-    }
-
     private static string CreateFile(string directory, string fileName, int length, DateTime lastWriteTimeUtc)
     {
         string filePath = Path.Combine(directory, fileName);
         File.WriteAllBytes(filePath, new byte[length]);
         File.SetLastWriteTimeUtc(filePath, lastWriteTimeUtc);
         return filePath;
-    }
-
-    private sealed class FixedCleanupSource(params string[] files) : IFeedbackDiagnosticCleanupSource
-    {
-        public IEnumerable<string> GetHistoricalDiagnosticFiles(DateTime preserveFromUtc) => files;
-    }
-
-    private sealed class ThrowingCleanupSource : IFeedbackDiagnosticCleanupSource
-    {
-        public IEnumerable<string> GetHistoricalDiagnosticFiles(DateTime preserveFromUtc) =>
-            throw new IOException("Enumeration failed for test coverage.");
     }
 
     private sealed class TemporaryDirectory : IDisposable

@@ -18,17 +18,6 @@ using System.Windows.Media.Imaging;
 
 namespace ColorVision.ImageEditor.EditorTools.Algorithms
 {
-    internal interface IAlgorithmAnalysisResultPresenter
-    {
-        void Present(AlgorithmResult result, string title);
-    }
-
-    internal sealed class DelegateAlgorithmAnalysisResultPresenter(Action<AlgorithmResult, string> present)
-        : IAlgorithmAnalysisResultPresenter
-    {
-        public void Present(AlgorithmResult result, string title) => present(result, title);
-    }
-
     internal static class AlgorithmAnalysisPresentationBudget
     {
         public const int MaximumImages = 8;
@@ -86,18 +75,6 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
 
         public AlgorithmImageFormat Format { get; }
 
-        public BitmapSource Bitmap
-            => GetPreviewAsync(CancellationToken.None).GetAwaiter().GetResult()
-                ?? throw new InvalidOperationException(Diagnostic);
-
-        public bool IsBitmapMaterialized
-        {
-            get
-            {
-                lock (_sync) return _bitmap != null;
-            }
-        }
-
         public bool IsPreviewAvailable => _previewAvailable && !_disposed;
 
         public bool CanExport => !_disposed;
@@ -109,17 +86,6 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
         public string SuggestedFileName { get; }
 
         public string Diagnostic { get; }
-
-        public bool TryGetPreview(out BitmapSource? bitmap)
-        {
-            if (!IsPreviewAvailable)
-            {
-                bitmap = null;
-                return false;
-            }
-            bitmap = Bitmap;
-            return true;
-        }
 
         public async Task<BitmapSource?> GetPreviewAsync(CancellationToken cancellationToken)
         {
@@ -519,10 +485,8 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
             => value == null || value.Length <= 256 ? value : value[..253] + "...";
     }
 
-    internal sealed class DefaultAlgorithmAnalysisResultPresenter : IAlgorithmAnalysisResultPresenter
+    internal static class DefaultAlgorithmAnalysisResultPresenter
     {
-        public static DefaultAlgorithmAnalysisResultPresenter Instance { get; } = new();
-
         internal static AlgorithmAnalysisResultPresentation CreatePresentation(AlgorithmResult result, string title)
             => new(result, title);
 
@@ -721,7 +685,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
             }
         }
 
-        public void Present(AlgorithmResult result, string title)
+        public static void Present(AlgorithmResult result, string title)
         {
             AlgorithmAnalysisResultPresentation presentation = CreatePresentation(result, title);
             Window window = new()

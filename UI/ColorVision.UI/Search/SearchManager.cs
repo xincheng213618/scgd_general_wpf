@@ -15,11 +15,7 @@ public class SearchManager
     private static readonly Lazy<SearchManager> Instance = new(() => new SearchManager());
     private const int ProviderLimit = 20;
     private const int CatalogLimit = 5000;
-    private readonly Func<Assembly[]> _getAssemblies;
-    private readonly Func<Assembly, IEnumerable<Type>> _getTypes;
-    private readonly Func<SearchConfig> _getConfig;
-    private readonly Func<IEnumerable<HotKeys>> _getHotkeys;
-    private readonly Func<Type, object?> _createProvider;
+    private readonly AssemblyHandler _assemblyHandler = AssemblyHandler.Instance;
     private Assembly[]? _assemblies;
     private List<(object Provider, string Id)> _providers = [];
     private List<(ISearch Source, string ProviderId)>? _staticEntries;
@@ -27,19 +23,6 @@ public class SearchManager
     private readonly List<string> _staticFailures = [];
     private readonly List<string> _recentIds = [];
     private bool _catalogTruncated;
-
-    public SearchManager() : this(() => AssemblyHandler.Instance.GetAssemblies(), AssemblyHandler.Instance.GetTypes,
-        () => SearchConfig.Instance, () => HotkeyService.GetInstance().HotKeys) { }
-
-    internal SearchManager(Func<Assembly[]> getAssemblies, Func<Assembly, IEnumerable<Type>> getTypes,
-        Func<SearchConfig> getConfig, Func<IEnumerable<HotKeys>> getHotkeys, Func<Type, object?>? createProvider = null)
-    {
-        _getAssemblies = getAssemblies;
-        _getTypes = getTypes;
-        _getConfig = getConfig;
-        _getHotkeys = getHotkeys;
-        _createProvider = createProvider ?? Activator.CreateInstance;
-    }
 
     public static SearchManager GetInstance() => Instance.Value;
 
@@ -49,7 +32,7 @@ public class SearchManager
     public IReadOnlyList<SearchResultItem> GetStaticResults(bool refresh = false)
     {
         EnsureCatalog(refresh);
-        SearchConfig config = _getConfig();
+        SearchConfig config = SearchConfig.Instance;
         Dictionary<string, string> shortcuts = GetShortcuts();
         var results = new List<SearchResultItem>();
         foreach (var entry in _staticEntries!)
@@ -82,7 +65,7 @@ public class SearchManager
         bool truncated = _catalogTruncated;
         if (query.Length > 0)
         {
-            SearchConfig config = _getConfig();
+            SearchConfig config = SearchConfig.Instance;
             Dictionary<string, string> shortcuts = GetShortcuts();
             // A snapshot allows another query to refresh discovery while an async provider awaits I/O.
             foreach (var entry in _providers.ToArray())
@@ -127,7 +110,7 @@ public class SearchManager
         EnsureCatalog(false);
         var results = new List<SearchResultItem>();
         var failures = new List<string>();
-        SearchConfig config = _getConfig();
+        SearchConfig config = SearchConfig.Instance;
         Dictionary<string, string> shortcuts = GetShortcuts();
         foreach (var entry in _providers)
         {
@@ -154,7 +137,7 @@ public class SearchManager
 
     private void EnsureCatalog(bool refresh)
     {
-        Assembly[] assemblies = _getAssemblies().Distinct().ToArray();
+        Assembly[] assemblies = _assemblyHandler.GetAssemblies().Distinct().ToArray();
         if (_assemblies == null || !_assemblies.SequenceEqual(assemblies))
         {
             _assemblies = assemblies;
@@ -164,7 +147,7 @@ public class SearchManager
             foreach (Assembly assembly in assemblies)
             {
                 IEnumerable<Type> types;
-                try { types = _getTypes(assembly).ToArray(); }
+                try { types = _assemblyHandler.GetTypes(assembly).ToArray(); }
                 catch (ReflectionTypeLoadException exception)
                 {
                     ReportFailure(_discoveryFailures, assembly.GetName().Name ?? "Assembly", exception);
@@ -180,7 +163,7 @@ public class SearchManager
                     string id = type.FullName ?? type.Name;
                     try
                     {
-                        object? provider = _createProvider(type);
+                        object? provider = Activator.CreateInstance(type);
                         if (provider != null) _providers.Add((provider, id));
                     }
                     catch (Exception exception) when (exception is not OutOfMemoryException) { ReportFailure(_discoveryFailures, id, exception); }
@@ -213,7 +196,7 @@ public class SearchManager
     private static bool IsIncluded(ISearch? item, SearchConfig config)
         => item != null && !string.IsNullOrWhiteSpace(item.Header) && item.Command != null && config.IsIndexedTypeEnabled(item.Type);
 
-    private Dictionary<string, string> GetShortcuts() => _getHotkeys().Where(item => !string.IsNullOrWhiteSpace(item.Id))
+    private Dictionary<string, string> GetShortcuts() => HotkeyService.GetInstance().HotKeys.Where(item => !string.IsNullOrWhiteSpace(item.Id))
         .GroupBy(item => item.Id, StringComparer.OrdinalIgnoreCase)
         .ToDictionary(group => group.Key, group => string.Join(" / ", group.First().GetBindings().Select(HotkeyInput.Format)), StringComparer.OrdinalIgnoreCase);
 
@@ -234,7 +217,7 @@ public class SearchManager
                 Header = string.Format(CultureInfo.CurrentUICulture, SearchPaletteText.Get("SearchWithFormat"), "Everything"),
                 Description = query,
                 Command = new RelayCommand(_ => Process.Start(CreateEverythingStartInfo(path, query)),
-                    _ => _getConfig().EnableEverythingSearch && string.Equals(_getConfig().EverythingPath, path, StringComparison.OrdinalIgnoreCase) && File.Exists(path)),
+                    _ => SearchConfig.Instance.EnableEverythingSearch && string.Equals(SearchConfig.Instance.EverythingPath, path, StringComparison.OrdinalIgnoreCase) && File.Exists(path)),
             }, "External");
         }
         SearchEngine engine = config.SearchEngine;
@@ -246,7 +229,7 @@ public class SearchManager
                 Header = string.Format(CultureInfo.CurrentUICulture, SearchPaletteText.Get("SearchWithFormat"), engine),
                 Description = query,
                 Command = new RelayCommand(_ => Process.Start(new ProcessStartInfo { FileName = GetBrowserSearchUrl(query, engine), UseShellExecute = true }),
-                    _ => _getConfig().EnableBrowserSearch && _getConfig().SearchEngine == engine),
+                    _ => SearchConfig.Instance.EnableBrowserSearch && SearchConfig.Instance.SearchEngine == engine),
             }, "External");
         }
     }

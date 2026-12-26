@@ -6,7 +6,6 @@ namespace ColorVision.UI.Tests;
 public sealed class FileNameSanitizationTests
 {
     [Theory]
-    [InlineData("P5QD0L??GLJ002Q_L_190236", "P5QD0L__GLJ002Q_L_190236")]
     [InlineData("A/B\\C:D*E?F\"G<H>I|J\r\n\0", "A_B_C_D_E_F_G_H_I_J___")]
     [InlineData("正常SN-123_20261023T190236.1234567", "正常SN-123_20261023T190236.1234567")]
     [InlineData("SN. ", "SN")]

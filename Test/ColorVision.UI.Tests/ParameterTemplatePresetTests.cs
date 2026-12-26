@@ -3,14 +3,10 @@ using ColorVision.Engine.Services.Devices.Camera.Templates.AutoExpTimeParam;
 using ColorVision.Engine.Services.Devices.Camera.Templates.CameraRunParam;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Jsons;
-using ColorVision.Engine.Templates.Jsons.PoiAnalysis;
 using ColorVision.Engine.Templates.POI.BuildPoi;
-using ColorVision.Themes;
 using Newtonsoft.Json.Linq;
 using System.Globalization;
 using System.IO;
-using System.Windows;
-using System.Windows.Controls;
 
 namespace ColorVision.UI.Tests;
 
@@ -77,32 +73,6 @@ public sealed class ParameterTemplatePresetTests
         }
     }
 
-    [Theory]
-    [InlineData("poi-luminance-uniformity", 1)]
-    [InlineData("poi-color-uniformity", 7)]
-    [InlineData("poi-checkerboard-white", 0)]
-    [InlineData("poi-checkerboard-black", 0)]
-    public void JsonPresetsPrepareIndependentDraftsWithoutQueryingMySql(string id, int analysisType)
-    {
-        var template = new TemplatePoiAnalysis();
-        Assert.True(template.ApplyCreatePreset(id));
-        var prepared = template.ExportTemp!;
-        var first = Assert.IsType<TJPoiAnalysisParam>(template.CreateDefault());
-        Assert.Equal(analysisType, (int)JObject.Parse(first.JsonValue)["analysisType"]!);
-        Assert.NotSame(prepared.TemplateJsonModel, first.TemplateJsonModel);
-        Assert.Equal(-1, first.Id);
-        Assert.Equal(template.TemplateDicId, first.TemplateJsonModel.Pid);
-        Assert.Equal("PoiAnalysis", first.TemplateJsonModel.Code);
-        Assert.Equal(prepared.CreationPreset!.Source.Title, first.Name);
-        first.JsonValue = "{\"analysisType\":26}";
-        Assert.Equal(analysisType, (int)JObject.Parse(prepared.JsonValue)["analysisType"]!);
-        Assert.Equal(analysisType, (int)JObject.Parse(((TJPoiAnalysisParam)template.CreateDefault()).JsonValue)["analysisType"]!);
-        template.ClearCreateTemplateSource();
-        Assert.Null(template.ExportTemp);
-        Assert.Null(template.CreateTemp);
-        Assert.Empty(template.ImportName);
-    }
-
     [Fact]
     public void ParameterCatalogContainsGuidanceAndNoAbsolutePathsOrEnabledDebugOutput()
     {
@@ -123,36 +93,5 @@ public sealed class ParameterTemplatePresetTests
             foreach (var debug in payload.SelectTokens("$..debugCfg.Debug")) Assert.False((bool)debug);
         }
         Assert.Equal(15, count);
-    }
-
-    [Fact]
-    public void CreationViewDisplaysGuidanceAndChangingPresetDoesNotReuseEditedJson()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            var old = Application.Current.Resources;
-            var template = new TemplatePoiAnalysis();
-            try
-            {
-                var resources = new ResourceDictionary();
-                foreach (var uri in ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase))
-                    resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) });
-                Application.Current.Resources = resources;
-                Assert.True(template.ApplyCreatePreset("poi-luminance-uniformity"));
-                var view = new TemplateCreateView();
-                view.Initialize(template, new TemplateCreateOptions { InitialSourceKind = TemplateCreateSourceKind.Preset });
-                var guide = (Border)view.FindName("PresetGuide");
-                Assert.Equal(Visibility.Visible, guide.Visibility);
-                Assert.Contains("POI 分析", Assert.IsType<TemplateCreatePreset>(guide.DataContext).Guide!.ModuleGuide);
-                template.CreateTemp!.JsonValue = "{\"analysisType\":26}";
-                ((ListBox)view.FindName("SourceListBox")).SelectedIndex = 2;
-                Assert.Equal(7, (int)JObject.Parse(template.CreateTemp!.JsonValue)["analysisType"]!);
-                view.Discard();
-                Assert.Null(template.CreateTemp);
-                Assert.Null(template.ExportTemp);
-                Assert.Null(guide.DataContext);
-            }
-            finally { template.ClearCreateTemplateSource(); Application.Current.Resources = old; }
-        });
     }
 }

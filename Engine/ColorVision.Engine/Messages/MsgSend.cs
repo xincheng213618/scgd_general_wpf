@@ -21,7 +21,7 @@ namespace ColorVision.Engine.Messages
         /// <summary>
         /// RC的结果，用来做认证的
         /// </summary>
-        public string Token { get; set; }
+        public string? Token { get; set; }
         //服务ID,这里用的指针转换后的常量，所以是用ulong,本地不保存，会直接发送过去，
         /// <summary>
         /// 批次号

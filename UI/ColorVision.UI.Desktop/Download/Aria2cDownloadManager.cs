@@ -36,6 +36,10 @@ namespace ColorVision.UI.Desktop.Download
         public static Task StopExistingDaemonForUpdateHandoffAsync() => Volatile.Read(ref _instance)?.StopDaemonForUpdateHandoffAsync() ?? Task.CompletedTask;
         public static SqlSugarClient CreateDbClient() => DownloadTaskStore.CreateDbClient(DbPath);
 
+        // Recovery may run before the download manager or its service has started.
+        public static IReadOnlyList<DownloadEntry> GetCompletedApplicationPackages() =>
+            DownloadTaskStore.ReadCompletedApplicationPackages(DbPath);
+
         public static bool IsPathProtectedFromCleanup(string filePath)
         {
             try

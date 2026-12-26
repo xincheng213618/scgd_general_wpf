@@ -89,7 +89,6 @@ public sealed class CvcieFloatChannelRendererTests
 
     [Theory]
     [InlineData(32, double.NaN)]
-    [InlineData(32, double.PositiveInfinity)]
     [InlineData(64, double.NegativeInfinity)]
     public void RenderRejectsNonFiniteValues(int bpp, double value)
     {

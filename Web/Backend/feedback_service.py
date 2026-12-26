@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import logging
 import os
 import re
+import tempfile
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -31,11 +33,21 @@ UploadedFile = Any
 _BEIJING_TIMEZONE = timezone(timedelta(hours=8), name="BJT")
 _RESERVED_ATTACHMENT_NAMES = frozenset({"feedback.json", ".admin.json"})
 _MACHINE_SLUG_PATTERN = re.compile(r"[^A-Za-z0-9_-]+")
+_WINDOWS_DEVICE = re.compile(r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]")
+
+
+def _normalized_machine_slug(machine_name: str) -> str:
+    normalized = _MACHINE_SLUG_PATTERN.sub("-", machine_name.strip()).strip("-_")
+    return (normalized[:32] or "UNKNOWN").upper()
 
 
 def _safe_machine_slug(machine_name: str) -> str:
-    normalized = _MACHINE_SLUG_PATTERN.sub("-", machine_name.strip()).strip("-_")
-    return (normalized[:32] or "UNKNOWN").upper()
+    slug = _normalized_machine_slug(machine_name)
+    # Older inboxes and download scripts treat timestamp-prefixed directories as
+    # flat records. The label also has to work when a Linux share is read on Windows.
+    if re.match(r"^\d{8}_\d{6}_", slug) or _WINDOWS_DEVICE.fullmatch(slug):
+        return ("PC-" + slug)[:32]
+    return slug
 
 
 def _is_reserved_attachment_name(filename: str) -> bool:
@@ -45,6 +57,7 @@ def _is_reserved_attachment_name(filename: str) -> bool:
         or normalized.startswith(".admin.")
         or normalized.startswith("feedback.json.")
         or normalized.startswith(".feedback.json.")
+        or _WINDOWS_DEVICE.fullmatch(filename.partition(".")[0].rstrip(" ").upper()) is not None
     )
 
 
@@ -53,11 +66,11 @@ def _optional_iso_timestamp(value: str, field_name: str) -> str:
         return ""
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError as exc:
+        if parsed.tzinfo is not None:
+            return parsed.astimezone(timezone.utc).isoformat()
+    except (ValueError, OverflowError) as exc:
         raise FeedbackValidationError(f"{field_name} must be an ISO 8601 timestamp") from exc
-    if parsed.tzinfo is None:
-        raise FeedbackValidationError(f"{field_name} must include a timezone")
-    return parsed.astimezone(timezone.utc).isoformat()
+    raise FeedbackValidationError(f"{field_name} must include a timezone")
 
 
 def build_feedback_id(now: datetime, *, message: str, user_name: str, machine_name: str) -> str:
@@ -187,13 +200,68 @@ def assign_feedback_receipt(metadata: dict[str, Any]) -> None:
     )
 
 
-def feedback_destination(storage: Path, metadata: dict[str, Any]) -> Path:
+def _check_feedback_parents(machine_dir: Path) -> None:
     from services.feedback_admin import _is_link
+    for ancestor in (machine_dir.parent, machine_dir):
+        try:
+            if _is_link(ancestor):
+                raise FeedbackValidationError("Feedback storage cannot use a linked directory")
+        except FileNotFoundError:
+            pass
+
+
+def feedback_destination(storage: Path, metadata: dict[str, Any]) -> Path:
     machine_dir = storage / "Feedback" / _safe_machine_slug(metadata["machineName"])
-    for ancestor in (storage / "Feedback", machine_dir):
-        if ancestor.exists() and _is_link(ancestor):
-            raise FeedbackValidationError("Feedback storage cannot use a linked directory")
+    _check_feedback_parents(machine_dir)
+    # A completed chunked upload rechecks its original destination on retry. Only
+    # reuse an older label for an existing record with the same server-assigned ID.
+    previous = _normalized_machine_slug(metadata["machineName"])
+    if previous != machine_dir.name and not (os.name == "nt" and _WINDOWS_DEVICE.fullmatch(previous)):
+        from services.feedback_admin import _is_link, _read_json_object
+
+        legacy = machine_dir.parent / previous / metadata["feedbackId"]
+        legacy_metadata = legacy / "feedback.json"
+        try:
+            if not any(_is_link(path) for path in (legacy.parent, legacy, legacy_metadata)):
+                record, _ = _read_json_object(legacy_metadata)
+                identity = ("feedbackId", "machineName", "ownerUserId")
+                if record and all(record.get(key) == metadata.get(key) for key in identity):
+                    return legacy
+        except (FileNotFoundError, NotADirectoryError):
+            pass
     return machine_dir / metadata["feedbackId"]
+
+
+def publish_feedback(payload: Path, destination: Path) -> None:
+    """Publish a private payload, keeping any resumable state outside the inbox."""
+    machine = destination.parent
+    # Recheck after the potentially long attachment writes. Only rename on the same
+    # filesystem; copying across a mount would expose the destination mid-write.
+    _check_feedback_parents(machine)
+    machine.parent.mkdir(exist_ok=True)
+    if not machine.exists():
+        # An empty top-level directory is itself a legacy feedback record. Publish
+        # a new machine together with its first complete record in one rename.
+        # This wrapper must be fresh: a resumable session also contains state.json.
+        staging = payload.parent / "machine"
+        staging.mkdir()
+        payload = payload.rename(staging / destination.name)
+        try:
+            staging.rename(machine)
+            return
+        except OSError as exc:
+            if exc.errno not in (errno.EEXIST, errno.ENOTEMPTY):
+                raise
+            # Another request published this machine first.
+            _check_feedback_parents(machine)
+
+    # POSIX rename may otherwise replace an existing empty historical directory.
+    try:
+        destination.lstat()
+    except FileNotFoundError:
+        payload.rename(destination)
+    else:
+        raise FileExistsError("Feedback directory already exists")
 
 
 def attachment_name(filename: str, sanitize_filename: Callable[[str], str]) -> str:
@@ -231,15 +299,20 @@ def save_feedback(
         raise FeedbackValidationError("Message or at least one file is required")
     assign_feedback_receipt(metadata)
     feedback_dir = feedback_destination(storage, metadata)
-    feedback_dir.mkdir(parents=True, exist_ok=True)
+    attachments = [(item, attachment_name(item.filename, sanitize_filename)) for item in uploaded_files]
+    storage.mkdir(parents=True, exist_ok=True)
+    # A private sibling of Feedback is outside both supported inbox layouts. Cleanup
+    # is scoped to this request and must not turn a committed receipt into a failure.
+    with tempfile.TemporaryDirectory(dir=storage, prefix=".feedback-", ignore_cleanup_errors=True) as staging:
+        payload = Path(staging) / "payload"
+        payload.mkdir()
+        for uploaded, safe_name in attachments:
+            output_path = unique_output_path(payload, safe_name)
+            uploaded.save(str(output_path))
+            metadata["files"].append(output_path.name)
+        write_feedback_json(payload / "feedback.json", metadata)
+        publish_feedback(payload, feedback_dir)
 
-    for uploaded in uploaded_files:
-        safe_name = attachment_name(uploaded.filename, sanitize_filename)
-        output_path = unique_output_path(feedback_dir, safe_name)
-        uploaded.save(str(output_path))
-        metadata["files"].append(output_path.name)
-
-    write_feedback_json(feedback_dir / "feedback.json", metadata)
     refresh_feedback_index(storage)
     return FeedbackSaveResult(metadata["feedbackId"], feedback_dir, metadata)
 

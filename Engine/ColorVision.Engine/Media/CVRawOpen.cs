@@ -13,6 +13,7 @@ using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Abstractions;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Draw;
+using ColorVision.ImageEditor.Draw.Rasterized;
 using ColorVision.ImageEditor.Presentation;
 using ColorVision.ImageEditor.Tif;
 using ColorVision.UI;
@@ -41,7 +42,9 @@ namespace ColorVision.Engine.Media
     public record class CalibratedImageCapability(EditorContext EditorContext) : IAsyncImageOpen, IImageOpenContentLifetime, IIEditorToolContextMenu, IImageContentCapability, IImageLuminanceSource
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(CVRawOpen));
-        public long? GetCachedFileLength(string filePath) => CVFileReadCache.GetCachedLength(filePath);
+        private FirstRawFrame? _initialFrame;
+        public long? GetCachedFileLength(string filePath) => _initialFrame is { } frame && frame.File.FilePath == filePath
+            ? frame.Length : CVFileReadCache.GetCachedLength(filePath);
         private LocalCameraPreview? _capturedRaw;
         private readonly object _bufferSync = new();
         private CvRawPixelBuffer _rawPixels = new();
@@ -454,8 +457,89 @@ namespace ColorVision.Engine.Media
             imageView.Config.Cleared += _bufferCleanup;
         }
 
-        private sealed record CvFileViewMetadata(CVCIEFile Header, int HeaderEnd, ColorVisionTiffParameters Parameters, ColorCalibrationSnapshot? Calibration,
+        internal sealed record CvFileViewMetadata(CVCIEFile Header, int HeaderEnd, ColorVisionTiffParameters Parameters, ColorCalibrationSnapshot? Calibration,
             CvcieAssociatedSource? AssociatedSource = null, IReadOnlyList<ImageProfileSourceOption>? ProfileSources = null);
+
+        internal sealed record FirstRawFrame(CvRawPixelBuffer Pixels, CVCIEFile File, CvFileViewMetadata Metadata, long Length, WriteableBitmap Display) : IDisposable
+        {
+            private CVRawOpen? _opener;
+
+            internal void Attach(IImageOpen opener)
+            {
+                if (opener is not CVRawOpen raw) return;
+                _opener = raw;
+                raw._initialFrame = this;
+            }
+
+            public void Dispose()
+            {
+                // If the metadata probe was cancelled, the opener never took ownership of the frame.
+                if (_opener != null && !ReferenceEquals(_opener._initialFrame, this)) return;
+                if (_opener != null) _opener._initialFrame = null;
+                File.Dispose();
+                Pixels.Clear();
+            }
+        }
+
+        // Read one consistent snapshot. The editor takes over both the editable display and its independent measurement data.
+        internal static Task<FirstRawFrame?> PrepareFirstRawAsync(string path, CancellationToken token)
+        {
+            if (!string.Equals(Path.GetExtension(path), ".cvraw", StringComparison.OrdinalIgnoreCase))
+                return Task.FromResult<FirstRawFrame?>(null);
+
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            return Task.Run<FirstRawFrame?>(async () =>
+            {
+                // Resolve the editor preference on the reader, in parallel with Window.Show().
+                if (CvcieDisplayConfig.Current.EnableTrueColor) return null;
+                CvFileViewMetadata? metadata;
+                PixelFormat format;
+                CVCIEFile file;
+                long length;
+                var pixels = new CvRawPixelBuffer();
+                using (Stream source = CVFileReadCache.OpenRead(path))
+                {
+                    length = source.Length;
+                    metadata = ReadCvFileViewMetadata(path, source);
+                    if (metadata == null || metadata.Calibration is { Channels: 3, InterleavedBgr: false }
+                        || !CvRawLayerController.TryGetPackedRawFormat(metadata.Header, out format)) return null;
+                    token.ThrowIfCancellationRequested();
+                    if (GetStreamedRange(source, metadata) is { } range)
+                    {
+                        var header = metadata.Header;
+                        var reader = CreateRawReader(source, range.Offset);
+                        var bitmap = await dispatcher.InvokeAsync(() => MediaHelper.PrepareRawDisplayAsync(reader,
+                            header.Cols, header.Rows, format, token), DispatcherPriority.Normal, token).Task.Unwrap();
+                        return new FirstRawFrame(pixels, header, metadata, length, bitmap);
+                    }
+                    file = pixels.Read(source, path);
+                }
+                var display = await dispatcher.InvokeAsync(() => MediaHelper.PreparePackedRawDisplayAsync(file, format, token),
+                    DispatcherPriority.Normal, token).Task.Unwrap();
+                return new FirstRawFrame(pixels, file, metadata, length, display);
+            }, token);
+        }
+
+        private static (long Offset, int Length, PixelFormat Format)? GetStreamedRange(Stream source, CvFileViewMetadata metadata)
+        {
+            if (metadata.Calibration is { CanReplay: true } or { Channels: 3, InterleavedBgr: false }
+                || !CvRawLayerController.TryGetStreamedRawFormat(metadata.Header, out var format)) return null;
+            int length = checked(metadata.Header.Cols * metadata.Header.Rows * (format.BitsPerPixel / 8));
+            return CvcieDiskPixels.TryGetPayloadOffset(source, metadata.Header, metadata.HeaderEnd, out long declared) is long start
+                && declared == length ? (start, length, format) : null;
+        }
+
+        private static MediaHelper.RawDisplayReader CreateRawReader(Stream snapshot, long start)
+        {
+            if (snapshot is FileStream disk) return new CvcieDiskPixels(disk.SafeFileHandle, start).ReadExactly;
+            return (destination, offset, token) =>
+            {
+                // One display writer reads the borrowed snapshot, including after cache replacement.
+                token.ThrowIfCancellationRequested();
+                snapshot.Position = checked(start + offset);
+                snapshot.ReadExactly(destination);
+            };
+        }
 
         private static CvFileViewMetadata? ReadCvFileViewMetadata(string filePath, Stream? verifiedFile = null)
         {
@@ -576,7 +660,6 @@ namespace ColorVision.Engine.Media
         public void AttachLiveCvcie(ImageView imageView, uint width, uint height, uint bpp, uint channels, byte[] xyzData, float[] exposure)
         {
             if (imageView.ViewBitmapSource is not WriteableBitmap source) return;
-            string? userSelectedLayerId = imageView.UserSelectedLayerId;
 
             imageView.ReleaseImageContent();
             PoiMeasurementBuffer measurementBuffer = new(
@@ -588,6 +671,7 @@ namespace ColorVision.Engine.Media
             ReplaceMeasurementBuffer(measurementBuffer);
 
             RegisterBufferLifecycle(imageView);
+            InstallProfileSources(measurementBuffer, null);
 
             imageView.Config.SetImageMetadata("FileExtType", CVType.CIE, nameof(CVRawOpen), "当前视图以本地内存 CVCIE 结果接入");
             imageView.Config.SetOpenerRuntime("IsCVCIE", true, nameof(CVRawOpen), "当前视图是否由 CVCIE 打开器接管");
@@ -605,19 +689,17 @@ namespace ColorVision.Engine.Media
             CvRawLayerController controller = CvRawLayerController.CreateLive(imageView, xyz, source, "composite");
             imageView.SetLayerController(controller);
 
-            string requestedLayerId = userSelectedLayerId ?? (CvcieDisplayConfig.Current.EnableTrueColor ? "cie-srgb" : "composite");
-            if (requestedLayerId != "composite"
-                && controller.Layers.FirstOrDefault(layer => layer.Id == requestedLayerId) is { Kind: ColorVision.ImageEditor.Layers.ImageLayerKind.Derived } selected)
-            {
+            if (controller.PreferredTrueColorLayer is { } selected)
                 _ = controller.SelectLayerAsync(selected, syncControllerSelection: true);
-            }
         }
 
-        internal bool TryAttachCapturedRaw(ImageView imageView, LocalCameraPreview capture, string? userSelectedLayerId)
+        internal bool TryAttachCapturedRaw(ImageView imageView, LocalCameraPreview capture, PoiMeasurementBuffer? measurementBuffer,
+            CvRawLayerController controller)
         {
             var display = imageView.ViewBitmapSource as WriteableBitmap;
             WriteableBitmap frozenComposite = capture.Bitmap;
-            if (!frozenComposite.IsFrozen || display == null || frozenComposite.Format != display.Format
+            if (!frozenComposite.IsFrozen || display == null
+                || (controller.DefaultLayer?.Kind != ImageEditor.Layers.ImageLayerKind.Derived && frozenComposite.Format != display.Format)
                 || frozenComposite.PixelWidth != display.PixelWidth || frozenComposite.PixelHeight != display.PixelHeight)
                 throw new ArgumentException("The frozen composite must match the published capture bitmap.", nameof(capture));
 
@@ -633,16 +715,6 @@ namespace ColorVision.Engine.Media
             imageView.ReleaseImageContent();
             if (!OwnsDisplay(contentVersion + 1)) return false;
 
-            var metadata = capture.Metadata;
-            CVCIEFile? xyz = capture.CieData.Length == 0 ? null : new CVCIEFile
-            {
-                Cols = metadata.Width, Rows = metadata.Height, Bpp = metadata.CieBpp,
-                Channels = capture.CieData.Length / checked(metadata.Width * metadata.Height * (metadata.CieBpp / 8)),
-                FileExtType = CVType.CIE, Data = capture.CieData,
-            };
-            PoiMeasurementBuffer? measurementBuffer = xyz != null
-                ? new PoiMeasurementBuffer(xyz.Data, xyz.Cols, xyz.Rows, xyz.Bpp, xyz.Channels)
-                : capture.CreateReplayMeasurement();
             ReplaceMeasurementBuffer(measurementBuffer);
 
             if (measurementBuffer != null)
@@ -660,26 +732,8 @@ namespace ColorVision.Engine.Media
             long attachedVersion = contentVersion + (measurementBuffer != null ? 2 : 1);
             if (!OwnsDisplay(attachedVersion)) return false;
 
-            string requestedLayerId = userSelectedLayerId ?? (CvcieDisplayConfig.Current.EnableTrueColor ? "cie-srgb" : "composite");
-            bool selectRawChannel = metadata.Channels >= 3 && requestedLayerId is "red" or "green" or "blue";
-            CvRawLayerController controller = CvRawLayerController.CreateCapturedRaw(imageView, capture, xyz,
-                measurementBuffer?.RawSource, selectRawChannel ? requestedLayerId : "composite");
             imageView.SetLayerController(controller);
-            if (!OwnsDisplay(attachedVersion)) return false;
-
-            if (selectRawChannel)
-            {
-                imageView.ApplySelectedSourceChannel();
-            }
-            else if (requestedLayerId != "composite"
-                && controller.Layers.FirstOrDefault(layer => layer.Id == requestedLayerId) is { Kind: ColorVision.ImageEditor.Layers.ImageLayerKind.Derived } derived)
-            {
-                _ = controller.SelectLayerAsync(derived, syncControllerSelection: true);
-            }
-
-            return imageView.ContentVersion == attachedVersion
-                && ReferenceEquals(imageView.EditorContext.IImageOpen, this)
-                && ReferenceEquals(imageView.ImageOpenCompletion, fileOpen);
+            return OwnsDisplay(attachedVersion) && ReferenceEquals(imageView.EditorContext.IImageOpen, this);
         }
 
 
@@ -819,9 +873,8 @@ namespace ColorVision.Engine.Media
                 points => PoiMeasurementService.CalculateRaw(buffer, points));
 
         private async Task<(int Channels, PoiMeasurementResult[] Results)> CalculateViewPoiAsync(
-            List<ViewPoiRequest> regions, CancellationToken token)
+            CvcieFilePoiRequest[] requests, CancellationToken token)
         {
-            var requests = regions.Select(region => new CvcieFilePoiRequest(region.MeasurementPoint, region.Region, region.Point.Name)).ToArray();
             CvcieFileMeasurements? file;
             lock (_bufferSync)
             {
@@ -842,9 +895,36 @@ namespace ColorVision.Engine.Media
             token.ThrowIfCancellationRequested();
             if (!ReferenceEquals(buffer, _measurementBuffer)) throw new OperationCanceledException(token);
             using PoiMeasurementBuffer? snapshot = buffer.SharePlanarData();
-            return snapshot == null
-                ? CalculateViewPoi(buffer, requests, token)
-                : await Task.Run(() => CalculateViewPoi(snapshot, requests, token), token);
+            // RAW reads and retirement share the source lock. A replacement cancels this request.
+            return await Task.Run(() => CalculateViewPoi(snapshot ?? buffer, requests, token), token);
+        }
+
+        private static (CvcieFilePoiRequest[] Requests, PoiPoint[] Points) PrepareViewPoi(
+            List<ViewPoiRequest> regions, (ReadOnlyMemory<RasterizedPoiPoint> Points, Size Size, bool Rect)[] layers, CancellationToken token)
+        {
+            int count = checked(regions.Count + layers.Sum(layer => layer.Points.Length));
+            var requests = new CvcieFilePoiRequest[count];
+            var points = new PoiPoint[count];
+            int index = 0;
+            foreach (var region in regions)
+            {
+                requests[index] = new(region.MeasurementPoint, region.Region, region.Point.Name);
+                points[index++] = region.Point;
+            }
+            foreach (var layer in layers)
+            {
+                int width = Math.Max(1, checked((int)layer.Size.Width)), height = Math.Max(1, checked((int)layer.Size.Height));
+                var shape = layer.Rect ? PoiMeasurementShape.Rect : PoiMeasurementShape.Circle;
+                foreach (var point in layer.Points.Span)
+                {
+                    token.ThrowIfCancellationRequested();
+                    // Match LocalPoiCalculator's integer sampling while retaining fractional source geometry in the table.
+                    requests[index] = new(new(checked((int)point.X), checked((int)point.Y), width, height, shape), null, point.Name);
+                    points[index++] = new PoiPoint(point.Id, -1, point.Name, layer.Rect ? PoiShape.Rect : PoiShape.Circle,
+                        point.X, point.Y, layer.Size.Width, layer.Size.Height);
+                }
+            }
+            return (requests, points);
         }
 
         private static PoiPoint CreateCirclePoint(string name, int x, int y, int diameter)
@@ -897,61 +977,78 @@ namespace ColorVision.Engine.Media
 
             long contentVersion = view.ContentVersion;
             CancellationToken token = request.Token;
-            bool IsCurrent() => !token.IsCancellationRequested && contentVersion == view.ContentVersion;
+            var layers = EditorContext.DrawCanvas.Visuals.OfType<RasterizedPoiLayer>()
+                .Where(layer => !layer.Points.IsEmpty && layer.IsCurrent(EditorContext.ProcessingContext)).ToArray();
+            bool IsCurrent() => !token.IsCancellationRequested && contentVersion == view.ContentVersion
+                && layers.All(layer => EditorContext.DrawCanvas.ContainsVisual(layer) && layer.IsCurrent(EditorContext.ProcessingContext));
             try
             {
                 CommandManager.InvalidateRequerySuggested();
                 Func<double, double> normalize = CVCIEShowConfig.Instance.CreateValueNormalizer();
                 List<ViewPoiRequest> regions = CreateViewPoiRequests();
-                if (regions.Count == 0) throw new ArgumentException("请先绘制圆、椭圆、矩形或闭合多边形；开放折线需要先闭合。");
+                if (regions.Count == 0 && layers.Length == 0) throw new ArgumentException("请先绘制圆、椭圆、矩形或闭合多边形；开放折线需要先闭合。");
 
-                (int channels, PoiMeasurementResult[] measurements) = await CalculateViewPoiAsync(regions, token);
+                var geometry = layers.Select(layer => (layer.Points, layer.SampleSize, layer.IsRectangle)).ToArray();
+                var (requests, points) = await Task.Run(() => PrepareViewPoi(regions, geometry, token), token);
+                if (!IsCurrent()) return;
+                (int channels, PoiMeasurementResult[] measurements) = await CalculateViewPoiAsync(requests, token);
                 if (!IsCurrent()) return;
 
                 // Results describe the regions captured at command time. Only unchanged drawings receive labels.
                 HashSet<BaseProperties>? annotationTargets = EditorContext.DrawingVisualLists.Count < 1000
                     ? new(EditorContext.DrawingVisualLists.Select(drawing => drawing.BaseAttribute), ReferenceEqualityComparer.Instance)
                     : null;
-                bool CanAnnotate(ViewPoiRequest region) => IsCurrent()
-                    && annotationTargets?.Contains(region.DrawProperties) == true && region.MatchesGeometry();
-                Window? owner = Window.GetWindow(view) ?? Application.Current.GetActiveWindow();
+                bool CanAnnotate(ViewPoiRequest region) => annotationTargets?.Contains(region.DrawProperties) == true
+                    && IsCurrent() && region.MatchesGeometry();
                 if (channels == 1)
                 {
-                    ObservableCollection<PoiResultCIEYData> results = new();
-                    for (int index = 0; index < measurements.Length; index++)
+                    var (results, stats) = await Task.Run(() =>
+                    {
+                        var batch = new PoiResultCIEYData[measurements.Length];
+                        for (int i = 0; i < measurements.Length; i++)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            batch[i] = new() { Point = points[i], Y = normalize(measurements[i].Y) };
+                        }
+                        ObservableCollection<PoiResultCIEYData> rows = new(batch);
+                        return (rows, CIEYStatistics.Calculate(rows));
+                    }, token);
+                    if (!IsCurrent()) return;
+                    for (int index = 0; index < regions.Count; index++)
                     {
                         ViewPoiRequest region = regions[index];
-                        PoiResultCIEYData result = new() { Point = region.Point, Y = normalize(measurements[index].Y) };
-                        SetLuminanceMessage(region.DrawProperties, result.Y, CanAnnotate(region));
-                        results.Add(result);
+                        SetLuminanceMessage(region.DrawProperties, results[index].Y, CanAnnotate(region));
                     }
-                    if (IsCurrent()) new WindowCVCIE(results) { Owner = owner }.Show();
+                    if (IsCurrent()) new WindowCVCIE(results, stats) { Owner = Window.GetWindow(view) ?? Application.Current.GetActiveWindow() }.Show();
                 }
                 else
                 {
-                    ObservableCollection<PoiResultCIExyuvData> results = new();
-                    for (int index = 0; index < measurements.Length; index++)
+                    var (results, stats) = await Task.Run(() =>
+                    {
+                        var batch = new PoiResultCIExyuvData[measurements.Length];
+                        for (int i = 0; i < measurements.Length; i++)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            PoiMeasurementResult measurement = measurements[i];
+                            PoiResultCIExyuvData result = new()
+                            {
+                                Point = points[i], X = measurement.X, Y = measurement.Y, Z = measurement.Z,
+                                x = measurement.ChromaX, y = measurement.ChromaY, u = measurement.U, v = measurement.V,
+                                CCT = measurement.Cct, Wave = measurement.Wave
+                            };
+                            result.NormalizeXyz(normalize);
+                            batch[i] = result;
+                        }
+                        ObservableCollection<PoiResultCIExyuvData> rows = new(batch);
+                        return (rows, CIExyuvStatistics.Calculate(rows));
+                    }, token);
+                    if (!IsCurrent()) return;
+                    for (int index = 0; index < regions.Count; index++)
                     {
                         ViewPoiRequest region = regions[index];
-                        PoiMeasurementResult measurement = measurements[index];
-                        PoiResultCIExyuvData result = new()
-                        {
-                            Point = region.Point,
-                            X = measurement.X,
-                            Y = measurement.Y,
-                            Z = measurement.Z,
-                            x = measurement.ChromaX,
-                            y = measurement.ChromaY,
-                            u = measurement.U,
-                            v = measurement.V,
-                            CCT = measurement.Cct,
-                            Wave = measurement.Wave
-                        };
-                        result.NormalizeXyz(normalize);
-                        SetColorMessage(region.DrawProperties, result, CanAnnotate(region));
-                        results.Add(result);
+                        SetColorMessage(region.DrawProperties, results[index], CanAnnotate(region));
                     }
-                    if (IsCurrent()) new WindowCVCIE(results) { Owner = owner }.Show();
+                    if (IsCurrent()) new WindowCVCIE(results, stats) { Owner = Window.GetWindow(view) ?? Application.Current.GetActiveWindow() }.Show();
                 }
             }
             catch (OperationCanceledException) { }
@@ -1143,6 +1240,10 @@ namespace ColorVision.Engine.Media
             long requestId = Interlocked.Increment(ref _latestOpenRequest);
             bool isRaw = string.Equals(Path.GetExtension(filePath), ".cvraw", StringComparison.OrdinalIgnoreCase);
             bool isCie = string.Equals(Path.GetExtension(filePath), ".cvcie", StringComparison.OrdinalIgnoreCase);
+            var first = _initialFrame;
+            _initialFrame = null;
+            if (first?.File.FilePath != requestedFilePath || !isRaw) first = null;
+            if (first != null) _rawPixels = first.Pixels;
             CvRawPixelBuffer rawPixels = _rawPixels;
             // Config.ClearProperties normally does this first. Also protect callers that invoke the opener directly.
             ReplaceMeasurementBuffer(null);
@@ -1151,8 +1252,7 @@ namespace ColorVision.Engine.Media
             double referenceWhite = displayConfig.ReferenceWhiteLuminance;
             ImageView view = context.ImageView;
             var initialTarget = (Source: view.ViewBitmapSource, Revision: view.ImageRevision, ContentVersion: view.ContentVersion);
-            string? userSelectedLayer = initialTarget.Source != null ? view.UserSelectedLayerId : null;
-            bool preferSrgb = userSelectedLayer == null ? displayConfig.EnableTrueColor : userSelectedLayer == "cie-srgb";
+            bool preferSrgb = CvRawLayerController.PrefersTrueColor(view);
             var reusableRawLayout = initialTarget.Source is WriteableBitmap { IsFrozen: false } bitmap
                 ? (bitmap.PixelWidth, bitmap.PixelHeight, bitmap.Format) : default;
 
@@ -1213,11 +1313,13 @@ namespace ColorVision.Engine.Media
                     CvcieDisplaySource? associatedImage = null;
                     CvcieAssociatedSource? associatedSource = null;
 
-                    Task<WriteableBitmap> PrepareStreamedDisplayAsync(MediaHelper.RawDisplayReader readPixels, CVCIEFile header, PixelFormat format)
-                        => view.Dispatcher.InvokeAsync(async () =>
+                    Task<WriteableBitmap> PrepareRawDisplayAsync(CVCIEFile image, PixelFormat format, MediaHelper.RawDisplayReader? readPixels = null)
+                        => view.Dispatcher.InvokeAsync(() =>
                         {
                             VerifyStagingTarget(initialTarget);
-                            return await MediaHelper.PrepareRawDisplayAsync(readPixels, header.Cols, header.Rows, format, cancellationToken);
+                            return readPixels == null
+                                ? MediaHelper.PreparePackedRawDisplayAsync(image, format, cancellationToken)
+                                : MediaHelper.PrepareRawDisplayAsync(readPixels, image.Cols, image.Rows, format, cancellationToken);
                         }, DispatcherPriority.Normal, cancellationToken).Task.Unwrap();
 
                     if (isCie && viewMetadata != null)
@@ -1231,7 +1333,7 @@ namespace ColorVision.Engine.Media
                                 {
                                     try
                                     {
-                                        displayBitmap = await PrepareStreamedDisplayAsync(raw.Pixels.ReadExactly, source.File, raw.Format);
+                                        displayBitmap = await PrepareRawDisplayAsync(source.File, raw.Format, raw.Pixels.ReadExactly);
                                     }
                                     catch (IOException error)
                                     {
@@ -1260,44 +1362,30 @@ namespace ColorVision.Engine.Media
                     (Stream Snapshot, long Offset, int Length)? cachedRawReuse = null;
                     CvcieDisplaySource LoadRaw()
                     {
+                        if (first != null)
+                        {
+                            viewMetadata = first.Metadata;
+                            displayBitmap = first.Display;
+                            return new(first.File);
+                        }
                         Stream? source = CVFileReadCache.OpenRead(requestedFilePath);
                         try
                         {
                             viewMetadata = ReadCvFileViewMetadata(requestedFilePath, source);
-                            if (viewMetadata is { } metadata && metadata.Calibration?.CanReplay != true
-                                && CvRawLayerController.TryGetStreamedRawFormat(metadata.Header, out PixelFormat format))
+                            if (viewMetadata != null && GetStreamedRange(source, viewMetadata) is { } range)
                             {
-                                CVCIEFile header = metadata.Header;
-                                int pixelBytes = checked(header.Cols * header.Rows * (format.BitsPerPixel / 8));
-                                if (CvcieDiskPixels.TryGetPayloadOffset(source, header, metadata.HeaderEnd, out long declared) is long payloadStart
-                                    && declared == pixelBytes)
-                                {
-                                    bool reusesBitmap = (header.Cols, header.Rows, format) == reusableRawLayout;
-                                    // A visible bitmap can only be filled from a verified contiguous snapshot with no further I/O.
-                                    if (reusesBitmap && !CVFileReadCache.TryUseCachedRange(source, payloadStart, pixelBytes, static _ => { }))
-                                        return new(rawPixels.Read(source, requestedFilePath));
+                                var header = viewMetadata.Header;
+                                bool reusesBitmap = (header.Cols, header.Rows, range.Format) == reusableRawLayout;
+                                // A visible bitmap can only be filled from a verified contiguous snapshot with no further I/O.
+                                if (reusesBitmap && !CVFileReadCache.TryUseCachedRange(source, range.Offset, range.Length, static _ => { }))
+                                    return new(rawPixels.Read(source, requestedFilePath));
 
-                                    Stream snapshot = source;
-                                    if (reusesBitmap) cachedRawReuse = (snapshot, payloadStart, pixelBytes);
-                                    else
-                                    {
-                                        MediaHelper.RawDisplayReader readPixels = snapshot is FileStream disk
-                                            ? new CvcieDiskPixels(disk.SafeFileHandle, payloadStart).ReadExactly : ReadCachedBlock;
-                                        stagedRaw = (readPixels, format);
-                                    }
-                                    var streamed = new CvcieDisplaySource(header);
-                                    streamed.TakePixelStream(snapshot);
-                                    source = null;
-                                    return streamed;
-
-                                    void ReadCachedBlock(Span<byte> destination, long offset, CancellationToken token)
-                                    {
-                                        // One display writer reads the borrowed snapshot, including after cache replacement.
-                                        token.ThrowIfCancellationRequested();
-                                        snapshot.Position = checked(payloadStart + offset);
-                                        snapshot.ReadExactly(destination);
-                                    }
-                                }
+                                if (reusesBitmap) cachedRawReuse = (source, range.Offset, range.Length);
+                                else stagedRaw = (CreateRawReader(source, range.Offset), range.Format);
+                                var streamed = new CvcieDisplaySource(header);
+                                streamed.TakePixelStream(source);
+                                source = null;
+                                return streamed;
                             }
 
                             return new(rawPixels.Read(source, requestedFilePath));
@@ -1352,36 +1440,15 @@ namespace ColorVision.Engine.Media
                     }
                     CVCIEFile cVCIEFile = displaySource?.File ?? viewMetadata?.Header
                         ?? throw new InvalidDataException($"CVCIE 文件头无效：{requestedFilePath}");
-                    string sourceLayerId = "composite";
-                    WriteableBitmap? cieChannelBitmap = null;
-                    if (cVCIEFile.Channels >= 3 && !usesLuminance && srgb == null && userSelectedLayer is "red" or "green" or "blue")
-                        sourceLayerId = userSelectedLayer;
-                    if (isRaw && viewMetadata?.Calibration is { CanReplay: true } calibration)
+                    if (isRaw && preferSrgb && viewMetadata?.Calibration is { CanReplay: true, Channels: 3 } calibration)
                     {
-                        int cieChannel = userSelectedLayer switch
-                        {
-                            "cie-x" when calibration.Channels == 3 => 0,
-                            "cie-y" => 1,
-                            "cie-z" when calibration.Channels == 3 => 2,
-                            _ => -1,
-                        };
                         try
                         {
-                            if (preferSrgb && calibration.Channels == 3)
-                            {
-                                // The file-open gate owns these RAW pixels until publication. Replay without allocating full XYZ planes.
-                                using RawColorMeasurementSource rawColor = new(cVCIEFile, calibration);
-                                srgb = await CvcieSrgbRenderer.RenderRawForDisplayAsync(rawColor, brightnessMode, referenceWhite,
-                                    view.Dispatcher, CvRawLayerController.DisplayCacheBudgetBytes, cancellationToken);
-                                displayBitmap = srgb;
-                            }
-                            else if (cieChannel >= 0)
-                            {
-                                using RawColorMeasurementSource rawColor = new(cVCIEFile, calibration);
-                                cieChannelBitmap = CvRawLayerController.LoadRawCieChannel(rawColor, cieChannel, cancellationToken);
-                                displayBitmap = cieChannelBitmap;
-                                sourceLayerId = userSelectedLayer!;
-                            }
+                            // The file-open gate owns these RAW pixels until publication. Replay without allocating full XYZ planes.
+                            using RawColorMeasurementSource rawColor = new(cVCIEFile, calibration);
+                            srgb = await CvcieSrgbRenderer.RenderRawForDisplayAsync(rawColor, brightnessMode, referenceWhite,
+                                view.Dispatcher, CvRawLayerController.DisplayCacheBudgetBytes, cancellationToken);
+                            displayBitmap = srgb;
                         }
                         catch (OperationCanceledException) { throw; }
                         catch (Exception ex)
@@ -1389,11 +1456,21 @@ namespace ColorVision.Engine.Media
                             log.Warn($"CVRAW 色度图层显示失败，回退原图：{requestedFilePath}", ex);
                         }
                     }
+                    // Keep the reusable RAW input independent of WPF, including when the user edits the display.
+                    bool planarRaw = isRaw && viewMetadata?.Calibration is { Channels: 3, InterleavedBgr: false };
+                    byte[]? bufferedRawReuse = null;
                     if (stagedRaw is { } rawDisplay)
                     {
-                        displayBitmap = await PrepareStreamedDisplayAsync(rawDisplay.ReadPixels, cVCIEFile, rawDisplay.Format);
+                        displayBitmap = await PrepareRawDisplayAsync(cVCIEFile, rawDisplay.Format, rawDisplay.ReadPixels);
                         // Publication callbacks may release the cache synchronously.
                         displaySource!.ReleaseCachedPixelStream();
+                    }
+                    else if (isRaw && !planarRaw && displayBitmap == null && cVCIEFile.Data is { } pixels
+                        && CvRawLayerController.TryGetPackedRawFormat(cVCIEFile, out var rawFormat))
+                    {
+                        if ((cVCIEFile.Cols, cVCIEFile.Rows, rawFormat) == reusableRawLayout)
+                            bufferedRawReuse = pixels;
+                        else displayBitmap = await PrepareRawDisplayAsync(cVCIEFile, rawFormat);
                     }
                     if (displayBitmap == null && cVCIEFile.Channels == 1 && cVCIEFile.Bpp is 32 or 64)
                     {
@@ -1410,10 +1487,12 @@ namespace ColorVision.Engine.Media
                         }
                         else displayBitmap = MediaHelper.RenderFloatChannel(cVCIEFile, cancellationToken, displaySource?.Decoded);
                     }
-                    using OpenCvSharp.Mat? loadedMat = displayBitmap == null && !cachedRawReuse.HasValue && displaySource?.Decoded == null
-                        ? cVCIEFile.ToMat(showErrors: false) : null;
+                    bool reusePackedRaw = cachedRawReuse.HasValue || bufferedRawReuse != null;
+                    using OpenCvSharp.Mat? loadedMat = displayBitmap != null || reusePackedRaw || displaySource?.Decoded != null
+                        ? null : planarRaw ? VExportCIE.CreateSourceMat(cVCIEFile, viewMetadata!.Calibration)
+                        : cVCIEFile.ToMat(showErrors: false);
                     OpenCvSharp.Mat? mat = displayBitmap == null ? displaySource?.Decoded ?? loadedMat : null;
-                    if (displayBitmap == null && !cachedRawReuse.HasValue && (mat == null || mat.Empty()))
+                    if (displayBitmap == null && !reusePackedRaw && (mat == null || mat.Empty()))
                         throw new InvalidDataException("The file contains no displayable image pixels.");
                     cancellationToken.ThrowIfCancellationRequested();
 
@@ -1421,9 +1500,9 @@ namespace ColorVision.Engine.Media
                     {
                         VerifyOpenTarget();
                         WriteableBitmap? editableDisplay = displaySource?.StreamedRaw != null || stagedRaw.HasValue || stagedFloatDisplay
-                            || (isRaw && srgb is { IsFrozen: false }) ? displayBitmap : null;
+                            || (isRaw && displayBitmap is { IsFrozen: false }) ? displayBitmap : null;
                         (ImageSource? Source, long Revision, long ContentVersion)? stagingTarget =
-                            editableDisplay != null || cachedRawReuse.HasValue || (isRaw && (srgb != null || cieChannelBitmap != null)) ? initialTarget : null;
+                            editableDisplay != null || reusePackedRaw || (isRaw && srgb != null) ? initialTarget : null;
                         if (displayBitmap is { IsFrozen: true } frozen && EditableBitmapCopy.ShouldCopyInBackground(frozen))
                         {
                             editableDisplay = await EditableBitmapCopy.CreateAsync(frozen, cancellationToken);
@@ -1458,28 +1537,31 @@ namespace ColorVision.Engine.Media
                         bool hasRgbLayers = cVCIEFile.Channels >= 3 && (isCie && srgb != null
                             ? associatedSource != null : !usesLuminance);
                         CvRawLayerController? controller = InitializeCvFileView(view, requestedFilePath,
-                            srgb != null ? "cie-srgb" : usesLuminance ? "cie-y" : sourceLayerId, hasRgbLayers, viewMetadata, cVCIEFile, fileRevision);
+                            srgb != null ? "cie-srgb" : usesLuminance ? "cie-y" : "composite", hasRgbLayers, viewMetadata, cVCIEFile, fileRevision);
                         VerifyStagingTarget(stagingTarget);
                         if (srgb != null) controller?.CacheSrgb(srgb, brightnessMode, referenceWhite);
-                        else if (cieChannelBitmap != null) controller?.CacheLayer(sourceLayerId, cieChannelBitmap, brightnessMode, referenceWhite);
 
                         WriteableBitmap source;
                         bool preservesView = false;
-                        bool cachedPixelsCommitted = false;
-                        if (cachedRawReuse is { } rawReuse)
+                        bool packedPixelsCommitted = false;
+                        if (reusePackedRaw)
                         {
                             source = (WriteableBitmap)initialTarget.Source!;
                             var bounds = new Int32Rect(0, 0, displayWidth, displayHeight);
                             source.Lock();
                             try
                             {
-                                if (!CVFileReadCache.TryUseCachedRange(rawReuse.Snapshot, rawReuse.Offset, rawReuse.Length, pixels =>
+                                void CommitPixels(ReadOnlySpan<byte> packed)
                                 {
                                     VerifyStagingTarget(initialTarget);
-                                    MediaHelper.CopyPackedRawToLockedBitmap(pixels, source);
-                                })) throw new InvalidDataException("The cached RAW pixels are no longer available.");
+                                    MediaHelper.CopyPackedRawToLockedBitmap(packed, source);
+                                }
+                                if (bufferedRawReuse != null) CommitPixels(bufferedRawReuse);
+                                else if (cachedRawReuse is not { } rawReuse ||
+                                    !CVFileReadCache.TryUseCachedRange(rawReuse.Snapshot, rawReuse.Offset, rawReuse.Length, CommitPixels))
+                                    throw new InvalidDataException("The cached RAW pixels are no longer available.");
 
-                                cachedPixelsCommitted = true;
+                                packedPixelsCommitted = true;
                                 // Return the cache reference before unlocking or notifying the view.
                                 displaySource!.ReleaseCachedPixelStream();
                                 source.AddDirtyRect(bounds);
@@ -1517,7 +1599,7 @@ namespace ColorVision.Engine.Media
                             context.Config.SetImageMetadata(ImageViewPropertyKeys.DpiY, source.DpiY, nameof(CVRawOpen), "当前 CVCIE 图像垂直 DPI");
                             // Publish the reused source before revision callbacks observe the update.
                             context.ProcessingContext.Presentation.Publish(source, context.FunctionImage);
-                            if (cachedPixelsCommitted) VerifyStagingTarget(initialTarget, checkCancellation: false);
+                            if (packedPixelsCommitted) VerifyStagingTarget(initialTarget, checkCancellation: false);
                             else VerifyOpenTarget();
                             var profileSources = context.ProcessingContext.ProfileMeasurementSources;
                             context.CommitSourcePixels(source);
@@ -1533,14 +1615,12 @@ namespace ColorVision.Engine.Media
                         }
                         VerifyPublishedSource();
                         view.AttachImageContentCapability(this);
-                        VerifyOpenTarget(checkCancellation: !cachedPixelsCommitted);
-                        if (controller?.DefaultLayer?.SourceChannelIndex != null)
-                            view.ApplySelectedSourceChannel();
+                        VerifyOpenTarget(checkCancellation: !packedPixelsCommitted);
                         published = true;
 
                         void VerifyPublishedSource()
                         {
-                            VerifyOpenTarget(checkCancellation: !cachedPixelsCommitted);
+                            VerifyOpenTarget(checkCancellation: !packedPixelsCommitted);
                             if (!view.IsCurrentImageRevision(revision + 1) || view.ContentVersion != contentVersion + 1
                                 || !ReferenceEquals(view.ViewBitmapSource, source))
                                 throw new OperationCanceledException("The target image changed during source publication.", cancellationToken);

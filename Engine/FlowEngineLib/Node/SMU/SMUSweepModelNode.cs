@@ -58,5 +58,5 @@ public class SMUSweepModelNode : CVBaseServerNode
 	}
 
 	protected override void DispatchRemoteCommand(CVTransAction trans, MQActionEvent action, CVBaseEventCmd command) =>
-		SMUBaseNode.DispatchRemoteSweep(trans, action, command, RemoteResultBinderOverride);
+		SMUBaseNode.DispatchRemoteSweep(trans, action, command);
 }

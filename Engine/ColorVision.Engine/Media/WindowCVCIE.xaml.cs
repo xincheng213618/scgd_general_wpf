@@ -104,12 +104,13 @@ namespace ColorVision.Engine.Media
 
         bool IsPoiResultCIExyuvDatas = true;
         public WindowCVCIE(ObservableCollection<PoiResultCIExyuvData> poiResultCIExyuvDatas)
+            : this(poiResultCIExyuvDatas, CIExyuvStatistics.Calculate(poiResultCIExyuvDatas)) { }
+
+        internal WindowCVCIE(ObservableCollection<PoiResultCIExyuvData> poiResultCIExyuvDatas, CIExyuvStatistics stats)
         {
             IsPoiResultCIExyuvDatas = true;
-            PoiResultCIExyuvDatas = poiResultCIExyuvDatas;  
-            
-            // Calculate statistics when window is created
-            CIExyuvStats = CIExyuvStatistics.Calculate(poiResultCIExyuvDatas);
+            PoiResultCIExyuvDatas = poiResultCIExyuvDatas;
+            CIExyuvStats = stats;
             
             InitializeComponent();
             this.ApplyCaption();
@@ -122,12 +123,13 @@ namespace ColorVision.Engine.Media
         public CIEYStatistics CIEYStats { get; set; }
 
         public WindowCVCIE(ObservableCollection<PoiResultCIEYData> poiResultCIEYDatas)
+            : this(poiResultCIEYDatas, CIEYStatistics.Calculate(poiResultCIEYDatas)) { }
+
+        internal WindowCVCIE(ObservableCollection<PoiResultCIEYData> poiResultCIEYDatas, CIEYStatistics stats)
         {
             IsPoiResultCIExyuvDatas = false;
             PoiResultCIEYDatas = poiResultCIEYDatas;
-            
-            // Calculate statistics when window is created
-            CIEYStats = CIEYStatistics.Calculate(poiResultCIEYDatas);
+            CIEYStats = stats;
             
             InitializeComponent();
             this.ApplyCaption();
@@ -228,19 +230,13 @@ namespace ColorVision.Engine.Media
                 var binding = new Binding(column.Path) { Mode = BindingMode.OneWay };
                 if (column.Path == "Point") binding.Converter = new CvciePointDisplayConverter(column.Header.StartsWith("尺寸"), format);
                 else if (column.Path is not ("Name" or "Shapes")) binding.StringFormat = format;
-                var text = new FrameworkElementFactory(typeof(TextBox));
-                text.SetValue(StyleProperty, FindResource("SelectableResultText"));
-                text.SetBinding(TextBox.TextProperty, binding);
-                text.SetBinding(ForegroundProperty, new Binding(nameof(Foreground)) { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(ListViewItem), 1) });
-                text.SetBinding(ToolTipProperty, new Binding(column.Path == "Point" ? (column.Header.StartsWith("尺寸") ? "PixelSize" : "PixelPos") : column.Path));
-                text.SetValue(TextBox.TextAlignmentProperty, column.Path is "Name" or "Shapes" ? TextAlignment.Left : TextAlignment.Right);
-                text.SetValue(MarginProperty, new Thickness(4, 3, 6, 3));
-                text.SetValue(MinWidthProperty, (double)column.Width - 14);
+                string tooltip = column.Path == "Point" ? (column.Header.StartsWith("尺寸") ? "PixelSize" : "PixelPos") : column.Path;
+                TextAlignment alignment = column.Path is "Name" or "Shapes" ? TextAlignment.Left : TextAlignment.Right;
                 var viewColumn = new GridViewColumn
                 {
                     Header = column.Header,
                     Width = visibility.TryGetValue(column.Header, out bool hidden) && hidden ? 0 : double.NaN,
-                    CellTemplate = new DataTemplate { VisualTree = text },
+                    CellTemplate = CreateCellTemplate(binding, tooltip, alignment, column.Width - 14),
                     HeaderContainerStyle = new Style(typeof(GridViewColumnHeader), grid.ColumnHeaderContainerStyle)
                     { Setters = { new Setter(ToolTipProperty, column.Hint) } }
                 };
@@ -252,6 +248,41 @@ namespace ColorVision.Engine.Media
                     return value is IFormattable number ? number.ToString(format, System.Globalization.CultureInfo.CurrentCulture) : value?.ToString() ?? "";
                 };
             }
+        }
+
+        private DataTemplate CreateCellTemplate(Binding binding, string tooltip, TextAlignment alignment, double minWidth)
+        {
+            var text = new FrameworkElementFactory(typeof(TextBox));
+            text.SetValue(StyleProperty, FindResource("SelectableResultText"));
+            text.SetBinding(TextBox.TextProperty, binding);
+            text.SetBinding(ForegroundProperty, new Binding(nameof(Foreground)) { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(ListViewItem), 1) });
+            text.SetValue(TextBox.TextAlignmentProperty, alignment);
+            var cell = text;
+            var template = new DataTemplate();
+            if (listViewSide.Items.Count >= 10000)
+            {
+                // Recycle inexpensive text while scrolling. Only the active cell needs a
+                // selectable text editor and its own ScrollViewer.
+                var selectable = new DataTemplate { VisualTree = text };
+                var label = new FrameworkElementFactory(typeof(TextBlock));
+                label.SetBinding(TextBlock.TextProperty, binding);
+                label.SetValue(TextBlock.TextAlignmentProperty, alignment);
+                label.SetValue(TextBlock.BackgroundProperty, Brushes.Transparent);
+                cell = new FrameworkElementFactory(typeof(ContentPresenter), "Cell");
+                cell.SetBinding(ContentPresenter.ContentProperty, new Binding());
+                cell.SetValue(ContentPresenter.ContentTemplateProperty, new DataTemplate { VisualTree = label });
+                foreach (var property in new[] { IsMouseOverProperty, IsKeyboardFocusWithinProperty })
+                    template.Triggers.Add(new Trigger
+                    {
+                        SourceName = "Cell", Property = property, Value = true,
+                        Setters = { new Setter(ContentPresenter.ContentTemplateProperty, selectable, "Cell") }
+                    });
+            }
+            cell.SetBinding(ToolTipProperty, new Binding(tooltip));
+            cell.SetValue(MarginProperty, new Thickness(4, 3, 6, 3));
+            cell.SetValue(MinWidthProperty, minWidth);
+            template.VisualTree = cell;
+            return template;
         }
 
         private string Number(double value) => value.ToString("F" + ((CVCIEShowConfig)DataContext).DecimalPlaces, System.Globalization.CultureInfo.CurrentCulture);

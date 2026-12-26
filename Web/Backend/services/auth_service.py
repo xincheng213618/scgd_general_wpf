@@ -193,14 +193,6 @@ def verify_user_credentials(
         if not check_password_hash(row["password_hash"], password):
             return None
 
-        # Update last_login_at
-        now = _now_iso()
-        db.execute(
-            "UPDATE users SET last_login_at = ? WHERE id = ?",
-            (now, row["id"]),
-        )
-        db.commit()
-
         return _user_payload(row)
     except Exception:
         return None

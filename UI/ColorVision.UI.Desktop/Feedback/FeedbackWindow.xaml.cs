@@ -1,7 +1,6 @@
 #pragma warning disable CA1852,CA1863
 using ColorVision.Common.Utilities;
 using ColorVision.Themes;
-using ColorVision.Themes.Controls;
 using ColorVision.UI.LogImp;
 using ColorVision.Update;
 using log4net;
@@ -10,8 +9,9 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.IO;
-using System.IO.Compression;
+using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -20,6 +20,7 @@ namespace ColorVision.UI.Desktop.Feedback
     public class AttachmentItem
     {
         public string FilePath { get; set; } = string.Empty;
+        internal DateTimeOffset? CollectedAtUtc { get; init; }
         public string FileName => Path.GetFileName(FilePath);
         public bool FileExists => File.Exists(FilePath);
         public string SizeText => FileExists ? FeedbackWindow.FormatFileSize(new FileInfo(FilePath).Length) : "—";
@@ -39,10 +40,6 @@ namespace ColorVision.UI.Desktop.Feedback
         public IFeedbackLogCollector Collector { get; }
         public string Name => Collector.Name;
         public string Description => Collector.Description ?? string.Empty;
-        public Visibility TimeRangeVisibility => Collector is IFeedbackLogTimeRangeCollector
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        public IReadOnlyList<FeedbackLogRangeOption> TimeRangeOptions { get; }
         public bool CanOpenLogDirectory => Collector is IFeedbackLogTimeRangeCollector collector
             && Directory.Exists(collector.LogDirectory);
         public int SelectedDays
@@ -65,11 +62,6 @@ namespace ColorVision.UI.Desktop.Feedback
         {
             Collector = collector;
             _isChecked = collector.IsSelectedByDefault;
-            TimeRangeOptions = FeedbackConfig.LogRangeOptions
-                .Select(days => new FeedbackLogRangeOption(
-                    days,
-                    string.Format(Properties.Resources.FeedbackRecentDays, days)))
-                .ToArray();
         }
     }
 
@@ -79,6 +71,8 @@ namespace ColorVision.UI.Desktop.Feedback
     public partial class FeedbackWindow : Window
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(FeedbackWindow));
+        private const int MaxAttachments = 10;
+        private const int MaxMessageLength = 4000;
 
         private readonly ObservableCollection<AttachmentItem> _attachments = new();
         private readonly ObservableCollection<CollectorItem> _collectorItems = new();
@@ -86,8 +80,7 @@ namespace ColorVision.UI.Desktop.Feedback
         private CancellationTokenSource? _uploadCancellation;
         private FeedbackUploadDraft? _pending;
         private bool _closed;
-        private bool _placeholderActive = true;
-        private DateTimeOffset? _diagnosticsCollectedAtUtc;
+        private FeedbackPackage? _package;
 
         public FeedbackWindow()
             : this(null, null)
@@ -105,8 +98,10 @@ namespace ColorVision.UI.Desktop.Feedback
                 _closed = true;
                 _uploadCancellation?.Cancel();
             };
+            MessageTextBox.TextChanged += (_, _) => UpdateMessageCount();
             ApplyInitialDraft(initialMessage, initialAttachmentPaths);
-            if (_placeholderActive && _attachments.Count == 0)
+            UpdateMessageCount();
+            if (CanRestore)
             {
                 LoadPendingDrafts();
                 MessageTextBox.TextChanged += (_, _) => UpdatePendingVisibility();
@@ -118,13 +113,7 @@ namespace ColorVision.UI.Desktop.Feedback
             string? initialMessage,
             IEnumerable<string>? initialAttachmentPaths)
         {
-            var message = (initialMessage ?? string.Empty).Trim();
-            if (message.Length > 0)
-            {
-                _placeholderActive = false;
-                MessageTextBox.Text = message;
-                MessageTextBox.SetResourceReference(Control.ForegroundProperty, "GlobalTextBrush");
-            }
+            MessageTextBox.Text = initialMessage?.Trim() ?? string.Empty;
 
             foreach (var attachmentPath in initialAttachmentPaths ?? [])
             {
@@ -173,11 +162,6 @@ namespace ColorVision.UI.Desktop.Feedback
                 foreach (var collector in collectors)
                 {
                     var item = new CollectorItem(collector) { SelectedDays = logRangeDays };
-                    item.PropertyChanged += (_, args) =>
-                    {
-                        if (args.PropertyName == nameof(CollectorItem.IsChecked))
-                            UpdateDiagnosticSummary();
-                    };
                     _collectorItems.Add(item);
                 }
             }
@@ -192,12 +176,15 @@ namespace ColorVision.UI.Desktop.Feedback
             LogRangeComboBox.SelectedValue = logRangeDays;
             LogRangeComboBox.SelectionChanged += LogRange_SelectionChanged;
             SetInputEnabled(true);
-            UpdateDiagnosticSummary();
         }
 
         private void ConfigureDiagnostics_Click(object sender, RoutedEventArgs e)
         {
+            var previous = _collectorItems.Where(item => item.IsChecked).ToArray();
             new FeedbackDiagnosticsWindow(_collectorItems) { Owner = this }.ShowDialog();
+            if (!previous.SequenceEqual(_collectorItems.Where(item => item.IsChecked)))
+                InvalidatePackage();
+            UpdateDiagnosticSummary();
         }
 
         private void LogRange_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -207,6 +194,8 @@ namespace ColorVision.UI.Desktop.Feedback
 
             foreach (CollectorItem item in _collectorItems)
                 item.SelectedDays = days;
+            if (_collectorItems.Any(item => item.IsChecked && item.Collector is IFeedbackLogTimeRangeCollector))
+                InvalidatePackage();
 
             var configService = ConfigService.Instance;
             if (configService?.GetRequiredService<FeedbackConfig>() is FeedbackConfig config && config.LogRangeDays != days)
@@ -231,30 +220,57 @@ namespace ColorVision.UI.Desktop.Feedback
 
         private void UpdateDiagnosticSummary()
         {
-            DiagnosticsSummaryText.Text = string.Format(Properties.Resources.FeedbackDiagnosticsSummary, _collectorItems.Count(item => item.IsChecked), _collectorItems.Count);
-            DiagnosticsHintText.Text = HasDiagnosticPackage()
-                ? Properties.Resources.FeedbackPackageReadyHint
-                : Properties.Resources.FeedbackDiagnosticsHint;
+            int selected = _collectorItems.Count(item => item.IsChecked);
+            bool suppliedPackage = _package == null && HasDiagnosticPackage();
+            bool needsSlot = NeedsPackage && _attachments.Count >= MaxAttachments;
+            DiagnosticsSummaryText.Text = _pending == null
+                ? string.Format(Properties.Resources.FeedbackDiagnosticsSummary, selected, _collectorItems.Count)
+                : string.Empty;
+            if (_pending != null)
+                DiagnosticsHintText.Text = Properties.Resources.FeedbackResumeHint;
+            else if (_package != null)
+                DiagnosticsHintText.Text = FeedbackPackageWindow.Summary(_package);
+            else if (suppliedPackage)
+                DiagnosticsHintText.Text = Properties.Resources.FeedbackPackageReadyHint;
+            else if (needsSlot)
+                DiagnosticsHintText.Text = Properties.Resources.FeedbackReservePackageSlot;
+            else
+                DiagnosticsHintText.Text = selected == 0 ? Properties.Resources.FeedbackNoDiagnostics : Properties.Resources.FeedbackDiagnosticsHint;
+            DiagnosticsWarningIcon.Visibility = needsSlot || _package is { RequiresReview: true } or { WarningCount: > 0 }
+                ? Visibility.Visible : Visibility.Collapsed;
+            ReviewPackageButton.Visibility = _package == null ? Visibility.Collapsed : Visibility.Visible;
+            PackLogsButton.Content = _package == null ? Properties.Resources.PackLogs : Properties.Resources.FeedbackRepack;
+            PackLogsButton.IsEnabled = ConfigureDiagnosticsButton.IsEnabled && selected > 0;
+            ReviewBeforeSendCheckBox.Visibility = _pending == null && selected > 0 && !suppliedPackage
+                ? Visibility.Visible : Visibility.Collapsed;
+            AttachmentCountText.Text = $"{_attachments.Count} / {MaxAttachments}";
         }
 
-        private void MessageTextBox_GotFocus(object sender, RoutedEventArgs e)
+        private void InvalidatePackage()
         {
-            if (_placeholderActive)
-            {
-                _placeholderActive = false;
-                MessageTextBox.Text = string.Empty;
-                MessageTextBox.SetResourceReference(Control.ForegroundProperty, "GlobalTextBrush");
-            }
+            if (_package == null)
+                return;
+            // Only detach the package created in this window. Manually supplied ZIP files remain user's attachments.
+            var oldAttachment = _attachments.FirstOrDefault(attachment => attachment.FilePath == _package.ZipPath);
+            _package = null;
+            if (oldAttachment != null)
+                _attachments.Remove(oldAttachment);
+            StatusText.Text = Properties.Resources.FeedbackReviewChanged;
+            UpdateDiagnosticSummary();
         }
 
-        private void MessageTextBox_LostFocus(object sender, RoutedEventArgs e)
+        private void ReviewPackage_Click(object sender, RoutedEventArgs e)
         {
-            if (string.IsNullOrWhiteSpace(MessageTextBox.Text))
-            {
-                _placeholderActive = true;
-                MessageTextBox.Text = Properties.Resources.FeedbackPlaceholder;
-                MessageTextBox.SetResourceReference(Control.ForegroundProperty, "SecondaryTextBrush");
-            }
+            if (_package != null)
+                new FeedbackPackageWindow(_package, confirmSend: false) { Owner = this }.ShowDialog();
+        }
+
+        private void UpdateMessageCount()
+        {
+            // The server counts Unicode code points, including line endings, after we trim the submitted text.
+            int count = MessageTextBox.Text.Trim().EnumerateRunes().Count();
+            MessageCountText.Text = $"{count} / {MaxMessageLength}";
+            MessageCountText.SetResourceReference(TextBlock.ForegroundProperty, count > MaxMessageLength ? "DangerBrush" : "SecondaryTextBrush");
         }
 
         private void AddFile_Click(object sender, RoutedEventArgs e)
@@ -266,17 +282,29 @@ namespace ColorVision.UI.Desktop.Feedback
                 Filter = "All Files (*.*)|*.*"
             };
 
-            if (dialog.ShowDialog() == true)
+            if (dialog.ShowDialog(this) == true)
             {
-                foreach (var file in dialog.FileNames)
+                string[] additions = dialog.FileNames.Except(_attachments.Select(file => file.FilePath), StringComparer.OrdinalIgnoreCase).ToArray();
+                if (_attachments.Count + additions.Length > MaxAttachments)
                 {
-                    _attachments.Add(new AttachmentItem { FilePath = file });
+                    StatusText.Text = Properties.Resources.FeedbackTooManyFiles;
+                    return;
                 }
+                foreach (var file in additions)
+                    _attachments.Add(new AttachmentItem { FilePath = file });
+                StatusText.Text = string.Empty;
             }
         }
 
         private async void CaptureScreenshot_Click(object sender, RoutedEventArgs e)
         {
+            if (_attachments.Count >= MaxAttachments)
+            {
+                StatusText.Text = Properties.Resources.FeedbackTooManyFiles;
+                return;
+            }
+            var previous = WindowState;
+            SetInputEnabled(false);
             try
             {
                 // Minimize this window, capture screen, then restore
@@ -284,7 +312,7 @@ namespace ColorVision.UI.Desktop.Feedback
                 await Task.Delay(300);
 
                 var screen = System.Windows.Forms.Screen.PrimaryScreen;
-                if (screen == null) return;
+                if (screen == null || _closed) return;
 
                 var bounds = screen.Bounds;
                 using var bitmap = new System.Drawing.Bitmap(bounds.Width, bounds.Height);
@@ -293,19 +321,24 @@ namespace ColorVision.UI.Desktop.Feedback
                     graphics.CopyFromScreen(bounds.Location, System.Drawing.Point.Empty, bounds.Size);
                 }
 
-                string tempPath = Path.Combine(Path.GetTempPath(), $"ColorVision_Screenshot_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+                string tempPath = Path.Combine(Path.GetTempPath(), $"ColorVision_Screenshot_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}.png");
                 bitmap.Save(tempPath, System.Drawing.Imaging.ImageFormat.Png);
 
                 _attachments.Add(new AttachmentItem { FilePath = tempPath });
                 StatusText.Text = Properties.Resources.ScreenshotCaptured;
-
-                this.WindowState = WindowState.Normal;
             }
             catch (Exception ex)
             {
-                this.WindowState = WindowState.Normal;
                 log.Error($"Screenshot capture failed: {ex.Message}");
                 StatusText.Text = string.Format(Properties.Resources.SendFailed, ex.Message);
+            }
+            finally
+            {
+                if (!_closed)
+                {
+                    WindowState = previous;
+                    SetInputEnabled(true);
+                }
             }
         }
 
@@ -367,7 +400,12 @@ namespace ColorVision.UI.Desktop.Feedback
             var selectedCollectors = _collectorItems.Where(c => c.IsChecked).Select(c => c.Collector).ToList();
             if (selectedCollectors.Count == 0)
             {
-                StatusText.Text = Properties.Resources.NoLocalLog4Output;
+                StatusText.Text = Properties.Resources.FeedbackNoDiagnostics;
+                return false;
+            }
+            if (_attachments.Count - (_package?.ZipPath != null ? 1 : 0) >= MaxAttachments)
+            {
+                StatusText.Text = Properties.Resources.FeedbackReservePackageSlot;
                 return false;
             }
 
@@ -376,27 +414,28 @@ namespace ColorVision.UI.Desktop.Feedback
 
             try
             {
+                InvalidatePackage();
                 var progress = new Progress<string>(collectorName =>
                 {
                     StatusText.Text = string.Format(Properties.Resources.CollectingLogs, collectorName);
                 });
 
-                var result = await Task.Run(() => CreateLogPackage(selectedCollectors, progress));
-
-                if (result.TotalFiles == 0)
-                {
-                    StatusText.Text = Properties.Resources.NoLocalLog4Output;
-                    TryDeleteFile(result.ZipPath);
+                _package = await Task.Run(() => FeedbackPackage.Create(selectedCollectors, progress));
+                if (_closed)
                     return false;
+                if (_package.ZipPath is not string zipPath)
+                {
+                    UpdateDiagnosticSummary();
+                    StatusText.Text = Properties.Resources.FeedbackPackageEmpty;
+                    return true;
                 }
 
-                var attachment = new AttachmentItem { FilePath = result.ZipPath };
-                _generatedDiagnosticPackages.Add(result.ZipPath);
+                var attachment = new AttachmentItem { FilePath = zipPath, CollectedAtUtc = _package.CollectedAtUtc };
+                _generatedDiagnosticPackages.Add(zipPath);
                 _attachments.Add(attachment);
-                _diagnosticsCollectedAtUtc = result.CollectedAtUtc;
                 AttachmentsList.SelectedItem = attachment;
                 AttachmentsList.ScrollIntoView(attachment);
-                StatusText.Text = string.Format(Properties.Resources.LogsPackaged, Path.GetFileName(result.ZipPath));
+                StatusText.Text = string.Format(Properties.Resources.FeedbackPackedAt, _package.CollectedAtUtc.LocalDateTime, attachment.SizeText);
                 return true;
             }
             catch (Exception ex)
@@ -412,133 +451,14 @@ namespace ColorVision.UI.Desktop.Feedback
             }
         }
 
-        internal static LogPackageResult CreateLogPackage(IReadOnlyList<IFeedbackLogCollector> collectors, IProgress<string> progress)
-        {
-            string zipPath = Path.Combine(Path.GetTempPath(), $"ColorVision_Diagnostics_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}.zip");
-            var collectedFiles = new List<string>();
-            var usedEntryPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            int totalFiles = 0;
-
-            try
-            {
-                using var zipArchive = ZipFile.Open(zipPath, ZipArchiveMode.Create);
-                foreach (var collector in collectors)
-                {
-                    try
-                    {
-                        progress.Report(collector.Name);
-
-                        foreach (var (entryPath, filePath) in collector.CollectFiles())
-                        {
-                            try
-                            {
-                                if (!File.Exists(filePath))
-                                    continue;
-
-                                collectedFiles.Add(filePath);
-                                string safeEntryPath = NormalizeZipEntryPath(entryPath, Path.GetFileName(filePath));
-                                safeEntryPath = EnsureUniqueEntryPath(safeEntryPath, usedEntryPaths);
-                                CompressionLevel compression = string.Equals(Path.GetExtension(filePath), ".dmp", StringComparison.OrdinalIgnoreCase)
-                                    ? CompressionLevel.SmallestSize : CompressionLevel.Optimal;
-                                zipArchive.CreateEntryFromFile(filePath, safeEntryPath, compression);
-                                totalFiles++;
-                            }
-                            catch (Exception ex)
-                            {
-                                log.Debug($"Could not add {entryPath} from {collector.Name}: {ex.Message}");
-                            }
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        log.Debug($"Collector '{collector.Name}' failed: {ex.Message}");
-                    }
-                }
-            }
-            catch
-            {
-                TryDeleteFile(zipPath);
-                throw;
-            }
-            finally
-            {
-                CleanupCollectedFiles(collectedFiles);
-            }
-            return new LogPackageResult(zipPath, totalFiles, DateTimeOffset.UtcNow);
-        }
-
-        private static string NormalizeZipEntryPath(string entryPath, string fallbackFileName)
-        {
-            string normalized = string.IsNullOrWhiteSpace(entryPath) || Path.IsPathRooted(entryPath)
-                ? fallbackFileName
-                : entryPath.Replace('\\', '/').Trim('/');
-
-            var parts = normalized
-                .Split('/', StringSplitOptions.RemoveEmptyEntries)
-                .Where(part => part != "." && part != "..")
-                .ToArray();
-
-            return parts.Length == 0 ? fallbackFileName : string.Join("/", parts);
-        }
-
-        private static string EnsureUniqueEntryPath(string entryPath, HashSet<string> usedEntryPaths)
-        {
-            if (usedEntryPaths.Add(entryPath))
-                return entryPath;
-
-            string directory = Path.GetDirectoryName(entryPath)?.Replace('\\', '/') ?? string.Empty;
-            string fileName = Path.GetFileNameWithoutExtension(entryPath);
-            string extension = Path.GetExtension(entryPath);
-
-            for (int index = 2; ; index++)
-            {
-                string candidateName = $"{fileName}_{index}{extension}";
-                string candidate = string.IsNullOrEmpty(directory) ? candidateName : $"{directory}/{candidateName}";
-                if (usedEntryPaths.Add(candidate))
-                    return candidate;
-            }
-        }
-
-        private static void CleanupCollectedFiles(IEnumerable<string> collectedFiles)
-        {
-            foreach (var filePath in collectedFiles)
-            {
-                if (IsUnderTempPath(filePath))
-                    TryDeleteFile(filePath);
-            }
-        }
-
-        private static bool IsUnderTempPath(string filePath)
-        {
-            try
-            {
-                string tempPath = Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-                string fullPath = Path.GetFullPath(filePath);
-                return fullPath.StartsWith(tempPath, StringComparison.OrdinalIgnoreCase);
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        private static void TryDeleteFile(string filePath)
-        {
-            try
-            {
-                if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath))
-                    File.Delete(filePath);
-            }
-            catch
-            {
-            }
-        }
-
         private void RemoveAttachment_Click(object sender, RoutedEventArgs e)
         {
             if (sender is Button btn && btn.Tag is AttachmentItem item)
             {
+                if (_package?.ZipPath == item.FilePath)
+                    _package = null;
                 _attachments.Remove(item);
+                StatusText.Text = string.Empty;
             }
         }
 
@@ -558,8 +478,7 @@ namespace ColorVision.UI.Desktop.Feedback
             }
         }
 
-        private bool CanRestore => _pending == null && _attachments.Count == 0
-            && (_placeholderActive || string.IsNullOrWhiteSpace(MessageTextBox.Text));
+        private bool CanRestore => _pending == null && _attachments.Count == 0 && string.IsNullOrWhiteSpace(MessageTextBox.Text);
 
         private void UpdatePendingVisibility()
         {
@@ -571,18 +490,17 @@ namespace ColorVision.UI.Desktop.Feedback
             if (!CanRestore || PendingDrafts.SelectedItem is not FeedbackUploadDraft draft)
                 return;
             _pending = draft;
+            _package = null;
             PendingPanel.Visibility = Visibility.Collapsed;
-            _placeholderActive = false;
             MessageTextBox.Text = draft.Fields["message"];
-            MessageTextBox.SetResourceReference(Control.ForegroundProperty, "GlobalTextBrush");
+            DateTimeOffset? collected = DateTimeOffset.TryParse(draft.Fields.GetValueOrDefault("diagnosticsCollectedAt"),
+                out var timestamp) ? timestamp : null;
             foreach (var file in draft.Files)
             {
-                _attachments.Add(new AttachmentItem { FilePath = file.Path });
+                _attachments.Add(new AttachmentItem { FilePath = file.Path, CollectedAtUtc = file.Generated ? collected : null });
                 if (file.Generated)
                     _generatedDiagnosticPackages.Add(file.Path);
             }
-            _diagnosticsCollectedAtUtc = DateTimeOffset.TryParse(draft.Fields.GetValueOrDefault("diagnosticsCollectedAt"),
-                out var collected) ? collected : null;
             StatusText.Text = Properties.Resources.FeedbackUploadPaused;
             SetInputEnabled(true);
         }
@@ -614,11 +532,11 @@ namespace ColorVision.UI.Desktop.Feedback
                 ["message"] = message,
                 ["userName"] = Environment.UserName,
                 ["machineName"] = Environment.MachineName,
-                ["appVersion"] = typeof(FeedbackWindow).Assembly.GetName().Version?.ToString() ?? "",
+                ["appVersion"] = Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? string.Empty,
                 ["machineInfo"] = $"{Environment.MachineName} / {Environment.OSVersion}",
                 ["clientSubmittedAt"] = FormatFeedbackTimestamp(DateTimeOffset.UtcNow)
             };
-            if (_diagnosticsCollectedAtUtc is DateTimeOffset collected)
+            if (_attachments.Max(item => item.CollectedAtUtc) is DateTimeOffset collected)
                 fields["diagnosticsCollectedAt"] = FormatFeedbackTimestamp(collected);
             return fields;
         }
@@ -657,18 +575,40 @@ namespace ColorVision.UI.Desktop.Feedback
 
         private async void Send_Click(object sender, RoutedEventArgs e)
         {
-            string message = _placeholderActive ? string.Empty : MessageTextBox.Text.Trim();
-            SetInputEnabled(false);
-            if (_pending == null && !HasDiagnosticPackage() && _collectorItems.Any(c => c.IsChecked))
-                await AddLogPackageAttachmentAsync(false);
-            if (_closed)
+            string message = MessageTextBox.Text.Trim();
+            if (_attachments.Count > MaxAttachments)
+            {
+                StatusText.Text = Properties.Resources.FeedbackTooManyFiles;
                 return;
-            if ((string.IsNullOrEmpty(message) && _attachments.Count == 0) || _attachments.Count > 10)
+            }
+            if (_pending == null && message.EnumerateRunes().Count() > MaxMessageLength)
+            {
+                StatusText.Text = string.Format(Properties.Resources.FeedbackMessageTooLong, MaxMessageLength);
+                MessageTextBox.Focus();
+                return;
+            }
+            SetInputEnabled(false);
+            if (NeedsPackage && !await AddLogPackageAttachmentAsync(false))
             {
                 SetInputEnabled(true);
-                MessageBox.Show(this, _attachments.Count > 10 ? Properties.Resources.FeedbackTooManyFiles : Properties.Resources.FeedbackEmptyWarning,
-                    Properties.Resources.SendFeedback, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
+            }
+            if (_closed)
+                return;
+            if (string.IsNullOrEmpty(message) && _attachments.Count == 0)
+            {
+                SetInputEnabled(true);
+                StatusText.Text = _package != null ? Properties.Resources.FeedbackPackageEmpty : Properties.Resources.FeedbackEmptyWarning;
+                return;
+            }
+            if (_pending == null && _package != null && (_package.RequiresReview || ReviewBeforeSendCheckBox.IsChecked == true))
+            {
+                var review = new FeedbackPackageWindow(_package, confirmSend: true) { Owner = this };
+                if (review.ShowDialog() != true || _closed)
+                {
+                    SetInputEnabled(true);
+                    return;
+                }
             }
 
             using var cancellation = new CancellationTokenSource();
@@ -682,12 +622,12 @@ namespace ColorVision.UI.Desktop.Feedback
             UploadSpeedText.Text = string.Empty;
             UploadProgressPanel.Visibility = Visibility.Visible;
             StatusText.Text = paths.Length == 0 ? Properties.Resources.Sending : Properties.Resources.FeedbackPreparing;
+            string? feedbackId = null;
             try
             {
                 Uri endpoint = UpdateHistoryDeviceIdentity.OfficialFeedbackEndpoint;
                 string? deviceId = await FeedbackUploadDeviceIdentity.TryGetAsync(endpoint, token);
-                bool legacy = paths.Length == 0;
-                if (!legacy)
+                if (paths.Length != 0)
                 {
                     using var sources = new FeedbackUploadSources();
                     bool resuming = _pending != null;
@@ -706,9 +646,8 @@ namespace ColorVision.UI.Desktop.Feedback
                     });
                     using var http = FeedbackUploadClient.CreateClient();
                     var client = new FeedbackUploadClient(http, endpoint, store: FeedbackUploadStore.Default);
-                    string? id = await client.UploadAsync(draft, sources, deviceId, resuming, progress, token);
-                    legacy = id == null;
-                    if (legacy)
+                    feedbackId = await client.UploadAsync(draft, sources, deviceId, resuming, progress, token);
+                    if (feedbackId == null)
                     {
                         FeedbackUploadStore.Default.Remove(draft);
                         _pending = null;
@@ -716,8 +655,7 @@ namespace ColorVision.UI.Desktop.Feedback
                         StatusText.Text = Properties.Resources.FeedbackLegacy;
                     }
                 }
-                if (legacy)
-                    await FeedbackUploadClient.SendLegacyAsync(endpoint, fields, paths, deviceId, token);
+                feedbackId ??= await FeedbackUploadClient.SendLegacyAsync(endpoint, fields, paths, deviceId, token);
 
                 _uploadCancellation = null;
                 if (_pending != null)
@@ -727,15 +665,8 @@ namespace ColorVision.UI.Desktop.Feedback
                     catch (Exception ex) { log.Warn("Could not remove completed feedback draft.", ex); }
                     _pending = null;
                 }
-                CleanupCollectedFiles(_generatedDiagnosticPackages);
+                FeedbackPackage.CleanupCollectedFiles(_generatedDiagnosticPackages);
                 _generatedDiagnosticPackages.Clear();
-                if (_closed)
-                    return;
-                UploadProgressBar.IsIndeterminate = false;
-                UploadProgressBar.Value = 100;
-                StatusText.Text = Properties.Resources.FeedbackSent;
-                MessageBox1.Show(this, Properties.Resources.FeedbackSent, Properties.Resources.SendFeedback, MessageBoxButton.OK, MessageBoxImage.Information);
-                Close();
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -752,7 +683,43 @@ namespace ColorVision.UI.Desktop.Feedback
                 UploadProgressBar.IsIndeterminate = false;
                 UploadSpeedText.Text = string.Empty;
                 CancelButton.Content = Properties.Resources.Cancel;
-                SetInputEnabled(true);
+                if (feedbackId == null)
+                    SetInputEnabled(true);
+            }
+
+            if (feedbackId != null && !_closed)
+                ShowReceipt(feedbackId, fields);
+        }
+
+        private void ShowReceipt(string feedbackId, Dictionary<string, string> fields)
+        {
+            UploadProgressBar.Value = 100;
+            StatusText.Text = Properties.Resources.FeedbackSent;
+            FeedbackContentScrollViewer.Visibility = DiagnosticsPanel.Visibility = FeedbackFooter.Visibility = Visibility.Collapsed;
+            ReceiptIdText.Text = feedbackId;
+            ReceiptDetailsText.Text = string.Format(Properties.Resources.FeedbackReceiptDetails,
+                fields.GetValueOrDefault("machineName"), fields.GetValueOrDefault("appVersion"), _attachments.Count);
+            if (_package != null)
+            {
+                ReceiptPackageText.Text = FeedbackPackageWindow.Summary(_package);
+                ReceiptReviewButton.Visibility = Visibility.Visible;
+            }
+            ReceiptPanel.Visibility = Visibility.Visible;
+            ReceiptDoneButton.Focus();
+        }
+
+        private void CopyReceipt_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Clipboard.SetText(ReceiptIdText.Text);
+                ReceiptCopyStatus.Text = Properties.Resources.FeedbackReceiptCopied;
+            }
+            catch (System.Runtime.InteropServices.ExternalException)
+            {
+                ReceiptIdText.Focus();
+                ReceiptIdText.SelectAll();
+                ReceiptCopyStatus.Text = Properties.Resources.FeedbackReceiptCopyFailed;
             }
         }
 
@@ -774,6 +741,9 @@ namespace ColorVision.UI.Desktop.Feedback
             }
         }
 
+        private bool NeedsPackage => _pending == null && _package == null && _collectorItems.Any(item => item.IsChecked)
+            && !HasDiagnosticPackage();
+
         private bool HasDiagnosticPackage()
         {
             return _attachments.Any(attachment =>
@@ -787,9 +757,10 @@ namespace ColorVision.UI.Desktop.Feedback
             SendButton.Content = _pending == null ? Properties.Resources.SendFeedback : Properties.Resources.FeedbackResume;
             ForgetButton.Visibility = isEnabled && _pending != null ? Visibility.Visible : Visibility.Collapsed;
             PendingPanel.IsEnabled = isEnabled;
+            ReviewPackageButton.IsEnabled = isEnabled;
             isEnabled &= _pending == null;
             MessageTextBox.IsReadOnly = !isEnabled;
-            PackLogsButton.IsEnabled = isEnabled;
+            ReviewBeforeSendCheckBox.IsEnabled = isEnabled;
             ClearDiagnosticsButton.IsEnabled = isEnabled && _collectorItems.Any(item => item.Collector is IFeedbackDiagnosticCleanupSource);
             AddFileButton.IsEnabled = isEnabled;
             AddScreenshotButton.IsEnabled = isEnabled;
@@ -797,6 +768,7 @@ namespace ColorVision.UI.Desktop.Feedback
             LogRangeComboBox.IsEnabled = isEnabled && _collectorItems.Any(item => item.Collector is IFeedbackLogTimeRangeCollector);
             OpenLogFoldersButton.IsEnabled = LogRangeComboBox.IsEnabled;
             AttachmentsList.IsEnabled = isEnabled;
+            UpdateDiagnosticSummary();
         }
 
         private static string FormatUploadSize(long bytesSent, long? totalBytes) =>
@@ -823,7 +795,5 @@ namespace ColorVision.UI.Desktop.Feedback
             else
                 Close();
         }
-
-        internal readonly record struct LogPackageResult(string ZipPath, int TotalFiles, DateTimeOffset CollectedAtUtc);
     }
 }

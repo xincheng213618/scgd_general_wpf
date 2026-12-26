@@ -1,5 +1,5 @@
 using ColorVision.Engine.Messages;
-using ColorVision.Engine.MQTT;
+using ColorVision.Database;
 using ColorVision.Engine.Services.Results;
 using Newtonsoft.Json.Linq;
 using System;
@@ -11,17 +11,17 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
     {
         private readonly DeviceAlgorithm? owner;
 
-        public MQTTAlgorithm(ConfigAlgorithm config) : this(config, MQTTControl.GetInstance()) { }
+        public MQTTAlgorithm(ConfigAlgorithm config) : base(config) => DeviceStatus = DeviceStatusType.Unknown;
 
-        internal MQTTAlgorithm(DeviceAlgorithm owner, MQTTControl? control = null)
-            : this(owner.Config, control ?? MQTTControl.GetInstance())
+        internal MQTTAlgorithm(DeviceAlgorithm owner) : this(owner.Config)
         {
             this.owner = owner;
-        }
-
-        private MQTTAlgorithm(ConfigAlgorithm config, MQTTControl control) : base(config, control)
-        {
-            DeviceStatus = DeviceStatusType.Unknown;
+            MsgReturnReceived += reply =>
+            {
+                if (reply.DeviceCode == owner.Code && !owner.IsDisposed && ReferenceEquals(owner.DService, this)
+                    && owner.ResultDatabaseEndpoint is { IsCurrent: true } endpoint)
+                    PublishResult(reply, endpoint, reply.EventName, reply.SerialNumber);
+            };
         }
 
         internal override MsgRecord PublishAsyncClient(MsgSend message, double timeout = 30000)
@@ -39,7 +39,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             bool OwnsRequest(bool beforeDispatch)
             {
                 var current = CaptureMqttRoute(pinConnection: true);
-                return !owner.IsDisposed && ReferenceEquals(owner.DService, this) && target.IsCurrent(owner)
+                return !owner.IsDisposed && ReferenceEquals(owner.DService, this) && target.IsCurrentResource(owner)
                     && route.HasSameDestination(current) && IsMqttRouteUsable(route)
                     && (!beforeDispatch || string.Equals(route.ServiceToken, current.ServiceToken, StringComparison.Ordinal));
             }
@@ -49,19 +49,23 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
 
             message.CompleteWithoutDispatcher = true;
             MsgRecord record = PublishOnMqttRoute(message, route, timeout, canDispatch: () => OwnsRequest(beforeDispatch: true),
-                acceptsReply: reply => AcceptsCalculationReply(reply, route.DeviceCode, eventName, serialNumber));
+                acceptsReply: reply => reply.MatchesRequest(route.DeviceCode, eventName, serialNumber) && reply.HasValidOptionalMasterId());
             record.BeforeWorkerCompletion(state =>
             {
-                if (state != MsgRecordState.Success || record.MsgReturn is not { HasCode: true, Code: 0 } reply
-                    || reply.Data is not JObject data || !MsgReturn.TryReadInteger(data["MasterId"], out int masterId) || masterId <= 0
-                    || endpoint?.IsCurrent != true || !ReferenceEquals(owner.ResultDatabaseEndpoint, endpoint) || !OwnsRequest(beforeDispatch: false)) return;
-
-                int resultType = MsgReturn.TryReadInteger(data["MasterResultType"], out int reportedType) ? reportedType : (int)ViewResultAlgType.None;
-                ResultMessageBus.Default.PublishPersisted(ResultRoutes.Algorithm, ResultKinds.Algorithm, route.DeviceCode,
-                    eventName, string.IsNullOrWhiteSpace(serialNumber) ? reply.SerialNumber : serialNumber, string.Empty,
-                    reply.ZIndex, masterId, resultType, databaseEndpoint: endpoint, sourceDevice: owner);
+                // The service can persist a diagnostic row even when the calculation fails.
+                if (state is MsgRecordState.Success or MsgRecordState.Fail
+                    && endpoint?.IsCurrent == true && OwnsRequest(beforeDispatch: false))
+                    PublishResult(record.MsgReturn, endpoint, eventName, serialNumber);
             });
             return record;
+        }
+
+        private void PublishResult(MsgReturn reply, MySqlConnectedEndpoint endpoint, string eventName, string serialNumber)
+        {
+            if (!reply.TryGetPersistedResult(out int id, out int? type)) return;
+            ResultMessageBus.Default.PublishPersisted(ResultRoutes.Algorithm, ResultKinds.Algorithm, DeviceCode,
+                eventName, string.IsNullOrWhiteSpace(serialNumber) ? reply.SerialNumber : serialNumber, string.Empty,
+                reply.ZIndex, id, type ?? (int)ViewResultAlgType.None, databaseEndpoint: endpoint, sourceDevice: owner);
         }
 
         // The manual templates submit the image and template together. Service control commands have a separate payload.
@@ -71,20 +75,6 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             JObject parameters => parameters.ContainsKey("ImgFileName") && parameters.ContainsKey("TemplateParam"),
             _ => false,
         };
-
-        private static bool AcceptsCalculationReply(MsgReturn reply, string deviceCode, string eventName, string serialNumber)
-        {
-            if (!reply.HasCode || (!string.IsNullOrEmpty(reply.DeviceCode) && !string.Equals(reply.DeviceCode, deviceCode, StringComparison.Ordinal))
-                || (!string.IsNullOrEmpty(reply.EventName) && !string.Equals(reply.EventName, eventName, StringComparison.Ordinal))
-                || (!string.IsNullOrWhiteSpace(serialNumber) && !string.IsNullOrEmpty(reply.SerialNumber)
-                    && !string.Equals(reply.SerialNumber, serialNumber, StringComparison.Ordinal))) return false;
-
-            // Some older replies acknowledge a successful calculation without a persisted record.
-            if (reply.Code == 0 && reply.Data is JObject data && data["MasterId"] is { Type: not (JTokenType.Null or JTokenType.Undefined) } id)
-                return MsgReturn.TryReadInteger(id, out _);
-
-            return true;
-        }
 
     }
 }

@@ -1,4 +1,6 @@
 #pragma warning disable CS8604,CS8625
+using ColorVision.ImageEditor.Draw;
+using ColorVision.Themes;
 using ScottPlot;
 using ScottPlot.Palettes;
 using ScottPlot.Plottables;
@@ -42,6 +44,20 @@ namespace ColorVision.Engine.Templates.Jsons.SFR2
             plt.Axes.Left.Label.Text = "MTF";
             plt.ShowLegend();
             plt.Legend.Alignment = Alignment.UpperRight;
+
+            var themes = ThemeManager.Current;
+            Loaded += (_, _) =>
+            {
+                themes.CurrentUIThemeChanged += ApplyPlotTheme;
+                ApplyPlotTheme(themes.CurrentUITheme);
+            };
+            Unloaded += (_, _) => themes.CurrentUIThemeChanged -= ApplyPlotTheme;
+        }
+
+        private void ApplyPlotTheme(Theme theme)
+        {
+            SpectrumPlotStyle.ApplyTheme(WpfPlot.Plot, theme == Theme.Dark);
+            WpfPlot.Refresh();
         }
 
         public void SetData(SFR2ResultFile data)

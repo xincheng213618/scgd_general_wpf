@@ -24,44 +24,14 @@ namespace ColorVision.Copilot
         DateTimeOffset ExpiresAtUtc,
         long Revision);
 
-    internal sealed class CopilotMcpCapabilitiesChangedEventArgs : EventArgs
-    {
-        public string ServerName { get; init; } = string.Empty;
-
-        public string Endpoint { get; init; } = string.Empty;
-
-        public long PreviousRevision { get; init; }
-
-        public long Revision { get; init; }
-
-        public int ToolCount { get; init; }
-    }
-
     internal sealed class CopilotMcpToolDiscoveryCache
     {
         private const int DefaultMaximumEntries = 32;
         private static readonly TimeSpan DefaultTimeToLive = TimeSpan.FromMinutes(5);
         private readonly Dictionary<CacheKey, CacheEntry> _entries = new();
-        private readonly Func<DateTimeOffset> _utcNow;
-        private readonly TimeSpan _timeToLive;
-        private readonly int _maximumEntries;
         private readonly object _syncRoot = new();
 
-        public CopilotMcpToolDiscoveryCache(
-            TimeSpan? timeToLive = null,
-            int maximumEntries = DefaultMaximumEntries,
-            Func<DateTimeOffset>? utcNow = null)
-        {
-            _timeToLive = timeToLive ?? DefaultTimeToLive;
-            if (_timeToLive <= TimeSpan.Zero)
-                throw new ArgumentOutOfRangeException(nameof(timeToLive));
-            _maximumEntries = Math.Clamp(maximumEntries, 1, 128);
-            _utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
-        }
-
         public static CopilotMcpToolDiscoveryCache Shared { get; } = new();
-
-        public event EventHandler<CopilotMcpCapabilitiesChangedEventArgs>? CapabilitiesChanged;
 
         public bool TryGet(CopilotMcpClientServerConfig server, string bearerToken, out CopilotMcpToolDiscoverySnapshot snapshot)
         {
@@ -75,7 +45,7 @@ namespace ColorVision.Copilot
                     return false;
                 }
 
-                if (entry.Invalidated || entry.ExpiresAtUtc <= _utcNow())
+                if (entry.Invalidated || entry.ExpiresAtUtc <= DateTimeOffset.UtcNow)
                 {
                     snapshot = null!;
                     return false;
@@ -99,8 +69,7 @@ namespace ColorVision.Copilot
             var discovered = Math.Max(definitions.Length, discoveredToolCount);
             var signature = CreateSignature(definitions, discovered);
             var key = BuildKey(server, bearerToken);
-            var now = _utcNow();
-            CopilotMcpCapabilitiesChangedEventArgs? change = null;
+            var now = DateTimeOffset.UtcNow;
             CopilotMcpDiscoveryCacheUpdateKind updateKind;
 
             lock (_syncRoot)
@@ -109,25 +78,14 @@ namespace ColorVision.Copilot
                 {
                     var changed = !string.Equals(previous.Signature, signature, StringComparison.Ordinal);
                     var revision = changed ? previous.Revision + 1 : previous.Revision;
-                    var entry = new CacheEntry(definitions, discovered, signature, now, now + _timeToLive, revision, false);
+                    var entry = new CacheEntry(definitions, discovered, signature, now, now + DefaultTimeToLive, revision, false);
                     _entries[key] = entry;
                     snapshot = entry.ToSnapshot();
                     updateKind = changed ? CopilotMcpDiscoveryCacheUpdateKind.Changed : CopilotMcpDiscoveryCacheUpdateKind.Unchanged;
-                    if (changed)
-                    {
-                        change = new CopilotMcpCapabilitiesChangedEventArgs
-                        {
-                            ServerName = server.Name,
-                            Endpoint = server.Endpoint,
-                            PreviousRevision = previous.Revision,
-                            Revision = revision,
-                            ToolCount = definitions.Length,
-                        };
-                    }
                 }
                 else
                 {
-                    var entry = new CacheEntry(definitions, discovered, signature, now, now + _timeToLive, 1, false);
+                    var entry = new CacheEntry(definitions, discovered, signature, now, now + DefaultTimeToLive, 1, false);
                     _entries[key] = entry;
                     snapshot = entry.ToSnapshot();
                     updateKind = CopilotMcpDiscoveryCacheUpdateKind.Added;
@@ -136,19 +94,6 @@ namespace ColorVision.Copilot
                 TrimToMaximumEntries();
             }
 
-            if (change != null && CapabilitiesChanged is { } handlers)
-            {
-                foreach (var handler in handlers.GetInvocationList().Cast<EventHandler<CopilotMcpCapabilitiesChangedEventArgs>>())
-                {
-                    try
-                    {
-                        handler(this, change);
-                    }
-                    catch
-                    {
-                    }
-                }
-            }
             return updateKind;
         }
 
@@ -175,7 +120,7 @@ namespace ColorVision.Copilot
 
         private void TrimToMaximumEntries()
         {
-            while (_entries.Count > _maximumEntries)
+            while (_entries.Count > DefaultMaximumEntries)
             {
                 var oldest = _entries.MinBy(entry => entry.Value.DiscoveredAtUtc);
                 _entries.Remove(oldest.Key);

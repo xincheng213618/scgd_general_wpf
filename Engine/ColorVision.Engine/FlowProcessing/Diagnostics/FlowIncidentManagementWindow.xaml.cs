@@ -2,7 +2,6 @@ using ColorVision.Themes;
 using ColorVision.UI;
 using System;
 using System.Collections.Generic;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -15,9 +14,6 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private static readonly log4net.ILog Log = log4net.LogManager.GetLogger(typeof(FlowIncidentManagementWindow));
         private readonly HashSet<Task> serviceOperations = new();
         private readonly Func<FlowIncidentDetail, bool>? focusFlowNode;
-        private readonly bool autoLoad;
-        private readonly Func<long, Task<FlowIncidentDetail>>? detailLoader;
-        private readonly Action<string, Exception>? reportError;
         private FlowIncidentService? service;
         private FlowIncidentQuery? appliedQuery;
         private FlowIncidentPage? currentPage;
@@ -26,21 +22,11 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private bool isBusy;
         private bool isClosed;
         private int selectionVersion;
-        private CopilotDynamicContextSession? copilotContextSession;
-        private CopilotFlowIncidentContextSnapshot? copilotSelectionSnapshot;
 
-        internal FlowIncidentManagementWindow(
-            Func<FlowIncidentDetail, bool>? focusFlowNode = null,
-            bool autoLoad = true,
-            Func<long, Task<FlowIncidentDetail>>? detailLoader = null,
-            Action<string, Exception>? reportError = null)
+        internal FlowIncidentManagementWindow(Func<FlowIncidentDetail, bool>? focusFlowNode = null)
         {
             this.focusFlowNode = focusFlowNode;
-            this.autoLoad = autoLoad;
-            this.detailLoader = detailLoader;
-            this.reportError = reportError;
             InitializeComponent();
-            Loaded += Window_Loaded;
             this.ApplyCaption();
             OperatorTextBox.Text = Environment.UserName;
             UpdateActionButtons();
@@ -48,8 +34,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         private async void Window_Initialized(object sender, EventArgs e)
         {
-            if (autoLoad)
-                await RefreshAsync();
+            await RefreshAsync();
         }
 
         private async Task RefreshAsync(
@@ -140,7 +125,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             var version = selectionVersion;
             if (IncidentDataGrid.SelectedItem
                 is not FlowIncidentListItem selected
-                || isClosed || service == null && detailLoader == null)
+                || isClosed || service == null)
             {
                 return;
             }
@@ -153,9 +138,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             try
             {
                 var capturedService = service;
-                FlowIncidentDetail detail =
-                    detailLoader != null ? await detailLoader(selected.IncidentId)
-                        : await RunServiceOperationAsync(() => capturedService!.GetDetail(selected.IncidentId));
+                FlowIncidentDetail detail = await RunServiceOperationAsync(() => capturedService.GetDetail(selected.IncidentId));
                 if (!IsCurrentSelection(version, selected.IncidentId)
                     || detail.Incident.Id != selected.IncidentId)
                     return;
@@ -164,10 +147,6 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 DataContext = detail;
                 EventDataGrid.ItemsSource = detail.Events;
                 AttemptDataGrid.ItemsSource = detail.Attempts;
-                var incident = detail.Incident;
-                copilotSelectionSnapshot = new(incident.Id, incident.RunRecordId, incident.AttemptId,
-                    incident.NodeId ?? string.Empty, incident.State, incident.Kind, incident.Severity);
-                PublishCopilotContext();
                 UpdateActionButtons();
             }
             catch (Exception ex)
@@ -388,9 +367,6 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private void ClearDetail()
         {
             selectionVersion++;
-            copilotSelectionSnapshot = null;
-            if (copilotContextSession?.IsCurrent == true)
-                CopilotLiveContextRegistry.Clear(CopilotFlowIncidentAgentExtension.SourceId);
             selectedDetail = null;
             DataContext = null;
             EventDataGrid.ItemsSource = null;
@@ -421,72 +397,11 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 !isBusy && selectedDetail != null;
             LocateFlowNodeButton.IsEnabled =
                 !isBusy && focusFlowNode != null && selectedDetail?.Incident.NodeId != null;
-            DiagnoseIncidentButton.IsEnabled = !isClosed && !isBusy && copilotSelectionSnapshot?.IncidentId > 0;
         }
 
         private bool IsCurrentSelection(int version, long incidentId) =>
             !isClosed && version == selectionVersion
             && IncidentDataGrid.SelectedItem is FlowIncidentListItem current && current.IncidentId == incidentId;
-
-        private void Window_Loaded(object sender, RoutedEventArgs e) => EnsureCopilotContextRegistered();
-
-        protected override void OnActivated(EventArgs e)
-        {
-            base.OnActivated(e);
-            EnsureCopilotContextRegistered();
-            copilotContextSession?.Activate();
-            PublishCopilotContext();
-        }
-
-        private void EnsureCopilotContextRegistered()
-        {
-            if (isClosed || copilotContextSession != null)
-                return;
-            try
-            {
-                copilotContextSession = CopilotFlowIncidentContextHub.Shared.Register(
-                    CaptureCopilotSelectionAsync, GetType().Assembly.GetName().Version?.ToString());
-                PublishCopilotContext();
-            }
-            catch (Exception ex)
-            {
-                Log.Warn("注册事故 Copilot 上下文失败", ex);
-            }
-        }
-
-        private async Task<CopilotFlowIncidentContextSnapshot?> CaptureCopilotSelectionAsync(CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!Dispatcher.CheckAccess())
-                return await Dispatcher.InvokeAsync(() =>
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    return isClosed ? null : copilotSelectionSnapshot;
-                });
-            return isClosed ? null : copilotSelectionSnapshot;
-        }
-
-        private void PublishCopilotContext()
-        {
-            if (isClosed || copilotContextSession?.IsCurrent != true || !IsActive || copilotSelectionSnapshot == null)
-                return;
-            CopilotBusinessContextCoordinator.Publish(CopilotBusinessContextBundle.FromItem(
-                CopilotFlowIncidentAgentExtension.SourceId, CopilotFlowIncidentContextBuilder.BuildContextItem(copilotSelectionSnapshot)));
-        }
-
-        private void DiagnoseIncidentButton_Click(object sender, RoutedEventArgs e)
-        {
-            var snapshot = copilotSelectionSnapshot;
-            if (isClosed || isBusy || snapshot == null || !IsCurrentSelection(selectionVersion, snapshot.IncidentId))
-                return;
-            var result = CopilotBusinessContextCoordinator.DispatchDiagnosis(
-                CopilotBusinessContextBundle.FromItem(CopilotFlowIncidentAgentExtension.SourceId,
-                    CopilotFlowIncidentContextBuilder.BuildContextItem(snapshot)),
-                CopilotFlowIncidentContextBuilder.BuildDiagnosisPrompt(snapshot));
-            if (!result.WasSent)
-                MessageBox.Show(this, result.StatusMessage, "ColorVision", MessageBoxButton.OK,
-                    result.IsAvailable ? MessageBoxImage.Warning : MessageBoxImage.Information);
-        }
 
         private void SetBusy(bool value)
         {
@@ -497,12 +412,6 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         private void ShowError(string title, Exception ex)
         {
-            if (reportError != null)
-            {
-                reportError(title, ex);
-                return;
-            }
-
             MessageBox.Show(
                 this,
                 ex.Message,
@@ -532,8 +441,6 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         {
             isClosed = true;
             ClearDetail();
-            copilotContextSession?.Dispose();
-            copilotContextSession = null;
             FlowIncidentService? retired = service;
             service = null;
             if (retired != null)

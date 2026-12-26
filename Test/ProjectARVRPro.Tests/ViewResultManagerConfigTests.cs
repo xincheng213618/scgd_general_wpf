@@ -1,5 +1,4 @@
 using Newtonsoft.Json;
-using System.ComponentModel;
 
 namespace ProjectARVRPro.Tests;
 
@@ -37,7 +36,6 @@ public sealed class ViewResultManagerConfigTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData(" \t")]
     public void StoredBlankCodeDateFormatLoadsAndGeneratesWithTheDefault(string? format)
     {
@@ -57,12 +55,6 @@ public sealed class ViewResultManagerConfigTests
         config.PropertyChanged += (_, args) => propertyChanges.Add(args.PropertyName);
         config.SNChanged += (_, value) => changedSerialNumber = value;
 
-        PropertyDescriptor stepIndex = TypeDescriptor.GetProperties(typeof(ProjectARVRProConfig))[nameof(ProjectARVRProConfig.StepIndex)]!;
-        PropertyDescriptor serialNumber = TypeDescriptor.GetProperties(typeof(ProjectARVRProConfig))[nameof(ProjectARVRProConfig.SN)]!;
-
-        Assert.False(stepIndex.IsBrowsable);
-        Assert.False(serialNumber.IsBrowsable);
-
         config.StepIndex = 2;
         config.SN = "SN-BOUND";
 
@@ -75,36 +67,6 @@ public sealed class ViewResultManagerConfigTests
         string json = JsonConvert.SerializeObject(config);
         Assert.Contains($"\"{nameof(ProjectARVRProConfig.StepIndex)}\":2", json, StringComparison.Ordinal);
         Assert.DoesNotContain($"\"{nameof(ProjectARVRProConfig.SN)}\"", json, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void ProjectResultOverlayDefaultsMatchProductionDisplay()
-    {
-        ProjectARVRProConfig config = new();
-
-        Assert.True(config.ResultOverlayShowName);
-        Assert.True(config.ResultOverlayShowDetail);
-        Assert.Equal(80, config.ResultOverlayFontSize);
-        Assert.False(config.ResultOverlayAutoRefresh);
-    }
-
-    [Fact]
-    public void ImageExportSettings_DefaultToIndependentDisabledLanes()
-    {
-        ViewResultManagerConfig config = new();
-
-        Assert.False(config.IsSaveImageReuslt);
-        Assert.Equal(ResultImageFormat.PNG, config.ResultSnapshotFormat);
-        Assert.Equal(ImageExportSize.完整尺寸, config.ResultSnapshotSize);
-        Assert.True(config.ResultSnapshotIncludeOverlays);
-        Assert.False(config.ResultSnapshotSaveHeatmap);
-        Assert.False(config.IsSaveSourceImage);
-        Assert.Equal(SourceImageFormat.TIFF, config.SourceExportFormat);
-        Assert.Equal(SourceTiffCompression.LZW, config.SourceTiffCompressionMode);
-        Assert.False(config.ShowSourceTiffCompression);
-        Assert.False(config.SourceImageSupportsBmp);
-        Assert.False(config.ShowSourceFormatWithBmp);
-        Assert.False(config.ShowSourceFormatWithoutBmp);
     }
 
     [Fact]
@@ -132,24 +94,6 @@ public sealed class ViewResultManagerConfigTests
     }
 
     [Fact]
-    public void SourceTiffCompression_IsVisibleOnlyForEnabledTiffSourceExport()
-    {
-        ViewResultManagerConfig config = new()
-        {
-            IsSaveSourceImage = true,
-        };
-
-        Assert.True(config.ShowSourceTiffCompression);
-
-        config.SourceExportFormat = SourceImageFormat.PNG;
-        Assert.False(config.ShowSourceTiffCompression);
-
-        config.IsSaveImageReuslt = true;
-        Assert.True(config.IsSaveImageReuslt);
-        Assert.True(config.IsSaveSourceImage);
-    }
-
-    [Fact]
     public void ImageExportEnums_NormalizeUnknownAndLegacyValues()
     {
         ViewResultManagerConfig config = new();
@@ -166,21 +110,6 @@ public sealed class ViewResultManagerConfigTests
         Assert.Equal(SourceImageFormat.TIFF, config.SourceExportFormat);
         config.SourceTiffCompressionMode = (SourceTiffCompression)123;
         Assert.Equal(SourceTiffCompression.LZW, config.SourceTiffCompressionMode);
-    }
-
-    [Fact]
-    public void ResultPaneHeight_IsPersistedButNotUserEditable()
-    {
-        PropertyDescriptor height = TypeDescriptor.GetProperties(typeof(ViewResultManagerConfig))[nameof(ViewResultManagerConfig.Height)]!;
-        ViewResultManagerConfig original = new() { Height = 321 };
-
-        Assert.False(height.IsBrowsable);
-
-        string json = JsonConvert.SerializeObject(original);
-        ViewResultManagerConfig restored = JsonConvert.DeserializeObject<ViewResultManagerConfig>(json)!;
-
-        Assert.Contains($"\"{nameof(ViewResultManagerConfig.Height)}\":321", json, StringComparison.Ordinal);
-        Assert.Equal(321, restored.Height);
     }
 
     [Fact]

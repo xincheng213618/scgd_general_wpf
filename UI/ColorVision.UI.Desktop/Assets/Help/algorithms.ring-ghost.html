@@ -25,6 +25,7 @@
       <article><h2 id="algorithm-principles" tabindex="-1">圆环鬼影测量原理 <a class="header-anchor" href="#algorithm-principles" aria-label="Permalink to &quot;圆环鬼影测量原理 {#algorithm-principles}&quot;">&ZeroWidthSpace;</a></h2>
 <p><strong>圆环鬼影</strong>按测量环带的平均亮度计算 GMR。主环和各级鬼影的亮度取自同一张校准 CIE Y 图，单位为 cd/m²。只有设备灰度的图像仍可用于定位和计算相对信号比。</p>
 <h3 id="inputs" tabindex="-1">输入与节点参数 <a class="header-anchor" href="#inputs" aria-label="Permalink to &quot;输入与节点参数 {#inputs}&quot;">&ZeroWidthSpace;</a></h3>
+<p>在<strong>算法分析台 → 高级 → 缺陷与鬼影</strong>中，可选全图或矩形 ROI。多图案画面建议只框住一个完整主亮环，四周保留可辨认的暗背景。选区须完全位于原图内，至少 32×32 像素。定位、径向采样与饱和检查只读框内像素。主环被截断或缺少外侧背景时，请扩大选区，算法不会改用全图补测。主环中心、候选中心和叠加轮廓均按原图像素坐标输出，半径及环带宽度保持原尺度。</p>
 <p>节点优先借用已完成方向变换的上游帧。CVCIE 直接取单平面 Y 或 XYZ 的第二平面。加速取图、延迟色度校正或独立打开 CVRAW 时，若帧携带可回放校正参数，使用该帧的矩阵、曝光及通道布局恢复 Y。输入已做的 DSNU、均匀场与几何校正不会再次执行。没有校准亮度来源时，线性 RAW 或灰度图保留相对信号比；彩色 RAW 默认取 G。图像至少 32×32，像素布局必须完整。内存分配失败属于执行错误。</p>
 <div class="table-scroll"><table tabindex="0">
 <thead>

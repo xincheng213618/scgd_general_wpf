@@ -66,23 +66,13 @@ public class STNodeOutHub : STNode
 
 	private void output_DisConnected(object sender, STNodeOptionEventArgs e)
 	{
-		STNodeOption sTNodeOption = sender as STNodeOption;
-		if (sTNodeOption.ConnectionCount != 0)
+		var option = (STNodeHubOption)sender;
+		if (option.TryReleaseSlot())
 		{
-			DoOutputDisConnected(sTNodeOption, e);
-			return;
+			Owner?.BuildLinePath();
+			Height -= 20;
 		}
-		int index = base.OutputOptions.IndexOf(sTNodeOption);
-		if (base.OutputOptions[index].ConnectionCount == 0)
-		{
-			base.OutputOptions.RemoveAt(index);
-			if (base.Owner != null)
-			{
-				base.Owner.BuildLinePath();
-			}
-			base.Height -= 20;
-			DoOutputDisConnected(sTNodeOption, e);
-		}
+		DoOutputDisConnected(option, e);
 	}
 
 	protected virtual void DoOutputConnected(STNodeOption sender, STNodeOptionEventArgs e)

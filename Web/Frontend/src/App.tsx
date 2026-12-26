@@ -191,13 +191,21 @@ function useUiDensity() {
 
 function App() {
   const [density, setDensity] = useUiDensity()
-  const { session, refreshSession } = useAuthSession()
+  const { session, sessionUnavailable, refreshSession } = useAuthSession()
   const snapshotKey = sessionSnapshotKey(session)
   const sessionScope = useMemo(() => snapshotKey ? {} : null, [snapshotKey])
 
   useEffect(() => {
     document.documentElement.dataset.density = density
   }, [density])
+
+  const sessionError = sessionUnavailable ? (
+    <section className="route-error" role="alert">
+      <h1>暂时无法确认登录状态</h1>
+      <p>请检查网络连接后重试。</p>
+      <button type="button" onClick={() => void refreshSession()}>重试</button>
+    </section>
+  ) : null
 
   const publicLayout = (
     <PublicLayout session={session} onSessionChanged={refreshSession}>
@@ -233,8 +241,8 @@ function App() {
               <Route path="tools" element={<ToolsPage />} />
               <Route path="benchmarks" element={<PublicBenchmarksPage />} />
               <Route path="browse/*" element={<BrowsePage />} />
-              <Route path="transfer" element={<TransferPage session={session} />} />
-              <Route element={<AccountLayout key={snapshotKey} session={session} onSessionChanged={refreshSession}
+              <Route path="transfer" element={sessionError ?? <TransferPage session={session} />} />
+              <Route element={sessionError ?? <AccountLayout key={snapshotKey} session={session} onSessionChanged={refreshSession}
                 inbox={<FeedbackPage session={session} sessionScope={sessionScope} />} />}>
                 <Route path="account" element={<AccountPage />} />
                 <Route path="feedback" element={<PersonalFeedbackPage />} />
@@ -243,13 +251,13 @@ function App() {
             </Route>
             <Route
               path="/login"
-              element={
+              element={sessionError ??
                 <Suspense fallback={<RouteFallback />}>
                   <LoginPage session={session} onLoggedIn={refreshSession} />
                 </Suspense>
               }
             />
-            <Route path="/admin" element={adminLayout}>
+            <Route path="/admin" element={sessionError ?? adminLayout}>
               <Route index element={<Dashboard session={session} />} />
               <Route path="publish" element={<PublishPage key={snapshotKey} session={session} sessionScope={sessionScope} />} />
               <Route path="files" element={<FilesPage />} />

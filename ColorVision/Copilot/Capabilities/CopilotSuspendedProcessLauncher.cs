@@ -71,7 +71,6 @@ namespace ColorVision.Copilot
             string workingDirectory,
             IReadOnlyDictionary<string, string> environmentVariables,
             Encoding streamEncoding,
-            Func<Process, CopilotWindowsProcessJob?> tryAssignProcessJob,
             CancellationToken cancellationToken)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(executablePath);
@@ -79,7 +78,6 @@ namespace ColorVision.Copilot
             ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);
             ArgumentNullException.ThrowIfNull(environmentVariables);
             ArgumentNullException.ThrowIfNull(streamEncoding);
-            ArgumentNullException.ThrowIfNull(tryAssignProcessJob);
             if (!OperatingSystem.IsWindows())
                 throw new PlatformNotSupportedException("Suspended process containment is only supported on Windows.");
             cancellationToken.ThrowIfCancellationRequested();
@@ -250,10 +248,7 @@ namespace ColorVision.Copilot
 
                 process = Process.GetProcessById(checked((int)processInformation.ProcessId));
                 _ = process.Handle;
-                processJob = await CopilotWindowsProcessJob.AssignRequiredAsync(
-                        process,
-                        tryAssignProcessJob)
-                    .ConfigureAwait(false);
+                processJob = await CopilotWindowsProcessJob.AssignRequiredAsync(process).ConfigureAwait(false);
 
                 cancellationToken.ThrowIfCancellationRequested();
                 var previousSuspendCount = ResumeThread(nativeThread);

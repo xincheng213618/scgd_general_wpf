@@ -4,7 +4,6 @@ using ColorVision.ImageEditor;
 using ColorVision.Solution.Editor;
 using System;
 using System.Runtime.CompilerServices;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
 
@@ -15,7 +14,6 @@ internal sealed class WorkspaceFileDropRouter
 {
     private static readonly ConditionalWeakTable<DockingManager, WorkspaceFileDropRouter> Workspaces = new();
     private readonly ConditionalWeakTable<UIElement, Window> _dropOwners = new();
-    private readonly Func<string[], Window, Task> _openFiles;
 
     static WorkspaceFileDropRouter()
     {
@@ -23,9 +21,8 @@ internal sealed class WorkspaceFileDropRouter
         EventManager.RegisterClassHandler(typeof(DetachedAnchorableWindow), FrameworkElement.LoadedEvent, new RoutedEventHandler(OnFloatingWindowLoaded));
     }
 
-    internal WorkspaceFileDropRouter(Window mainWindow, DockingManager dockingManager, Func<string[], Window, Task>? openFiles = null)
+    internal WorkspaceFileDropRouter(Window mainWindow, DockingManager dockingManager)
     {
-        _openFiles = openFiles ?? OpenWorkspaceFilesAsync;
         Workspaces.Add(dockingManager, this);
         Attach(mainWindow, mainWindow);
         mainWindow.Closed += (_, _) => Workspaces.Remove(dockingManager);
@@ -66,9 +63,6 @@ internal sealed class WorkspaceFileDropRouter
             return;
 
         e.Handled = true;
-        await _openFiles(paths, owner);
+        await ResourceOpenService.Instance.TryOpenManyWithFeedbackAsync(paths, owner);
     }
-
-    private static Task OpenWorkspaceFilesAsync(string[] paths, Window owner)
-        => ResourceOpenService.Instance.TryOpenManyWithFeedbackAsync(paths, owner);
 }

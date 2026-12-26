@@ -6,10 +6,10 @@ using ColorVision.Engine.Services.Types;
 using ColorVision.UI;
 using ColorVision.UI.Authorizations;
 using log4net;
+using MQTTMessageLib;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Windows;
@@ -43,12 +43,11 @@ namespace ColorVision.Engine.Services.Terminal
         public SysResourceModel SysResourceModel { get; set; }
         internal MySqlConnectedEndpoint? ResourceDatabaseEndpoint { get; set; }
         internal SysResourceDao? LocalConfigurationResourceDao { get; set; }
-        internal Func<(string TypeCode, string ServiceCode), IReadOnlyList<string>, Func<bool>, bool>? ReloadRequest { get; set; }
         internal TerminalConfigurationTarget CaptureConfigurationTarget() => new(this);
         protected override string? AuthorizationResourceId => ServiceAuthorization.ResourceId(SysResourceModel);
         public TerminalServiceConfig Config { get; set; }
 
-        public MQTTServiceTerminalBase MQTTServiceTerminalBase { get; set; }
+        private readonly MQTTServiceBase _mqtt;
 
         public ServiceTypes ServiceType { get => (ServiceTypes)SysResourceModel.Type; }
 
@@ -58,9 +57,7 @@ namespace ColorVision.Engine.Services.Terminal
 
         public RelayCommand RefreshCommand { get; set; }
         public RelayCommand EditCommand { get; set; }
-        public TerminalService(SysResourceModel sysResourceModel) : this(sysResourceModel, transport: null) { }
-
-        internal TerminalService(SysResourceModel sysResourceModel, MQTTServiceTerminalBase? transport)
+        public TerminalService(SysResourceModel sysResourceModel)
         {
             SysResourceModel = sysResourceModel;
             if (sysResourceModel.Id > 0) ResourceDatabaseEndpoint = WorkstationConfiguration.ConnectedEndpoint;
@@ -105,13 +102,32 @@ namespace ColorVision.Engine.Services.Terminal
                 window.ShowDialog();
             }, a => ServiceAuthorization.Can("service.configure", SysResourceModel));
 
-            MQTTServiceTerminalBase = transport ?? new MQTTServiceTerminalBase<TerminalServiceConfig>(Config);
+            _mqtt = new MQTTServiceBase();
+            UpdateMqttRoute(MqttRCService.FindCurrentService(ServiceType, Code));
 
             ContextMenu = new ContextMenu();
             ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.MenuEdit, Command = EditCommand });
             ContextMenu.Items.Add(new MenuItem() { Header = EngineLocalization.Get("重新加载终端设备"), Command = RefreshCommand });
             ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.MenuDelete, Command = DeleteCommand });
         }
+
+        public override void AddChild(ServiceObjectBase baseObject)
+        {
+            if (baseObject is DeviceService device)
+                BindMqttService(device);
+            base.AddChild(baseObject);
+        }
+
+        internal void UpdateMqttRoute(MQTTNodeService? service)
+        {
+            _mqtt.SetServiceRoute(service?.UpChannel ?? $"{ServiceType}/{Code}/CMD/{MqttRCService.RCNodeName}",
+                service?.DownChannel ?? $"{ServiceType}/{Code}/STATUS/{MqttRCService.RCNodeName}", service?.ServiceToken);
+            foreach (var device in VisualChildren.OfType<DeviceService>())
+                BindMqttService(device);
+        }
+
+        private void BindMqttService(DeviceService device) =>
+            device.GetMQTTService()?.SetServiceRoute(_mqtt.SendTopic, _mqtt.SubscribeTopic, _mqtt.ServiceToken);
 
         public override void Delete() => DeleteOwnedResource(DeleteWithConfirmation);
 
@@ -143,7 +159,7 @@ namespace ColorVision.Engine.Services.Terminal
         internal void RetireConfiguration()
         {
             if (Interlocked.Exchange(ref retired, 1) != 0) return;
-            try { MQTTServiceTerminalBase.Dispose(); }
+            try { _mqtt.Dispose(); }
             catch (Exception error) { log.Warn("Could not dispose retired terminal transport.", error); }
         }
 
@@ -198,8 +214,7 @@ namespace ColorVision.Engine.Services.Terminal
             var target = expectedTarget ?? CaptureConfigurationTarget();
             bool OwnsRequest() => target.IsCurrent(this);
             if (target.ReadRemoteRoute(this, includeDevices: true) is not { DeviceCodes.Count: > 0 } route) return false;
-            return ReloadRequest is { } request ? request((route.TypeCode, route.ServiceCode), route.DeviceCodes, OwnsRequest)
-                : MqttRCService.GetInstance().TryReloadServiceDevices(route.TypeCode, route.ServiceCode, route.DeviceCodes, OwnsRequest);
+            return MqttRCService.GetInstance().TryReloadServiceDevices(route.TypeCode, route.ServiceCode, route.DeviceCodes, OwnsRequest);
         }
 
         private static void RunTerminalCommand(Action command)

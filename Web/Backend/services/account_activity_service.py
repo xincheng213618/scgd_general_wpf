@@ -8,6 +8,10 @@ from db_cache import CacheManager
 
 
 ACCOUNT_ACTIVITY_ACTIONS = (
+    "two_factor_confirm",
+    "two_factor_disable",
+    "two_factor_recovery",
+    "two_factor_failed",
     "login_success",
     "login_failed",
     "login_throttled",
@@ -30,6 +34,10 @@ ACCOUNT_ACTIVITY_ACTIONS = (
 )
 
 SECURITY_ACTIVITY_ACTIONS = frozenset({
+    "two_factor_confirm",
+    "two_factor_disable",
+    "two_factor_recovery",
+    "two_factor_failed",
     "login_failed",
     "login_throttled",
     "login_throttle_unlock",

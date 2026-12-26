@@ -1,7 +1,17 @@
 using ColorVision.Common.MVVM;
+using System.IO;
 using System.Text.Json.Serialization;
 
 namespace ColorVision.Rbac.CloudDrive;
+
+internal sealed record UploadSourceVersion(long Length, long LastWriteTicks)
+{
+    public void Verify(long length, long lastWriteTicks)
+    {
+        if (Length != length || LastWriteTicks != lastWriteTicks)
+            throw new IOException(DisplayText.Get("原图已变化，请移除旧的上传任务，重新预览后再上传。"));
+    }
+}
 
 public sealed class CloudDriveItem : ViewModelBase
 {
@@ -13,6 +23,8 @@ public sealed class CloudDriveItem : ViewModelBase
     public string RemoteName { get; set; } = "";
     public long Size { get; set; }
     public long LastWriteTicks { get; set; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal UploadSourceVersion? PreviewVersion { get; set; }
     public string Fingerprint { get; set; } = "";
     public string UploadId { get; set; } = "";
     public long Offset { get; set; }

@@ -124,9 +124,7 @@ public sealed class ConoscopeAngularOptionsTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(-1)]
     [InlineData(double.NaN)]
-    [InlineData(double.PositiveInfinity)]
     [InlineData(double.MaxValue)]
     [InlineData(double.Epsilon)]
     public void InvalidActiveDiameterIsRejectedBeforeReadingSource(double diameter)

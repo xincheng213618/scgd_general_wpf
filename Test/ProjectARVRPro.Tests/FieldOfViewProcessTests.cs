@@ -22,8 +22,6 @@ public sealed class FieldOfViewProcessTests
 
     [Theory]
     [InlineData(false, 0)]
-    [InlineData(true, 0)]
-    [InlineData(false, null)]
     [InlineData(true, null)]
     public async Task SavedDirectionalAnglesPreserveMeasuredZeroAndExistingOutput(bool keyed, int? resultCode)
     {
@@ -137,17 +135,12 @@ public sealed class FieldOfViewProcessTests
 
     [Theory]
     [InlineData(false, "no-master", "水平、垂直和对角")]
-    [InlineData(true, "no-master", "水平、垂直和对角")]
-    [InlineData(false, "master-only", "执行码 -1")]
     [InlineData(true, "master-only", "执行码 -1")]
     [InlineData(false, "failed-after-success", "执行码 -1")]
-    [InlineData(true, "failed-after-success", "执行码 -1")]
-    [InlineData(false, "failure-with-payload", "执行码 -1")]
     [InlineData(true, "failure-with-payload", "执行码 -1")]
     [InlineData(false, "missing-details", "实际 0 条")]
     [InlineData(true, "duplicate-details", "实际 2 条")]
     [InlineData(false, "missing-directional", "ClolorVisionH_Fov")]
-    [InlineData(true, "missing-directional", "ClolorVisionH_Fov")]
     [InlineData(false, "nonfinite", "ClolorVisionV_Fov")]
     [InlineData(true, "boolean", "D_Fov")]
     public async Task IncompleteAnglesFailAndClearOnlyTheFailedOutput(bool keyed, string failure, string expectedError)

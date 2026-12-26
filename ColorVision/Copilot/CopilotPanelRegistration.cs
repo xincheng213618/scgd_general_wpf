@@ -63,13 +63,13 @@ namespace ColorVision.Copilot
                     return _panel;
 
                 var panel = new CopilotChatPanel();
-                InitializePanel(panel, GetOrCreateViewModel);
+                InitializePanel(panel);
                 _panel = panel;
                 return _panel;
             }, fallback: null) ?? throw new InvalidOperationException("The Copilot UI is shutting down.");
         }
 
-        internal static void InitializePanel(CopilotChatPanel panel, Func<CopilotChatViewModel> viewModelFactory)
+        private void InitializePanel(CopilotChatPanel panel)
         {
             var originalContent = panel.Content;
             StackPanel? failureContent = null;
@@ -79,7 +79,7 @@ namespace ColorVision.Copilot
                 CopilotChatViewModel viewModel;
                 try
                 {
-                    viewModel = viewModelFactory();
+                    viewModel = GetOrCreateViewModel();
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {

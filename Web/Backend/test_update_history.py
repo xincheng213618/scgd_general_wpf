@@ -5,6 +5,7 @@ import json
 import tempfile
 import unittest
 from contextlib import closing, redirect_stdout
+from datetime import datetime, timezone
 from importlib import import_module
 from io import StringIO
 from pathlib import Path
@@ -16,7 +17,7 @@ from app_setup import (
     RuntimeOverrides, create_app_and_context, register_all_blueprints, register_slow_request_logging,
 )
 from config_loader import DEFAULT_CONFIG
-from db.schema_version import read_schema_version
+from db.schema_version import CURRENT_SCHEMA_VERSION, read_schema_version
 from db.repositories.update_history import SUBMIT_DEVICE_LIMIT
 from db.repositories.update_requests import UpdateRequestEvent, write_update_request
 from routes.update_history import MAX_UPDATE_HISTORY_BYTES, UPDATE_HISTORY_PATH
@@ -226,12 +227,109 @@ class UpdateHistoryTests(unittest.TestCase):
         self.assertNotIn("reportIp", summary)
         self.assertNotIn("reportLocation", summary)
         self.assertNotIn("latestUpdateSource", summary)
+        self.assertNotIn("fallbackCheckSource", summary)
+        self.assertNotIn("installedAppVersionAfterReport", summary)
         [device] = self.query(DEVICES_PATH, includeUpdateSource="true")["items"]
+        self.assertEqual(device["installedAppVersionAfterReport"], "1.4.18.80")
+        self.assertIsNone(device["fallbackCheckSource"])
         self.assertEqual(device["latestUpdateSource"], {
             "kind": "installed", "updatedAt": row["completedAt"], "reportIp": "198.51.100.42",
             "reportLocation": "中国 · 北京市 · 中国联通",
         })
         lookup.assert_called_once()
+
+    @patch("db.repositories.update_history.datetime")
+    def test_device_separates_newer_app_install_from_last_version_report(self, clock):
+        clock.now.return_value = datetime(2026, 12, 10, 4, 0, 2, tzinfo=timezone.utc)
+        device_id = hashlib.sha256(DEVICE_KEY.encode()).hexdigest()
+
+        def device():
+            [item] = self.query(DEVICES_PATH, machine=device_id, includeUpdateSource="true", componentType="plugin")["items"]
+            return item
+
+        self.record_request(device_id, "2026-12-10T04:00:01.123456+00:00", component="plugin", client_version="1.4.18.125")
+        app = self.event(fromVersion="1.4.18.125", toVersion="1.4.18.186")
+        plugin = self.event(componentType="plugin", componentId="Fixture.Plugin", toVersion="2.0")
+        self.assertEqual(self.submit(app).status_code, 200)
+        self.assertIsNone(device()["installedAppVersionAfterReport"])
+        self.assertEqual(self.submit_install(str(uuid4()), plugin, app).status_code, 200)
+        later = self.event(componentType="plugin", componentId="Fixture.Plugin", updatedAt="2026-12-10T05:00:00Z")
+        self.assertEqual(self.submit_install(str(uuid4()), later).status_code, 200)
+        self.record_request(device_id, "2026-12-10T06:00:00+00:00", component="plugin")
+        item = device()
+        self.assertEqual(item["lastReportedAppVersion"], "1.4.18.125")
+        self.assertEqual(item["installedAppVersionAfterReport"], "1.4.18.186")
+
+        # A new report can also reflect a manual rollback. An older receipt must not override it.
+        self.record_request(device_id, "2026-12-10T07:00:00+00:00", client_version="1.4.18.120")
+        item = device()
+        self.assertEqual(item["lastReportedAppVersion"], "1.4.18.120")
+        self.assertIsNone(item["installedAppVersionAfterReport"])
+
+    @patch("db.repositories.update_requests.lookup_update_ip_location", return_value="中国 · 上海市")
+    @patch("db.repositories.update_history.lookup_update_ip_location", return_value="中国 · 北京市")
+    @patch("db.repositories.update_history.datetime")
+    def test_version_records_retain_each_check_and_use_first_receipt_even_for_downgrades(self, clock, *_):
+        device = hashlib.sha256(DEVICE_KEY.encode()).hexdigest()
+        params = {"machine": device, "view": "versions", "pageSize": 2}
+        self.assertEqual(self.client.get(ADMIN_PATH, query_string=params).status_code, 401)
+        for invalid in ({"machine": "UNIT-PC"}, {"machine": ""}, {"componentType": "plugin"}):
+            response = self.client.get(ADMIN_PATH, headers=self.history_headers, query_string={**params, **invalid})
+            self.assertEqual(response.status_code, 400)
+        stamp = "2026-12-10T07:00:00+00:00"
+        self.record_request(device, stamp, client_version="1.4.18.186", report_ip="192.0.2.1")
+        self.record_request(device, stamp, client_version="1.4.18.186", report_ip="192.0.2.2", status=304)
+        self.record_request("b" * 64, stamp, client_version="1.2.3", report_ip="192.0.2.3")
+        self.record_request(device, stamp, component="plugin", client_version="1.4.18.186")
+        self.record_request(device, stamp, kind="full")
+        self.assertEqual(self.submit(self.event()).status_code, 200)
+
+        # Installation clocks can lag the server. Accept the most recently received version, even if lower.
+        clock.now.return_value = datetime(2026, 12, 10, 8, tzinfo=timezone.utc)
+        upgrade = self.event(toVersion="1.4.18.187", updatedAt="2026-12-10T09:00:00Z")
+        first = str(uuid4())
+        self.assertEqual(self.submit_install(first, upgrade, address="192.0.2.4").status_code, 200)
+        clock.now.return_value = datetime(2026, 12, 10, 8, 1, tzinfo=timezone.utc)
+        downgrade = self.event(fromVersion="1.4.18.187", toVersion="1.4.18.125")
+        plugin = self.event(componentType="plugin", componentId="Fixture.Plugin")
+        self.assertEqual(self.submit_install(str(uuid4()), downgrade, plugin, address="192.0.2.5").status_code, 200)
+        clock.now.return_value = datetime(2026, 12, 10, 8, 2, tzinfo=timezone.utc)
+        self.assertEqual(self.submit_install(first, upgrade, address="192.0.2.6").status_code, 200)
+        [overview] = self.query(DEVICES_PATH, machine=device, includeUpdateSource="true")["items"]
+        self.assertEqual(overview["installedAppVersionAfterReport"], "1.4.18.125")
+        first_page, second_page = (self.query(**params, page=page) for page in (1, 2))
+        self.assertEqual(first_page["total"], 4)
+        self.assertEqual([(item["kind"], item["version"], item["reportIp"]) for item in
+                          first_page["items"] + second_page["items"]], [
+            ("installed", "1.4.18.125", "192.0.2.5"), ("installed", "1.4.18.187", "192.0.2.4"),
+            ("check", "1.4.18.186", "192.0.2.2"), ("check", "1.4.18.186", "192.0.2.1"),
+        ])
+        self.assertEqual(first_page["items"][0]["recordedAt"], "2026-12-10T08:01:00.0000000Z")
+        self.assertEqual(first_page["items"][0]["timeSource"], "received")
+        self.assertEqual(first_page["items"][0]["reportLocation"], "中国 · 北京市")
+        self.assertEqual(second_page["items"][0]["reportLocation"], "中国 · 上海市")
+        self.assertEqual(self.query(**params, before=stamp)["total"], 2)
+        self.assertEqual(self.query(**params, page=3)["items"], [])
+
+    @patch("db.repositories.update_requests.lookup_update_ip_location", return_value="中国 · 上海市")
+    def test_missing_baseline_ip_shows_separate_latest_check_without_rewriting_history(self, _lookup):
+        device_id = "a" * 64
+        version = "1.4.18.108"
+        self.record_request(device_id, "2026-12-11T07:59:50+00:00", client_version=version)
+        self.record_request(device_id, "2026-12-24T09:40:48+00:00", client_version=version, report_ip="192.0.2.1")
+        self.record_request(device_id, "2026-12-25T09:40:48+00:00", client_version=version, report_ip="192.0.2.2", status=304)
+        self.record_request(device_id, "2026-12-25T09:41:00+00:00", component="plugin", client_version=version)
+        self.record_request("b" * 64, "2026-12-25T09:42:00+00:00", client_version=version, report_ip="192.0.2.3")
+        [item] = self.query(DEVICES_PATH, machine=device_id, includeUpdateSource="true")["items"]
+        self.assertEqual(item["latestUpdateSource"], {
+            "kind": "baseline", "updatedAt": "2026-12-11T07:59:50.0000000Z", "reportIp": None, "reportLocation": None,
+        })
+        self.assertEqual(item["fallbackCheckSource"], {
+            "requestedAt": "2026-12-25T09:40:48+00:00", "reportIp": "192.0.2.2", "reportLocation": "中国 · 上海市",
+        })
+        [baseline] = self.query(view="timeline", machine=device_id)["items"]
+        self.assertIsNone(baseline["reportIp"])
+        self.assertEqual(baseline["firstReportedAt"], "2026-12-11T07:59:50+00:00")
 
     def test_device_source_matches_latest_change_even_after_other_checks_or_downloads(self):
         device_id = hashlib.sha256(DEVICE_KEY.encode()).hexdigest()
@@ -250,6 +348,8 @@ class UpdateHistoryTests(unittest.TestCase):
         self.assertEqual(self.submit_install(str(uuid4()), self.event(), address="192.0.2.2").status_code, 200)
         self.record_request(device_id, "2026-12-10T04:10:00+00:00", client_version="1.4.18.80", report_ip="192.0.2.3")
         self.assertEqual(source()["reportIp"], "192.0.2.2")
+        [device] = self.query(DEVICES_PATH, machine=device_id, includeUpdateSource="true")["items"]
+        self.assertIsNone(device["fallbackCheckSource"])
         self.record_request(device_id, "2026-12-10T05:00:00+00:00", client_version="1.4.18.81", report_ip="2001:db8::4")
         self.record_request(device_id, "2026-12-10T05:02:00+00:00", client_version="1.4.18.81", report_ip="192.0.2.5")
         self.record_request(device_id, "2026-12-10T06:00:00+00:00", client_version="1.4.18.82", status=503)
@@ -418,6 +518,7 @@ class UpdateHistoryTests(unittest.TestCase):
                 })
                 self.assertEqual(check.status_code, 200)
                 self.assertEqual(self.submit(self.event(), machine=name, key=key).status_code, 200)
+                self.assertTrue(self.ctx.access_recorder.flush())
                 for path in (ADMIN_PATH, REQUESTS_PATH):
                     response = self.client.get(
                         path, query_string={"machine": name, "page": "", "pageSize": ""}, headers=self.history_headers,
@@ -442,6 +543,7 @@ class UpdateHistoryTests(unittest.TestCase):
                 for path in (ADMIN_PATH, REQUESTS_PATH):
                     response = self.client.get(path, query_string={"machine": name}, headers=self.history_headers)
                     self.assertEqual(response.status_code, 400)
+        self.assertTrue(self.ctx.access_recorder.flush())
         by_id = self.client.get(REQUESTS_PATH, query_string={"machine": device}, headers=self.history_headers)
         self.assertEqual(by_id.status_code, 200)
         self.assertEqual(by_id.json["total"], 2)
@@ -934,9 +1036,10 @@ class UpdateHistoryTests(unittest.TestCase):
         self.assertEqual(self.submit_install(str(uuid4()), self.event()).status_code, 200)
         self.record_request(device_id, "2026-12-10T01:08:00+00:00", client_version="1.4.18.79", report_ip="198.51.100.1")
         with closing(self.ctx.get_db()) as db, db:
-            self.assertEqual(read_schema_version(db), 31)
+            self.assertEqual(read_schema_version(db), CURRENT_SCHEMA_VERSION)
             db.execute("DROP TABLE update_history")
             db.execute("DROP TABLE update_history_submit_rate_limits")
+            db.execute("ALTER TABLE update_install_history DROP COLUMN received_at")
             for table in ("update_install_history", "update_request_log"):
                 db.execute(f"ALTER TABLE {table} DROP COLUMN report_location")
                 db.execute(f"ALTER TABLE {table} DROP COLUMN report_ip")
@@ -953,8 +1056,14 @@ class UpdateHistoryTests(unittest.TestCase):
         self.assertEqual(observed["kind"], "observed")
         self.assertIsNone(observed["reportIp"])
         self.assertIsNone(observed["reportLocation"])
+        old_install, old_check = self.query(view="versions", machine=device_id)["items"]
+        self.assertEqual(old_install["recordedAt"], installed["completedAt"])
+        self.assertEqual(old_install["timeSource"], "completed")
+        self.assertIsNone(old_check["reportIp"])
+        [device] = self.query(DEVICES_PATH, machine=device_id, includeUpdateSource="true")["items"]
+        self.assertEqual(device["installedAppVersionAfterReport"], old_install["version"])
         with closing(self.ctx.get_db()) as db:
-            self.assertEqual(read_schema_version(db), 31)
+            self.assertEqual(read_schema_version(db), CURRENT_SCHEMA_VERSION)
             self.assertEqual(db.execute("SELECT plugin_id FROM download_log").fetchone()[0], "legacy")
 
         self.assertEqual(self.client.get("/api/health").json["status"], "ok")

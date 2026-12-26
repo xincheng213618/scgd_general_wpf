@@ -67,7 +67,7 @@ public static class CalibrationJsonFileStore
             WriteNew(temporary, json, source.Encoding);
             // Recheck path identity immediately before replacing (another editor may replace it).
             if (Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(source.Path))) != source.Hash) throw new IOException("源校正文件已被替换，请重新加载后保存。");
-            File.Replace(temporary, source.Path, backup);
+            CalibrationFileWriter.Replace(temporary, source.Path, backup);
             var result = Load(source.Path);
             result.LastBackupPath = backup;
             return result;

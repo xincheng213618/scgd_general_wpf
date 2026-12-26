@@ -252,7 +252,7 @@ public sealed class LocalSmuNode : LocalDeviceFlowNodeBase, IRepeatParameterNode
                 action.Data["LocalSmu"] = capture; action.Data.Remove("SMUResult");
             }
             if (capture.IsScan) { action.Data["LocalSmuScan"] = capture; action.Data["SMUScanResult"] = LocalSmuResultService.Response(capture, advancedId); }
-            run.Device.PublishLocalSmu(capture, advancedId, resultDatabase);
+            run.Device.PublishLocalSmu(capture, advancedId);
             if (capture.IsScan && advancedId > 0) ResultMessageBus.Default.PublishPersisted(ResultRoutes.Smu, ResultKinds.Smu, run.DeviceCode, "Scan",
                 action.SerialNumber, run.NodeId, run.ZIndex, advancedId, LocalSmuResultService.ResultType, resultDatabase);
             var advancedResponse = LocalSmuResultService.Response(capture, advancedId);
@@ -285,7 +285,7 @@ public sealed class LocalSmuNode : LocalDeviceFlowNodeBase, IRepeatParameterNode
         var response = LocalSmuResultService.Response(capture, scanId);
         response["ExecutionMode"] = scan.IsListSweep ? "ListScan" : "LinearScan";
         action.Data["SMUScanResult"] = response;
-        run.Device.PublishLocalSmu(capture, scanId, resultDatabase);
+        run.Device.PublishLocalSmu(capture, scanId);
         if (scanId > 0) ResultMessageBus.Default.PublishPersisted(ResultRoutes.Smu, ResultKinds.Smu, run.DeviceCode, "Scan",
             action.SerialNumber, run.NodeId, run.ZIndex, scanId, LocalSmuResultService.ResultType, resultDatabase);
         owner.StopToken.ThrowIfCancellationRequested();
@@ -301,7 +301,7 @@ public sealed class LocalSmuNode : LocalDeviceFlowNodeBase, IRepeatParameterNode
         action.Data["LocalSmu"] = capture;
         action.Data["SMUResult"] = new SMUResultData((SMUChannelType)(int)capture.Parameters.Channel,
             capture.V, capture.I, id, LocalSmuResultService.ResultType);
-        if (publishView) run.Device.PublishLocalSmu(capture, id, resultDatabase);
+        if (publishView) run.Device.PublishLocalSmu(capture, id);
         if (id > 0) ResultMessageBus.Default.PublishPersisted(ResultRoutes.Smu, ResultKinds.Smu, run.DeviceCode, "StepData",
             action.SerialNumber, run.NodeId, run.ZIndex, id, LocalSmuResultService.ResultType, resultDatabase);
         return id;

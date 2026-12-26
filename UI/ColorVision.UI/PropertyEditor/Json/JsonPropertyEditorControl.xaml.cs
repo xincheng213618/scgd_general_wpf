@@ -262,14 +262,14 @@ public partial class JsonPropertyEditorControl : UserControl
             {
                 JToken replacement;
                 if (tokenType == JTokenType.String) replacement = new JValue(box.Text);
-                else if (tokenType == JTokenType.Integer)
+                else if (tokenType == JTokenType.Integer && BigInteger.TryParse(box.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer))
                 {
-                    if (!BigInteger.TryParse(box.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer))
-                        throw new FormatException("请输入整数。");
                     replacement = integer >= long.MinValue && integer <= long.MaxValue ? new JValue((long)integer) : new JValue(integer);
                 }
-                else if (tokenType == JTokenType.Float)
+                else if (tokenType is JTokenType.Integer or JTokenType.Float)
                 {
+                    if (tokenType == JTokenType.Integer && schema?.AllowsFractionalInput != true)
+                        throw new FormatException("请输入整数。");
                     if (!double.TryParse(box.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) || !double.IsFinite(number))
                         throw new FormatException("请输入有效数字（小数点使用 .）。");
                     replacement = new JValue(number);

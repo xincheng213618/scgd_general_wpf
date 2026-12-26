@@ -2,6 +2,7 @@ using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Black;
 using ProjectARVRPro.Process.W255;
@@ -154,7 +155,7 @@ public sealed class BlackProcessTests
         Assert.Null(ctx.ObjectiveTestResult.BlackTestResult);
         Assert.Equal("Black_2", Assert.Single(ctx.ObjectiveTestResult.BlackTestResults).Key);
         Assert.False(await process.ExecuteFailure(ctx));
-        Assert.DoesNotContain("\"BlackTestResults\"", JsonConvert.SerializeObject(ctx.ObjectiveTestResult));
+        Assert.False(Assert.IsType<JObject>(JObject.FromObject(ctx.ObjectiveTestResult)["BlackTestResults"]).HasValues);
     }
 
     [Theory]

@@ -307,7 +307,7 @@ namespace ColorVision.Copilot
                     && !CopilotToolIntentPolicy.IsReadOnlyMode(request.Mode)
                     && tool.Capability.RequiresNativeApproval
                     && (noWorkspace
-                        ? !request.WritableLocalRootPaths.Any() && !request.WritableLocalFilePaths.Any()
+                        ? request.WritableLocalRootPaths.Count == 0 && request.WritableLocalFilePaths.Count == 0
                         : IsWriteScopeContainedByWorkspace(request, currentWorkspacePath));
             }
             if (string.IsNullOrWhiteSpace(currentWorkspacePath)

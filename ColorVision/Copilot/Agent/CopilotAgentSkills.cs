@@ -273,13 +273,6 @@ namespace ColorVision.Copilot
             Source?.Dispose();
         }
 
-        internal static IReadOnlyList<AgentSkill> SelectPreferredSkills(
-            IReadOnlyList<AgentSkill> discovered,
-            CopilotAgentSkillReference? preferredReference)
-        {
-            return SelectPreferredSkills(discovered, preferredReference, ResolveSkillFilePath);
-        }
-
         internal static IReadOnlyList<AgentSkill> FilterTrustedFileSkills(
             IReadOnlyList<AgentSkill> discovered,
             IReadOnlyList<string> trustedSearchPaths)
@@ -316,13 +309,11 @@ namespace ColorVision.Copilot
                     out _);
         }
 
-        internal static IReadOnlyList<AgentSkill> SelectPreferredSkills(
+        private static IReadOnlyList<AgentSkill> SelectPreferredSkills(
             IReadOnlyList<AgentSkill> discovered,
-            CopilotAgentSkillReference? preferredReference,
-            Func<AgentSkill, string?> skillFilePathResolver)
+            CopilotAgentSkillReference? preferredReference)
         {
             ArgumentNullException.ThrowIfNull(discovered);
-            ArgumentNullException.ThrowIfNull(skillFilePathResolver);
 
             var selected = new List<AgentSkill>();
             var handledNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -339,7 +330,7 @@ namespace ColorVision.Copilot
                     preferred = discovered.FirstOrDefault(candidate =>
                         preferredReference.Matches(
                             candidate.Frontmatter.Name,
-                            skillFilePathResolver(candidate)));
+                            ResolveSkillFilePath(candidate)));
                 }
                 selected.Add(preferred ?? skill);
             }

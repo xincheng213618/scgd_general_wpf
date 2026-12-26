@@ -20,7 +20,7 @@ namespace ColorVision.UI.HotKey
                     List<HotkeySetting> requested = ValidateSettings(settings, errors);
                     if (errors.Count > 0) return new(errors);
                     if (requested.Count == 0) return new();
-                    HotKeyConfig? oldConfig = save ? CloneConfiguration(_getConfig()) : null;
+                    HotKeyConfig? oldConfig = save ? CloneConfiguration(HotKeyConfig.Instance) : null;
                     HotKeyConfig? candidate = save ? BuildCandidateConfiguration(requested) : null;
                     foreach (HotkeySetting setting in requested)
                     {
@@ -44,7 +44,7 @@ namespace ColorVision.UI.HotKey
                     if (errors.Count > 0) return new(errors, RestoreRuntime(oldRuntime));
                     if (!save) return new();
 
-                    HotkeyPersistenceAttempt persistence = _persist(candidate!, () => PublishConfiguration(candidate!));
+                    HotkeyPersistenceAttempt persistence = PersistConfiguration(candidate!, () => PublishConfiguration(candidate!));
                     if (persistence.Status == ConfigSavePublicationStatus.PersistedAndPublished) return new();
                     errors.Add(new("", persistence.Error ?? "快捷键设置未能完整保存。"));
                     if (persistence.Status == ConfigSavePublicationStatus.NotPersisted)
@@ -54,7 +54,7 @@ namespace ColorVision.UI.HotKey
                     // before restoring old runtime bindings, and expose compensation failures.
                     var restoreErrors = new List<HotkeyOperationError>();
                     HotkeyPersistenceAttempt compensation;
-                    try { compensation = _persist(oldConfig!, () => PublishConfiguration(oldConfig!)); }
+                    try { compensation = PersistConfiguration(oldConfig!, () => PublishConfiguration(oldConfig!)); }
                     catch (Exception exception)
                     {
                         compensation = new(ConfigSavePublicationStatus.NotPersisted, exception.GetBaseException().Message);
@@ -158,7 +158,7 @@ namespace ColorVision.UI.HotKey
         private HotKeyConfig BuildCandidateConfiguration(IReadOnlyList<HotkeySetting> requested)
         {
             var changedIds = requested.Select(item => item.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var items = _getConfig().Hotkeys.Where(setting =>
+            var items = HotKeyConfig.Instance.Hotkeys.Where(setting =>
             {
                 if (!string.IsNullOrWhiteSpace(setting.Id)) return !changedIds.Contains(setting.Id);
                 HotKeys? matched = Find(HotKeys, _hotkeysById, setting);
@@ -182,7 +182,7 @@ namespace ColorVision.UI.HotKey
             Hotkeys = new ObservableCollection<HotkeySetting>(config.Hotkeys.Select(CloneSetting))
         };
 
-        private void PublishConfiguration(HotKeyConfig candidate) => _getConfig().Hotkeys = CloneConfiguration(candidate).Hotkeys;
+        private void PublishConfiguration(HotKeyConfig candidate) => HotKeyConfig.Instance.Hotkeys = CloneConfiguration(candidate).Hotkeys;
 
         private static HotkeyPersistenceAttempt PersistConfiguration(HotKeyConfig candidate, Action publish)
         {

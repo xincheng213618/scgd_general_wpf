@@ -3,12 +3,14 @@
 using ColorVision.Common.MVVM;
 using LocalizedText = global::ColorVision.Engine.EngineLocalization;
 using ColorVision.Engine.Services.Devices.Spectrum.Dao;
+using ColorVision.Engine.Services.Results;
 using cvColorVision;
 using Newtonsoft.Json;
 using ScottPlot.Plottables;
 using System;
 using ColorVision.Engine.Services.Devices.Spectrum.Local;
 using Newtonsoft.Json.Linq;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
@@ -49,7 +51,38 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
         public string? Batch { get; set; }
         public int? BatchID { get; set; }
 
-        public ObservableCollection<SpectralData> SpectralDatas { get; set; } = new ObservableCollection<SpectralData>();
+        [Browsable(false), JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+        public string? Failure { get; private set; }
+
+        // The history grid and the chart use the original samples. Only IVL and older
+        // consumers need one object for each displayed wavelength.
+        private ObservableCollection<SpectralData>? spectralDatas;
+        private IEnumerable<SpectralData>? pendingSamples;
+        public ObservableCollection<SpectralData> SpectralDatas
+        {
+            get
+            {
+                if (spectralDatas == null)
+                {
+                    spectralDatas = pendingSamples == null ? [] : new(pendingSamples);
+                    pendingSamples = null;
+                }
+                return spectralDatas;
+            }
+            set { spectralDatas = value; pendingSamples = null; }
+        }
+
+        private static IEnumerable<SpectralData> DisplaySamples(float[] samples, int length, float start, float interval, float scale)
+        {
+            int step = Math.Max(1, (int)Math.Round(1d / interval));
+            for (int i = 0; i < length; i += step)
+                yield return new SpectralData
+                {
+                    Wavelength = start + i * interval,
+                    RelativeSpectrum = samples[i] > 0 ? samples[i] : 0,
+                    AbsoluteSpectrum = samples[i] * scale
+                };
+        }
 
         internal int SpectrumRevision { get; private set; }
 
@@ -133,6 +166,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
 
         public SpectrumRawExportRecord CreateRawExportRecord(bool fluxMode)
         {
+            if (NeedsHistoryDetails) throw new InvalidOperationException(HistoryDetailError ?? LocalizedText.Get("等待加载光谱"));
             bool capturedFlux = AcquisitionFluxMode ?? fluxMode;
             return rawSpectrum with
             {
@@ -148,18 +182,23 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
 
         public void Gen() => Gen(GetMinimumLuminance());
 
-        private void Gen(double? minimumLuminance)
+        private void SetPhotometry(double? minimumLuminance)
+        {
+            IP = RoundedIpPercent.ToString() + "%";
+            float safeLuminance = minimumLuminance is double minimum && fPh < minimum ? (float)minimum : fPh;
+            Lv = safeLuminance.ToString();
+        }
+
+        private void Gen(double? minimumLuminance, bool fromStorage = false)
         {
             CaptureStoredSpectrum();
             try
             {
                 SpectrumRevision++;
                 legacyRelative = legacyAbsolute = null;
-                IP = Math.Round(fIp / 65535 * 100, 2).ToString() + "%";
-                float safeLuminance = minimumLuminance is double minimum && fPh < minimum ? (float)minimum : fPh;
-                Lv = safeLuminance.ToString();
-
-                SpectralDatas.Clear();
+                SetPhotometry(minimumLuminance);
+                pendingSamples = null;
+                spectralDatas?.Clear();
                 if (fPL == null || fPL.Length == 0)
                 {
                     Blue = "0";
@@ -172,18 +211,14 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
                     fSpect1 = 380; fSpect2 = 780; fInterval = fPL.Length >= 4001 ? 0.1f : 1f;
                 }
                 int length = (int)Math.Min(fPL.Length, Math.Round((fSpect2 - fSpect1) / (double)fInterval) + 1);
-                fPL = fPL.Take(length).ToArray();
+                if (!fromStorage || fPL.Length != length) fPL = fPL.Take(length).ToArray();
                 generatedSpectrum = fPL;
                 UpdateRenderingMetrics();
-                int step = Math.Max(1, (int)Math.Round(1d / fInterval));
-                for (int i = 0; i < length; i += step)
-                {
-                    SpectralData SpectralData = new();
-                    SpectralData.Wavelength = fSpect1 + i * fInterval;
-                    SpectralData.RelativeSpectrum = fPL[i] > 0 ? fPL[i] : 0;
-                    SpectralData.AbsoluteSpectrum = fPL[i] * fPlambda;
-                    SpectralDatas.Add(SpectralData);
-                }
+                if (fromStorage && spectralDatas == null && rawSpectrum.Samples.Length >= length)
+                    pendingSamples = DisplaySamples(rawSpectrum.Samples, length, fSpect1, fInterval, fPlambda);
+                else
+                    foreach (var sample in DisplaySamples(fPL, length, fSpect1, fInterval, fPlambda))
+                        SpectralDatas.Add(sample);
 
                 Blue = SpectrumBlueLight.CalculatePercent(fPL, fSpect1, fInterval).ToString();
             }
@@ -209,7 +244,9 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
         public SpectrumColorRenderingResult ColorRendering { get; private set; } = new();
         [Browsable(false), JsonIgnore]
         public double?[] RenderingIndices { get; private set; } = new double?[15];
-        public string RenderingStatusText => LocalizedText.Get(ColorRendering.Status switch
+        public string RenderingStatusText => Failure ?? HistoryDetailError ?? (NeedsHistoryDetails
+            ? LocalizedText.Get("等待加载光谱")
+            : LocalizedText.Get(ColorRendering.Status switch
         {
             ColorRenderingStatus.Valid => "有效（CIE 13.3；R15 为扩展色样）",
             ColorRenderingStatus.InsufficientWavelengthRange => "显色性不可用：光谱未覆盖 380–780 nm",
@@ -217,7 +254,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             ColorRenderingStatus.UnsupportedColorTemperature => "显色性不可用：色温超出计算范围",
             ColorRenderingStatus.FarFromReference => "显色性不可用：与参考光源色度距离超过 0.0054",
             _ => "显色性不可用：光谱为空、全零、负值或非有限值"
-        });
+        }));
 
         internal static double? GetMinimumLuminance()
         {
@@ -304,7 +341,88 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
 
         public ViewResultSpectrum(SpectumResultEntity item) : this(item, GetMinimumLuminance()) { }
 
-        internal ViewResultSpectrum(SpectumResultEntity item, double? minimumLuminance, SpectrumMeasurementFileRoots? fileRoots = null)
+        internal bool NeedsHistoryDetails { get; private set; }
+        internal string? HistoryDetailError { get; private set; }
+
+        internal static ViewResultSpectrum CreateHistoryRow(SpectumResultEntity item, double? minimumLuminance,
+            SpectrumMeasurementFileRoots? fileRoots, string? failure = null)
+        {
+            if (failure == null && item.ResultCode is null or 0)
+                return new ViewResultSpectrum(item, minimumLuminance, fileRoots);
+
+            return CreateHistorySummary(item, minimumLuminance, failure);
+        }
+
+        internal static ViewResultSpectrum CreateHistorySummary(SpectumResultEntity item, double? minimumLuminance, string? failure = null)
+        {
+            var result = new ViewResultSpectrum { Blue = "…", fPL = [] };
+            result.SetStoredValues(item);
+            result.Failure = failure ?? MeasurementFailure.Describe(item.ResultCode);
+            if (result.Failure != null)
+            {
+                // Failed acquisitions can have a master row without usable samples or a spectrum file.
+                result.fRi = [];
+                result.Blue = result.IP = result.Lv = "—";
+                return result;
+            }
+            result.NeedsHistoryDetails = true;
+            result.SetPhotometry(minimumLuminance);
+            result.ComputeExcitationPurity();
+            return result;
+        }
+
+        internal void SetHistoryDetailError(string message)
+        {
+            HistoryDetailError = message;
+            Blue = "—";
+            OnPropertyChanged(nameof(RenderingStatusText));
+            OnPropertyChanged(nameof(Blue));
+        }
+
+        // Keep the bound row and its selection. Publish the completed snapshot on the UI thread.
+        internal void ApplyHistoryDetails(ViewResultSpectrum detail)
+        {
+            fPL = generatedSpectrum = detail.fPL;
+            rawSpectrum = detail.rawSpectrum;
+            if (spectralDatas == null)
+            {
+                pendingSamples = detail.pendingSamples;
+                spectralDatas = detail.spectralDatas;
+            }
+            else
+            {
+                spectralDatas.Clear();
+                foreach (var sample in detail.SpectralDatas) spectralDatas.Add(sample);
+            }
+            SpectrumRevision++;
+            fSpect1 = detail.fSpect1;
+            fSpect2 = detail.fSpect2;
+            fInterval = detail.fInterval;
+            fPlambda = detail.fPlambda;
+            AcquisitionParametersJson = detail.AcquisitionParametersJson;
+            LuminousEfficacy = detail.LuminousEfficacy;
+            Blue = detail.Blue;
+            ColorRendering = detail.ColorRendering;
+            RenderingIndices = detail.RenderingIndices;
+            fRa = detail.fRa;
+            fRi = detail.fRi;
+            fLav = detail.fLav;
+            fCIEx = detail.fCIEx;
+            fCIEy = detail.fCIEy;
+            fCIEz = detail.fCIEz;
+            fu_2015 = detail.fu_2015;
+            fv_2015 = detail.fv_2015;
+            fx_2015 = detail.fx_2015;
+            fy_2015 = detail.fy_2015;
+            fCIEx_2015 = detail.fCIEx_2015;
+            fCIEy_2015 = detail.fCIEy_2015;
+            fCIEz_2015 = detail.fCIEz_2015;
+            HistoryDetailError = null;
+            NeedsHistoryDetails = false;
+            OnPropertyChanged(string.Empty);
+        }
+
+        private void SetStoredValues(SpectumResultEntity item)
         {
             Id = item.Id;
             BatchID = item.BatchId;
@@ -314,11 +432,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             IntTime = item.IntTime;
             AcquisitionFluxMode = item.DataType;
             AcquisitionDeviceCode = item.DeviceCode;
-            AcquisitionParametersJson = JsonConvert.SerializeObject(new
-            {
-                item.IntTime, item.iAveNum, item.AutoIntegration, item.AutoInitDark, item.SelfAdaptionInitDark,
-                item.AFactor, StoredParameters = item.Params
-            });
             fx = item.fx ?? 0;
             fy = item.fy ?? 0;
             fu = item.fu ?? 0;
@@ -334,7 +447,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             fRR = item.fRR ?? 0;
             fGR = item.fGR ?? 0;
             fBR = item.fBR ?? 0;
-            fIp = item.fIp ?? 0;
+            _peakAd = item.fIp;
             fPh = item.fPh ?? 0;
             fPhe = item.fPhe ?? 0;
             fPlambda = item.fPlambda ?? 0;
@@ -346,6 +459,17 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             Eqe = item.Eqe;
             LuminousFlux = item.LuminousFlux;
             RadiantFlux = item.RadiantFlux;
+            LuminousEfficacy = item.LuminousEfficacy;
+        }
+
+        internal ViewResultSpectrum(SpectumResultEntity item, double? minimumLuminance, SpectrumMeasurementFileRoots? fileRoots = null)
+        {
+            SetStoredValues(item);
+            AcquisitionParametersJson = JsonConvert.SerializeObject(new
+            {
+                item.IntTime, item.iAveNum, item.AutoIntegration, item.AutoInitDark, item.SelfAdaptionInitDark,
+                item.AFactor, StoredParameters = item.Params
+            });
             LuminousEfficacy = ReadLuminousEfficacy(item);
             fPL = SpectrumResultFiles.ReadSamples(item, fileRoots);
 
@@ -366,11 +490,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             fCIEy_2015 = cieData.fCIEy_2015;
             fCIEz_2015 = cieData.fCIEz_2015;
 
-            Gen(minimumLuminance);
-
-            RelayCommand relayCommand = new RelayCommand(a => CalculateEqe());
-            //ContextMenu = new ContextMenu();
-            //ContextMenu.Items.Add(new MenuItem() { Header ="计算EQE",Command = relayCommand });
+            Gen(minimumLuminance, fromStorage: true);
         }
 
         private static double? ReadLuminousEfficacy(SpectumResultEntity item)
@@ -504,6 +624,10 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
         /// IP
         /// </summary>
         public string IP { get; set; }
+
+        // Use the displayed precision for threshold comparisons. A missing peak is distinct from a measured zero.
+        private double RoundedIpPercent => Math.Round(fIp / 65535 * 100, 2);
+        internal double? IpPercent => Failure == null && _peakAd.HasValue && float.IsFinite(fIp) ? RoundedIpPercent : null;
         /// <summary>
         /// 亮度Lv(cd/m2)
         /// </summary>
@@ -570,7 +694,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
         /// <summary>
         /// 峰值AD
         /// </summary>
-        public float fIp { get; set; }
+        public float fIp { get => _peakAd ?? 0; set => _peakAd = value; }
+        private float? _peakAd;
         /// <summary>
         /// 光度值
         /// </summary>

@@ -1,183 +1,344 @@
-using ColorVision.Algorithms;
-using ColorVision.Core;
+using ColorVision.Engine.Services.Devices.Algorithm.Local;
 using ColorVision.ImageEditor;
-using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Algorithms.Evidence;
-using ColorVision.ImageEditor.EditorTools.Algorithms;
-using ColorVision.Rbac.CloudDrive;
-using ColorVision.UI;
-using ColorVision.UI.PropertyEditor;
+using ColorVision.Themes;
 using Microsoft.Win32;
 using System.ComponentModel;
 using System.IO;
-using System.Text;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media.Imaging;
 
 namespace ProjectARVRPro.AlgorithmEvidence;
 
 public partial class AlgorithmEvidenceWindow : Window
 {
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
-    private readonly IReadOnlyList<ProjectARVRReuslt> _records;
-    private readonly int? _initialRecordId;
-    private readonly IReadOnlyList<ImageEvidenceAlgorithm>? _customAlgorithms;
-    private RgbCrossRegistrationParameters _crossParameters = new();
-    private readonly GridDistortionOptions _distortionOptions = new();
-    private readonly EvidenceSearchRegion _crossRegion = new();
-    private readonly CancellationTokenSource _closing = new();
-    private readonly List<JsonElement> _reports = [];
-    private readonly Dictionary<ImageEvidenceObservation, IDisposable> _overlays = [];
-    private readonly HashSet<ProjectARVRReuslt> _skipped = [];
-    private readonly HashSet<string> _skippedFiles = new(StringComparer.OrdinalIgnoreCase);
-    private IReadOnlyList<string> _localPaths = [];
-    private string? _currentSourcePath;
-    private IReadOnlyList<ProjectARVRReuslt> _sources = [];
-    private IReadOnlyList<ImageEvidenceObservation> _observations = [];
+    private readonly EvidenceSource[] _history;
+    private readonly Dictionary<EvidenceCategory, EvidenceSource[]> _categories;
+    private EvidenceSource[]? _modelScope;
+    private readonly EvidenceSource? _initial;
+    private EvidenceSource[] _local = [], _matching = [], _sources = [];
+    private EvidenceSource? _current;
+    private EvidenceFile? _file;
+    private long _imageRevision;
     private int _index = -1;
-    private double _overlayZoom = double.NaN;
-    private bool _initialized, _busy, _closed;
+    private bool _initialized, _syncing, _closed;
+    private CancellationTokenSource? _browse, _validation;
+    private bool IsLocalSelection => SourceFilter.SelectedIndex == 2;
+    private bool CanFilter => _initialized && !_syncing && !_closed && _validation == null;
+    private bool HasImage => _file != null && EvidenceImage.IsCurrentImageRevision(_imageRevision)
+        && EvidenceImage.ViewBitmapSource != null && string.Equals(_file.Path, EvidenceImage.Config.FilePath, StringComparison.OrdinalIgnoreCase);
+    internal string? CurrentSourcePath => HasImage && _file!.LastWriteTicks.HasValue && EvidenceFile.Find(_file.Path) == _file ? _file.Path : null;
 
     public AlgorithmEvidenceWindow(IEnumerable<ProjectARVRReuslt> records, int? initialRecordId = null,
         IReadOnlyList<ImageEvidenceAlgorithm>? algorithms = null)
     {
-        _records = records.ToArray();
-        _initialRecordId = initialRecordId;
+        _history = records.Select(record => new EvidenceSource(record)).ToArray();
+        _categories = Enum.GetValues<EvidenceCategory>().ToDictionary(category => category,
+            category => _history.Where(row => ArvrEvidenceImages.Matches(row.Record!, category)).ToArray());
+        _initial = _history.FirstOrDefault(source => source.Record!.Id == initialRecordId);
         _customAlgorithms = algorithms;
         InitializeComponent();
-        // Keep toolbar, Ctrl+O and context-menu opening within the evidence source lifecycle.
+        Width = Math.Min(Width, SystemParameters.WorkArea.Width);
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         CommandManager.AddPreviewExecutedHandler(this, ImageOpen_PreviewExecuted);
-        ColorVision.Themes.ThemeManagerExtensions.ApplyCaption(this);
+        this.ApplyCaption();
+        var themes = ThemeManager.Current;
+        SetStatusColors(themes.CurrentUITheme);
+        themes.CurrentUIThemeChanged += SetStatusColors;
+        Closed += (_, _) => themes.CurrentUIThemeChanged -= SetStatusColors;
+        EvidenceImage.Config.IsToolBarAlVisible = false;
+        SetImageToolsVisible(false);
         EvidenceImage.EditorContext.DrawEditorContext.Zoombox.ContentMatrixChanged += OverlayZoomChanged;
+        EvidenceImage.ClearImageEventHandler += ImageCleared;
+        AlgorithmCategory.ItemsSource = _categories.Select(pair =>
+        {
+            string name = DisplayText.Get(pair.Key switch
+            {
+                EvidenceCategory.LuminousArea => "发光区",
+                EvidenceCategory.RgbCross => "十字 RGB",
+                _ => "点阵畸变"
+            });
+            int count = pair.Value.Count(row => row.IsError);
+            return new { Category = pair.Key, Name = name, ErrorLabel = DisplayText.Format($"报错 {count}"), ShowErrors = count > 0,
+                Hint = DisplayText.Format($"当前查询 · {name} {pair.Value.Length} 条，报错 {count} 条") };
+        }).ToArray();
+        AlgorithmCategory.SelectedIndex = 0;
         if (algorithms == null)
         {
-            ServerAaLibrary.Text = ServerAaEvidenceSettings.FindLibrary();
+            _serviceLibrary = ServiceAlgorithmLocator.FindInstalled(includeDevelopmentService: true);
             ServerAaParameters.ItemsSource = ServerAaEvidenceSettings.ReadParameters();
             ServerAaParameters.SelectedIndex = 0;
-            ServerDistortionLibrary.Text = ServerAaLibrary.Text;
             ServerDistortionParameters.ItemsSource = ServerDistortionEvidenceSettings.ReadParameters();
             ServerDistortionParameters.SelectedIndex = 0;
-            if (_records.FirstOrDefault(record => record.Id == initialRecordId) is { } selected)
-            {
-                if (ArvrEvidenceImages.Matches(selected, EvidenceCategory.RgbCross)) AlgorithmCategory.SelectedIndex = 1;
-                else if (ArvrEvidenceImages.Matches(selected, EvidenceCategory.Distortion)) AlgorithmCategory.SelectedIndex = 2;
-            }
+            var selected = _initial ?? _history.FirstOrDefault(row => _categories.Keys.Any(key => ArvrEvidenceImages.Matches(row.Record!, key)));
+            if (selected?.Record is { } record)
+                AlgorithmCategory.SelectedValue = _categories.Keys.FirstOrDefault(key => ArvrEvidenceImages.Matches(record, key));
         }
         else AlgorithmCategory.Visibility = Visibility.Collapsed;
         ConfigureAlgorithms();
-        if (_records.FirstOrDefault(record => record.Id == initialRecordId) is { } initial && !ArvrEvidenceImages.Matches(initial, Category))
-            SourceFilter.SelectedIndex = 1;
+        if (_history.Length == 0) SourceFilter.SelectedIndex = 2;
+        else if (_initial != null ? !ArvrEvidenceImages.Matches(_initial.Record!, Category)
+            : _categories[Category].Length == 0) SourceFilter.SelectedIndex = 1;
         _initialized = true;
     }
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
-        if (_index < 0 && !_busy) await ResetAsync();
+        if (_current == null && _browse == null) await ResetAsync();
     }
-    private async void SourceFilter_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (_initialized && IsLoaded && !_busy) await ResetAsync();
-    }
-    private EvidenceCategory Category => (EvidenceCategory)Math.Max(0, AlgorithmCategory.SelectedIndex);
+
     private async void AlgorithmCategory_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (!_initialized || _busy) return;
+        if (!CanFilter) return;
+        if (AlgorithmCategory.SelectedIndex < 0)
+        {
+            _syncing = true;
+            AlgorithmCategory.SelectedItem = e.RemovedItems.Count > 0 ? e.RemovedItems[0] : AlgorithmCategory.Items[0];
+            _syncing = false;
+            return;
+        }
         ConfigureAlgorithms();
-        // Keep the filter's meaning consistent when switching from W51 to pattern images.
-        if (SourceFilter.SelectedIndex == 1) SourceFilter.SelectedIndex = 0;
-        else if (IsLoaded) await ResetAsync();
-    }
-    private void ConfigureAlgorithms()
-    {
-        IReadOnlyList<ImageEvidenceAlgorithm> algorithms = _customAlgorithms ?? (Category switch
+        ClearReviews();
+        if (IsLoaded)
         {
-            EvidenceCategory.RgbCross => [RgbCrossEvidenceAlgorithm.Create(_crossParameters, _crossRegion.ToRoi())],
-            EvidenceCategory.Distortion => [GridDistortionEvidenceAlgorithms.CreateLocal(_distortionOptions), ServerDistortionEvidenceAlgorithm.Create("", "{}", "")],
-            _ => [.. LuminousAreaEvidenceAlgorithms.Create(), ServerAaLuminousEvidenceAlgorithm.Create("", "{}", "")]
-        });
-        AlgorithmsList.ItemsSource = algorithms.Select(algorithm => new AlgorithmChoice(algorithm)).ToArray();
-        bool builtIn = _customAlgorithms == null;
-        ServerAaPanel.Visibility = builtIn && Category == EvidenceCategory.LuminousArea ? Visibility.Visible : Visibility.Collapsed;
-        ServerDistortionPanel.Visibility = builtIn && Category == EvidenceCategory.Distortion ? Visibility.Visible : Visibility.Collapsed;
-        PatternPanel.Visibility = builtIn && Category != EvidenceCategory.LuminousArea ? Visibility.Visible : Visibility.Collapsed;
-        CrossRegionButton.Visibility = Category == EvidenceCategory.RgbCross ? Visibility.Visible : Visibility.Collapsed;
-        AlgorithmLegend.Text = Category switch
-        {
-            EvidenceCategory.RgbCross => DisplayText.Get("R/G/B 分色叠图与候选框。点击开始验证后运行。"),
-            EvidenceCategory.Distortion => DisplayText.Get("分别查看本地点阵与服务端旧版的点位和指标；可独立开关叠图。"),
-            _ => DisplayText.Get("红色：RobustV2；蓝色：经典算法；黄色：服务端 AA。点击开始验证后运行。")
-        };
-        RefreshPatternDetails();
-    }
-    private void RefreshPatternDetails() => PatternDetails.Text = Category == EvidenceCategory.RgbCross
-        ? DisplayText.Format($"{_crossParameters.Rows} × {_crossParameters.Columns}；边缘阈值 {_crossParameters.TargetThreshold:G}；搜索：{(_crossRegion.Enabled ? $"({_crossRegion.X}, {_crossRegion.Y}, {_crossRegion.Width}, {_crossRegion.Height})" : DisplayText.Get("整图"))}")
-        : DisplayText.Format($"{_distortionOptions.ExpectedRows} × {_distortionOptions.ExpectedCols}；{DisplayText.Get(_distortionOptions.BrightTarget ? "亮点" : "暗点")}");
-
-    private void ConfigurePattern_Click(object sender, RoutedEventArgs e)
-    {
-        if (Category == EvidenceCategory.RgbCross)
-        {
-            RgbCrossConfigurationWindow editor = new(RgbCrossConfigurationDraft.SerializeParameters(_crossParameters)) { Owner = this };
-            if (editor.ShowDialog() == true && editor.ResultParameters is { } parameters) _crossParameters = parameters;
+            if (!IsLocalSelection) ClearFilters(sourceIndex: 0, keepStatus: true);
+            else if (ReviewFilter.IsChecked == true) ClearFilters();
+            await ResetAsync();
         }
-        else
+    }
+
+    private async void SourceFilter_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!CanFilter || !IsLoaded) return;
+        ClearFilters();
+        await ResetAsync();
+    }
+
+    private void ClearFilters(int? sourceIndex = null, bool keepStatus = false)
+    {
+        _syncing = true;
+        if (sourceIndex.HasValue) SourceFilter.SelectedIndex = sourceIndex.Value;
+        ModelFilter.SelectedIndex = 0;
+        if (!keepStatus || ReviewFilter.IsChecked == true) AllFilter.IsChecked = true;
+        SourceSearch.Clear();
+        _syncing = false;
+    }
+
+    private async void ShowAll_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CanFilter) return;
+        ClearFilters(1);
+        await ResetAsync();
+    }
+
+    private async void ResetFilters_Click(object sender, RoutedEventArgs e)
+    {
+        ClearFilters();
+        await ResetAsync();
+    }
+
+    private async void Filter_Changed(object sender, RoutedEventArgs e)
+    {
+        if (CanFilter && IsLoaded) await ResetAsync();
+    }
+
+    private async void Search_Changed(object sender, TextChangedEventArgs e)
+    {
+        if (CanFilter && IsLoaded) await BrowseAsync(token => ApplyFiltersAsync(token, delayPreview: true));
+    }
+
+    private sealed record ModelChoice(string? Model, string Label);
+    private sealed record IssueChoice(string? AlgorithmId, string Label);
+    private string? IssueId => (IssueFilter.SelectedItem as IssueChoice)?.AlgorithmId;
+    private EvidenceFilter Filter => ErrorFilter.IsChecked == true ? EvidenceFilter.ExecutionError
+        : NgFilter.IsChecked == true ? EvidenceFilter.InspectionNg
+        : ReviewFilter.IsChecked == true ? EvidenceFilter.VerificationError : EvidenceFilter.All;
+
+    internal Task ResetAsync() => BrowseAsync(token => ApplyFiltersAsync(token));
+
+    private async Task ApplyFiltersAsync(CancellationToken token, bool delayPreview = false)
+    {
+        token.ThrowIfCancellationRequested();
+        EvidenceSource[] scope = IsLocalSelection ? _local : SourceFilter.SelectedIndex == 0 ? _categories[Category] : _history;
+        string? model = IsLocalSelection ? null : (ModelFilter.SelectedItem as ModelChoice)?.Model;
+        _syncing = true;
+        try
         {
-            PropertyEditorWindow editor = new(_distortionOptions, PropertyEditorEditMode.Transactional) { Owner = this };
-            editor.Submitting += (_, args) =>
+            ModelFilter.Visibility = ErrorNavigationPanel.Visibility = ErrorFilter.Visibility = NgFilter.Visibility =
+                IsLocalSelection ? Visibility.Collapsed : Visibility.Visible;
+            SearchHint.Text = DisplayText.Get(IsLocalSelection ? "搜索文件名或路径" : "搜索流程名、SN、文件或报错");
+            SearchPanel.Visibility = StatusFilters.Visibility = scope.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            if (!IsLocalSelection && _modelScope != scope)
             {
-                if (((GridDistortionOptions)editor.EditConfig).TryValidate(out string error)) return;
-                args.Cancel = true; args.ErrorMessage = error;
-            };
-            editor.ShowDialog();
+                _modelScope = scope;
+                var names = scope.GroupBy(source => source.Name, StringComparer.OrdinalIgnoreCase)
+                    .Select(group => new { group.Key, Count = group.Count(), Errors = group.Count(source => source.IsError) })
+                    .OrderByDescending(group => group.Errors).ThenBy(group => group.Key, StringComparer.CurrentCultureIgnoreCase)
+                    .Select(group => new ModelChoice(group.Key, DisplayText.Format($"{group.Key}  ·  {group.Count} 条  ·  报错 {group.Errors}")))
+                    .Prepend(new(null, DisplayText.Get("全部流程名称"))).ToArray();
+                ModelFilter.ItemsSource = names;
+                ModelFilter.SelectedItem = names.FirstOrDefault(choice => choice.Model == model) ?? names[0];
+                model = ((ModelChoice)ModelFilter.SelectedItem).Model;
+            }
+            string[] keywords = SourceSearch.Text.Split(' ', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            _matching = scope.Where(row => (model == null || string.Equals(row.Name, model, StringComparison.OrdinalIgnoreCase))
+                && (keywords.Length == 0 || keywords.All(row.Contains))).ToArray();
+            RefreshIssueOptions();
+            var filter = Filter;
+            string? issue = IssueId;
+            _sources = _matching.Where(source => source.Matches(filter, issue)).ToArray();
+            SourcesList.ItemsSource = _sources;
+            NavigationPanel.Visibility = DetailsSplitter.Visibility = _sources.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            RefreshCounts();
+            _index = -1;
         }
-        RefreshPatternDetails();
-    }
-    private void ConfigureCrossRegion_Click(object sender, RoutedEventArgs e)
-    {
-        PropertyEditorWindow editor = new(_crossRegion, PropertyEditorEditMode.Transactional) { Owner = this };
-        editor.Submitting += (_, args) =>
+        finally { _syncing = false; }
+
+        if (_sources.Length == 0)
         {
-            var value = (EvidenceSearchRegion)editor.EditConfig;
-            if (!value.Enabled || value.X >= 0 && value.Y >= 0 && value.Width >= 32 && value.Height >= 32) return;
-            args.Cancel = true; args.ErrorMessage = DisplayText.Get("搜索坐标不得为负，宽高至少为 32 像素。");
-        };
-        editor.ShowDialog();
-        RefreshPatternDetails();
+            ClearSource();
+            string message = IsLocalSelection && _local.Length == 0 ? DisplayText.Get("拖入一张或多张原图")
+                : scope.Length == 0 ? DisplayText.Get("当前查询中没有匹配的流程图像。") : DisplayText.Get("没有符合筛选条件的图像。");
+            EmptyList.Text = IsLocalSelection && _local.Length == 0
+                ? DisplayText.Get("支持 CVRAW、CVCIE、TIFF、PNG、BMP、JPEG 等图像。")
+                : DisplayText.Get("尝试重置筛选或切换图像来源。");
+            ShowPlaceholder(message);
+            StatusText.Text = DisplayText.Get("可拖入或选择多张本地图像。打开和换图不会自动计算或上传。");
+            return;
+        }
+
+        EmptyList.Text = "";
+        int preferred = Array.IndexOf(_sources, _current ?? _initial);
+        if (preferred < 0 && _initial != null) preferred = Array.IndexOf(_sources, _initial);
+        int start = Math.Max(0, preferred);
+        // Update the list immediately, but avoid decoding an image for every keystroke.
+        if (delayPreview) await Task.Delay(180, token);
+        // Keep the selected row when possible, including an earlier usable frame if the tail is missing.
+        for (int n = 0; n < _sources.Length; n++)
+            if (await LoadAsync((start + n) % _sources.Length, token)) return;
+        ShowMissing(start);
     }
-    internal async Task ResetAsync()
+
+    private void RefreshIssueOptions()
     {
-        if (_busy || _closed) return;
-        int selectedLocalIndex = IsLocalSelection ? Math.Max(0, _index) : 0;
-        ClearResults();
-        EvidenceImage.ReleaseImageContent();
-        SourceDetails.Clear();
-        _sources = ArvrEvidenceImages.Select(_records, SourceFilter.SelectedIndex == 0, Category);
-        _index = IsLocalSelection ? Math.Min(selectedLocalIndex, Math.Max(0, _localPaths.Count - 1)) - 1 : _initialRecordId.HasValue
-            ? Math.Max(-1, _sources.ToList().FindIndex(record => record.Id == _initialRecordId.Value) - 1)
-            : -1;
-        UpdateErrorNavigation();
-        await NavigateAsync(1);
+        if (Filter != EvidenceFilter.VerificationError)
+        {
+            IssueFilter.Visibility = Visibility.Collapsed;
+            IssueFilter.ItemsSource = null;
+            return;
+        }
+        string? selected = IssueId;
+        var failed = _matching.Where(row => row.HasVerificationError).ToArray();
+        List<IssueChoice> choices = [new(null, DisplayText.Format($"全部异常 · {failed.Length} 条"))];
+        var counts = failed.SelectMany(row => row.FailedAlgorithms).CountBy(id => id).ToDictionary();
+        // Narrowing a search or picking another model must never widen a retry to unrelated algorithms.
+        if (selected != null) counts.TryAdd(selected, 0);
+        foreach (var (id, count) in counts.OrderByDescending(pair => pair.Value))
+        {
+            string name = id.Length == 0 ? DisplayText.Get("读取或验证失败")
+                : Choices.FirstOrDefault(choice => choice.Algorithm.Id == id)?.Name ?? id;
+            choices.Add(new(id, DisplayText.Format($"{name} · 异常 {count} 条")));
+        }
+        IssueFilter.ItemsSource = choices;
+        IssueFilter.SelectedItem = choices.First(choice => choice.AlgorithmId == selected);
+        IssueFilter.Visibility = counts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private bool IsLocalSelection => SourceFilter.SelectedIndex == 2;
-    private int SourceCount => IsLocalSelection ? _localPaths.Count : _sources.Count;
-    private int SkippedCount => _skipped.Count + _skippedFiles.Count;
-    internal string? CurrentSourcePath => File.Exists(_currentSourcePath)
-        && string.Equals(_currentSourcePath, EvidenceImage.Config.FilePath, StringComparison.OrdinalIgnoreCase) ? _currentSourcePath : null;
-
-    private IReadOnlyList<ResultImageFileCandidate> GetSources(int index) => IsLocalSelection
-        ? File.Exists(_localPaths[index]) ? [new(_localPaths[index], ResultImageFileKind.Original)] : []
-        : ArvrEvidenceImages.GetSources(_sources[index]);
-
-    private void SkipSource(int index)
+    private void RefreshCounts()
     {
-        if (IsLocalSelection) _skippedFiles.Add(_localPaths[index]);
-        else _skipped.Add(_sources[index]);
+        AllFilter.Content = DisplayText.Format($"全部 {_matching.Length}");
+        ErrorFilter.Content = DisplayText.Format($"报错 {_matching.Count(source => source.IsError)}");
+        NgFilter.Content = $"NG {_matching.Count(source => source.IsNg)}";
+        int rejected = _matching.Count(source => source.HasVerificationError);
+        ReviewFilter.Content = DisplayText.Format($"验证异常 {rejected}");
+        ReviewFilter.Visibility = rejected > 0 || ReviewFilter.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        BatchButton.Content = DisplayText.Format($"验证列表 ({_sources.Length})");
     }
+
+    private async void SourcesList_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!CanFilter || SourcesList.SelectedIndex < 0) return;
+        int index = SourcesList.SelectedIndex;
+        await BrowseAsync(async token =>
+        {
+            if (!await LoadAsync(index, token)) ShowMissing(index);
+        });
+    }
+
+    private async Task BrowseAsync(Func<CancellationToken, Task> action)
+    {
+        if (!CanFilter) return;
+        _browse?.Cancel();
+        using CancellationTokenSource request = new();
+        _browse = request;
+        UpdateActions();
+        try
+        {
+            await action(request.Token);
+            // A file may have been restored or replaced since the previous verification.
+            while (!request.IsCancellationRequested && ReviewListChanged(advanceAfterRetry: false))
+                await ApplyFiltersAsync(request.Token);
+        }
+        catch (Exception) when (request.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            ClearSource();
+            ShowPlaceholder(DisplayText.Get("读取失败"));
+            StatusText.Text = ex.Message;
+        }
+        finally
+        {
+            if (!_closed && ReferenceEquals(_browse, request))
+            {
+                _browse = null;
+                RefreshCounts();
+                UpdateActions();
+            }
+        }
+    }
+
+    private bool ReviewListChanged(bool advanceAfterRetry = true)
+    {
+        if (Filter != EvidenceFilter.VerificationError) return false;
+        string? issue = IssueId;
+        if (_sources.All(source => source.Matches(EvidenceFilter.VerificationError, issue))) return false;
+        // Losing a result while previewing a replaced file does not resolve the selected algorithm's failure.
+        if (!advanceAfterRetry && issue != null) return true;
+        if (!_matching.Any(source => source.Matches(EvidenceFilter.VerificationError, issue)))
+        {
+            _syncing = true;
+            try
+            {
+                if (_matching.Any(source => source.HasVerificationError)) IssueFilter.SelectedIndex = 0;
+                else AllFilter.IsChecked = true;
+            }
+            finally { _syncing = false; }
+        }
+        return true;
+    }
+
+    private async void Previous_Click(object sender, RoutedEventArgs e) => await NavigateAsync(-1);
+    private async void Next_Click(object sender, RoutedEventArgs e) => await NavigateAsync(1);
+    private async void PreviousError_Click(object sender, RoutedEventArgs e) => await NavigateAsync(-1, errorsOnly: true);
+    private async void NextError_Click(object sender, RoutedEventArgs e) => await NavigateAsync(1, errorsOnly: true);
+
+    private IEnumerable<int> NavigationIndices(int direction, bool errorsOnly)
+    {
+        for (int index = _index + direction; index >= 0 && index < _sources.Length; index += direction)
+            if (!errorsOnly || _sources[index].IsError) yield return index;
+    }
+
+    internal Task NavigateAsync(int direction, bool errorsOnly = false) => _browse != null ? Task.CompletedTask : BrowseAsync(async token =>
+    {
+        if (direction is not (1 or -1) || errorsOnly && IsLocalSelection) return;
+        foreach (int index in NavigationIndices(direction, errorsOnly))
+            if (await LoadAsync(index, token)) return;
+
+        StatusText.Text = errorsOnly ? DisplayText.Format($"该方向没有可查看的报错记录。已跳过缺图 {SkippedCount} 条。")
+            : direction > 0 ? DisplayText.Format($"已到最后一张。已跳过缺图 {SkippedCount} 条。")
+            : DisplayText.Format($"已到最前一张。已跳过缺图 {SkippedCount} 条。");
+    });
 
     private async void ImageOpen_PreviewExecuted(object sender, ExecutedRoutedEventArgs e)
     {
@@ -188,9 +349,35 @@ public partial class AlgorithmEvidenceWindow : Window
 
     private async void SelectImages_Click(object sender, RoutedEventArgs e) => await SelectImagesWithDialogAsync();
 
+    private void Window_PreviewDragOver(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        e.Handled = true;
+        e.Effects = CanFilter ? e.AllowedEffects & DragDropEffects.Copy : DragDropEffects.None;
+    }
+
+    private async void Window_PreviewDrop(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        e.Handled = true;
+        if (!CanFilter || (e.AllowedEffects & DragDropEffects.Copy) == 0 || e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
+        string[] images = files.Where(ImageViewWindow.CanOpenFile).ToArray();
+        if (images.Length == 0) StatusText.Text = DisplayText.Get("不支持此图像格式。");
+        else await SelectImagesAsync(images);
+    }
+
+    private void ImageTools_Click(object sender, RoutedEventArgs e) => SetImageToolsVisible(ImageTools.IsChecked == true);
+
+    private void SetImageToolsVisible(bool visible)
+    {
+        var config = EvidenceImage.Config;
+        config.IsToolBarLeftVisible = config.IsToolBarRightVisible = config.IsToolBarTopVisible = visible;
+        if (!visible) config.IsToolBarDrawVisible = false;
+    }
+
     private async Task SelectImagesWithDialogAsync()
     {
-        if (_busy || _closed) return;
+        if (!CanFilter) return;
         OpenFileDialog dialog = new()
         {
             Title = DisplayText.Get("选择用于算法实证的原图"), Multiselect = true,
@@ -201,336 +388,83 @@ public partial class AlgorithmEvidenceWindow : Window
 
     internal async Task SelectImagesAsync(IEnumerable<string> paths)
     {
-        if (_busy || _closed) return;
-        string[] selected = paths.Where(path => !string.IsNullOrWhiteSpace(path)).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (!CanFilter) return;
+        var selected = paths.Where(path => !string.IsNullOrWhiteSpace(path)).Select(Path.GetFullPath)
+            .Distinct(StringComparer.OrdinalIgnoreCase).Select(path => new EvidenceSource(path)).ToArray();
         if (selected.Length == 0) return;
-        _localPaths = selected;
-        _index = -1;
-        _initialized = false;
-        SourceFilter.SelectedIndex = 2;
-        _initialized = true;
+        _local = selected;
+        ClearFilters(2);
         await ResetAsync();
     }
 
-    private void OpenCloudDrive_Click(object sender, RoutedEventArgs e)
+    private async void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        try { CloudDriveWindow.ShowCloudDrive(); }
-        catch (Exception ex) { StatusText.Text = DisplayText.Format($"打开云盘失败：{ex.Message}"); }
-    }
-
-    private void UploadCurrentImage_Click(object sender, RoutedEventArgs e)
-    {
-        if (CurrentSourcePath is not string path) { StatusText.Text = DisplayText.Get("当前原图文件不存在，请重新选择图像。"); return; }
-        try { CloudDriveWindow.ShowCloudDrive([path]); }
-        catch (Exception ex) { StatusText.Text = DisplayText.Format($"添加原图到云盘失败：{ex.Message}"); }
-    }
-    private async void Previous_Click(object sender, RoutedEventArgs e) => await NavigateAsync(-1);
-    private async void Next_Click(object sender, RoutedEventArgs e) => await NavigateAsync(1);
-    private async void PreviousError_Click(object sender, RoutedEventArgs e) => await NavigateAsync(-1, errorsOnly: true);
-    private async void NextError_Click(object sender, RoutedEventArgs e) => await NavigateAsync(1, errorsOnly: true);
-    private async void Run_Click(object sender, RoutedEventArgs e)
-    {
-        await RunCurrentAsync();
-    }
-    internal Task RunCurrentAsync() => !_busy && !_closed && _index >= 0 ? ShowAsync(_index, true) : Task.CompletedTask;
-
-    private void SelectServerAaLibrary_Click(object sender, RoutedEventArgs e)
-    {
-        OpenFileDialog dialog = new() { Filter = DisplayText.Get("AA 算法库 (CV_algorithm.dll)|CV_algorithm.dll|DLL (*.dll)|*.dll"), FileName = "CV_algorithm.dll" };
-        if (dialog.ShowDialog(this) == true) ServerAaLibrary.Text = dialog.FileName;
-    }
-
-    private void LoadServerAaParameters_Click(object sender, RoutedEventArgs e)
-    {
-        OpenFileDialog dialog = new() { Filter = DisplayText.Get("AA 参数 (*.json;*.txt)|*.json;*.txt|所有文件 (*.*)|*.*") };
-        if (dialog.ShowDialog(this) != true) return;
-        try
+        if (e.Key == Key.Escape && _validation != null) { Stop_Click(sender, e); e.Handled = true; return; }
+        if (!CanFilter) return;
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F)
         {
-            string json = File.ReadAllText(dialog.FileName);
-            using JsonDocument document = JsonDocument.Parse(json);
-            if (document.RootElement.ValueKind != JsonValueKind.Object) throw new InvalidDataException(DisplayText.Get("AA 参数必须是 JSON 对象。"));
-            AaEvidenceParameters choice = new("文件 · " + dialog.FileName, json);
-            ServerAaParameters.ItemsSource = ((IReadOnlyList<AaEvidenceParameters>)ServerAaParameters.ItemsSource).Append(choice).ToArray();
-            ServerAaParameters.SelectedItem = choice;
-        }
-        catch (Exception ex) { StatusText.Text = DisplayText.Format($"加载 AA 参数失败：{ex.Message}"); }
-    }
-
-    private ImageEvidenceAlgorithm SnapshotAlgorithm(ImageEvidenceAlgorithm algorithm) => algorithm.Id switch
-    {
-        ServerAaLuminousEvidenceAlgorithm.Id when ServerAaPanel.Visibility == Visibility.Visible =>
-            ServerAaLuminousEvidenceAlgorithm.Create(ServerAaLibrary.Text,
-                ((AaEvidenceParameters)ServerAaParameters.SelectedItem).Json, ((AaEvidenceParameters)ServerAaParameters.SelectedItem).Name),
-        RgbCrossEvidenceAlgorithm.Id when PatternPanel.Visibility == Visibility.Visible => RgbCrossEvidenceAlgorithm.Create(_crossParameters, _crossRegion.ToRoi()),
-        GridDistortionEvidenceAlgorithms.LocalId when PatternPanel.Visibility == Visibility.Visible => GridDistortionEvidenceAlgorithms.CreateLocal(_distortionOptions),
-        ServerDistortionEvidenceAlgorithm.Id when ServerDistortionPanel.Visibility == Visibility.Visible =>
-            ServerDistortionEvidenceAlgorithm.Create(ServerDistortionLibrary.Text,
-                ((DistortionEvidenceParameters)ServerDistortionParameters.SelectedItem).Json, ((DistortionEvidenceParameters)ServerDistortionParameters.SelectedItem).Name),
-        _ => algorithm
-    };
-
-    private void SelectServerDistortionLibrary_Click(object sender, RoutedEventArgs e)
-    {
-        OpenFileDialog dialog = new() { Filter = DisplayText.Get("服务端畸变库 (CV_algorithm.dll)|CV_algorithm.dll|DLL (*.dll)|*.dll"), FileName = "CV_algorithm.dll" };
-        if (dialog.ShowDialog(this) == true) ServerDistortionLibrary.Text = dialog.FileName;
-    }
-    private void LoadServerDistortionParameters_Click(object sender, RoutedEventArgs e)
-    {
-        OpenFileDialog dialog = new() { Filter = DisplayText.Get("畸变参数 (*.json;*.txt)|*.json;*.txt|所有文件 (*.*)|*.*") };
-        if (dialog.ShowDialog(this) != true) return;
-        try
-        {
-            string json = File.ReadAllText(dialog.FileName);
-            using JsonDocument document = JsonDocument.Parse(json);
-            if (document.RootElement.ValueKind != JsonValueKind.Object) throw new InvalidDataException(DisplayText.Get("畸变参数必须是 JSON 对象。"));
-            DistortionEvidenceParameters choice = new("文件 · " + dialog.FileName, json);
-            ServerDistortionParameters.ItemsSource = ((IReadOnlyList<DistortionEvidenceParameters>)ServerDistortionParameters.ItemsSource).Append(choice).ToArray();
-            ServerDistortionParameters.SelectedItem = choice;
-        }
-        catch (Exception ex) { StatusText.Text = DisplayText.Format($"加载畸变参数失败：{ex.Message}"); }
-    }
-
-    private IEnumerable<int> GetNavigationIndices(int direction, bool errorsOnly)
-    {
-        for (int index = _index + direction; index >= 0 && index < SourceCount; index += direction)
-            if (!errorsOnly || ArvrEvidenceImages.HasExecutionError(_sources[index]))
-                yield return index;
-    }
-
-    private void UpdateErrorNavigation()
-    {
-        bool history = !IsLocalSelection;
-        ErrorNavigationPanel.Visibility = history ? Visibility.Visible : Visibility.Collapsed;
-        PreviousErrorButton.IsEnabled = history && GetNavigationIndices(-1, errorsOnly: true).Any();
-        NextErrorButton.IsEnabled = history && GetNavigationIndices(1, errorsOnly: true).Any();
-    }
-
-    internal async Task NavigateAsync(int direction, bool errorsOnly = false)
-    {
-        if (_busy || _closed || (errorsOnly && IsLocalSelection)) return;
-        foreach (int index in GetNavigationIndices(direction, errorsOnly))
-        {
-            if (GetSources(index).Count == 0)
-            {
-                SkipSource(index);
-                continue;
-            }
-            await ShowAsync(index);
-            if (_closed) return;
-            // A source can be removed between enumeration and opening.
-            if (GetSources(index).Count == 0)
-            {
-                SkipSource(index);
-                continue;
-            }
+            e.Handled = true;
+            SourceSearch.Focus();
+            SourceSearch.SelectAll();
             return;
         }
-        if (errorsOnly)
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.O)
         {
-            StatusText.Text = DisplayText.Format($"该方向没有可查看的报错记录。已跳过缺图 {SkippedCount} 条。");
+            e.Handled = true;
+            await SelectImagesWithDialogAsync();
             return;
         }
-        StatusText.Text = (IsLocalSelection && SourceCount == 0, _index, direction) switch
+        if (Keyboard.Modifiers is not (ModifierKeys.None or ModifierKeys.Shift)) return;
+        bool shift = Keyboard.Modifiers == ModifierKeys.Shift;
+        if (e.Key == Key.F5)
         {
-            (true, _, _) => DisplayText.Get("请点击“选择图像”添加用于比对的原图。"),
-            (_, < 0, _) => DisplayText.Format($"没有可读取的图像。匹配 {SourceCount} 条，已跳过缺图 {SkippedCount} 条。"),
-            (_, _, > 0) => DisplayText.Format($"已到最后一张。已跳过缺图 {SkippedCount} 条。"),
-            _ => DisplayText.Format($"已到最前一张。已跳过缺图 {SkippedCount} 条。")
-        };
+            e.Handled = true;
+            if (shift) await RunBatchAsync(); else await RunCurrentAsync();
+        }
+        else if (e.Key == Key.F8 && !IsLocalSelection)
+        {
+            e.Handled = true;
+            await NavigateAsync(shift ? -1 : 1, true);
+        }
+        else if (e.Key is Key.PageUp or Key.PageDown && e.OriginalSource is not TextBox && !ModelFilter.IsDropDownOpen
+            && !SourceFilter.IsDropDownOpen && !IssueFilter.IsDropDownOpen)
+        {
+            e.Handled = true;
+            await NavigateAsync(e.Key == Key.PageUp ? -1 : 1);
+        }
     }
 
-    private async Task ShowAsync(int index, bool runAlgorithms = false)
+    private void UpdateActions()
     {
-        CancellationToken cancellationToken = _closing.Token;
-        ImageEvidenceAlgorithm[] algorithms = runAlgorithms ? ((AlgorithmChoice[])AlgorithmsList.ItemsSource)
-            .Where(choice => choice.Selected).Select(choice => SnapshotAlgorithm(choice.Algorithm)).ToArray() : [];
-        if (runAlgorithms && algorithms.Length == 0) { StatusText.Text = DisplayText.Get("请至少勾选一个算法。"); return; }
-        string? loadedPath = runAlgorithms && _index == index && _currentSourcePath != null && EvidenceImage.ViewBitmapSource != null
-            && string.Equals(_currentSourcePath, EvidenceImage.Config.FilePath, StringComparison.OrdinalIgnoreCase) ? _currentSourcePath : null;
-        _index = index;
-        ProjectARVRReuslt? record = IsLocalSelection ? null : _sources[index];
-        SetBusy(true);
-        ClearResults();
-        if (loadedPath == null) EvidenceImage.ReleaseImageContent();
-        string sourceDetails = record == null ? DisplayText.Format($"自选图像 {index + 1} / {SourceCount}\n\n文件：{Path.GetFileName(_localPaths[index])}")
-            : DisplayText.Format($"记录 {index + 1} / {SourceCount}\n\nID：{record.Id}\nSN：{record.SN}\n流程：{record.Model}\n时间：{record.CreateTime:yyyy-MM-dd HH:mm:ss}\n批次：{record.BatchId}");
-        if (record != null && ArvrEvidenceImages.HasExecutionError(record))
-        {
-            string reason = string.IsNullOrWhiteSpace(record.Msg) ? DisplayText.Get("该记录未保存具体原因。") : record.Msg;
-            sourceDetails += "\n" + DisplayText.Format($"历史异常：{reason}");
-        }
-        SourceDetails.Text = sourceDetails;
-        string? sourcePath = loadedPath;
-        _currentSourcePath = loadedPath;
-        try
-        {
-            StatusText.Text = DisplayText.Get("正在读取原图…");
-            List<string> errors = [];
-            foreach (ResultImageFileCandidate source in loadedPath == null ? GetSources(index) : [])
-            {
-                try
-                {
-                    EvidenceImage.OpenImage(source.FilePath);
-                    await EvidenceImage.ImageOpenCompletion.WaitAsync(cancellationToken);
-                    using ImageFrameLease? probe = EvidenceImage.EditorContext.ProcessingContext.AcquireImageFrame();
-                    if (probe == null) throw new InvalidDataException(DisplayText.Get("图像没有可用的算法像素缓冲。"));
-                    sourcePath = source.FilePath;
-                    _currentSourcePath = sourcePath;
-                    break;
-                }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception ex) { errors.Add(ex.Message); EvidenceImage.ReleaseImageContent(); }
-            }
-            if (sourcePath == null)
-            {
-                if (GetSources(index).Count == 0) { SkipSource(index); return; }
-                throw new InvalidDataException(string.Join(Environment.NewLine, errors));
-            }
-
-            if (!runAlgorithms)
-            {
-                if (EvidenceImage.ViewBitmapSource is BitmapSource bitmap)
-                    SourceDetails.Text += DisplayText.Format($"\n尺寸：{bitmap.PixelWidth} × {bitmap.PixelHeight} px\n像素：{bitmap.Format}");
-                SourceDetails.Text += DisplayText.Format($"\n来源：{sourcePath}");
-                StatusText.Text = DisplayText.Format($"原图已加载，尚未计算。点击“开始验证”运行所选算法。已跳过缺图 {SkippedCount} 条。");
-                return;
-            }
-
-            StatusText.Text = DisplayText.Get("正在同图比对…");
-            ImageEvidenceComparison comparison = await ImageEvidenceRunner.CompareAsync(
-                EvidenceImage.EditorContext.ProcessingContext, algorithms, cancellationToken);
-            IReadOnlyList<ImageEvidenceObservation> observations = comparison.Observations;
-            if (_closed || !EvidenceImage.IsCurrentImageRevision(comparison.SourceRevision))
-            {
-                foreach (ImageEvidenceObservation observation in observations) observation.Result.Dispose();
-                return;
-            }
-            SourceDetails.Text = sourceDetails + DisplayText.Format($"\n尺寸：{comparison.Width} × {comparison.Height} px\n像素：{comparison.PixelFormat}\n来源：{sourcePath}");
-            _observations = observations;
-            foreach (ImageEvidenceObservation observation in observations) AddResult(observation);
-            _reports.Add(JsonSerializer.SerializeToElement(new
-            {
-                SourceKind = record == null ? "SelectedFile" : "History", RecordId = record?.Id, SN = record?.SN, Model = record?.Model, BatchId = record?.BatchId,
-                ImagePath = sourcePath, comparison.Width, comparison.Height, comparison.PixelFormat, VerifiedAt = DateTimeOffset.Now,
-                Results = observations
-            }, JsonOptions));
-            StatusText.Text = DisplayText.Format($"已验证 {observations.Count} 个算法，接受 {observations.Count(item => item.Result.Status == AlgorithmResultStatus.Succeeded)} 个。已跳过缺图 {SkippedCount} 条。请核对叠图。");
-        }
-        catch (OperationCanceledException) when (_closed) { }
-        catch (Exception ex)
-        {
-            if (!_closed)
-            {
-                StatusText.Text = DisplayText.Get("图像验证失败，可继续下一张。");
-                ResultsTabs.Items.Add(new TabItem { Header = DisplayText.Get("读取失败"), Content = CreateText(ex.Message) });
-                _reports.Add(JsonSerializer.SerializeToElement(new { SourceKind = record == null ? "SelectedFile" : "History", RecordId = record?.Id, ImagePath = sourcePath, Error = ex.Message }));
-            }
-        }
-        finally { if (!_closed) SetBusy(false); }
+        bool running = _validation != null;
+        bool idle = !running && _browse == null;
+        FiltersPanel.IsEnabled = SourcesList.IsEnabled = AlgorithmCategory.IsEnabled =
+            AlgorithmsList.IsEnabled = ParameterPanel.IsEnabled = ParametersButton.IsEnabled = !running;
+        EvidenceImage.IsEnabled = NavigationPanel.IsEnabled = idle;
+        bool any = Choices.Any(choice => choice.Selected);
+        RunButton.IsEnabled = idle && any && _index >= 0 && HasImage;
+        BatchButton.IsEnabled = idle && any && _sources.Length > 0;
+        BatchButton.Visibility = running ? Visibility.Collapsed : Visibility.Visible;
+        StopButton.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
+        StopButton.IsEnabled = running && !_validation!.IsCancellationRequested;
+        ExportButton.IsEnabled = idle && (_reports.Count > 0 || _skipped.Count > 0 || _skippedFiles.Count > 0);
+        PreviousButton.IsEnabled = _index > 0;
+        NextButton.IsEnabled = _index < _sources.Length - 1;
+        PreviousErrorButton.IsEnabled = !IsLocalSelection && NavigationIndices(-1, true).Any();
+        NextErrorButton.IsEnabled = !IsLocalSelection && NavigationIndices(1, true).Any();
+        UpdateUploadActions();
     }
 
-    private void AddResult(ImageEvidenceObservation observation)
-    {
-        AlgorithmResult result = observation.Result;
-        StackPanel content = new();
-        CheckBox overlay = new() { Content = DisplayText.Get("显示此算法叠图"), IsChecked = true, Margin = new Thickness(8) };
-        DrawObservation(observation);
-        overlay.Checked += (_, _) => DrawObservation(observation);
-        overlay.Unchecked += (_, _) => { if (_overlays.Remove(observation, out IDisposable? rendering)) rendering.Dispose(); };
-        content.Children.Add(overlay);
-        string status = result.Status == AlgorithmResultStatus.Succeeded ? DisplayText.Get("算法接受（待核对）") : DisplayText.Get("算法拒绝 / 调用失败");
-        StringBuilder summary = new(DisplayText.Format($"{status}  ·  算法调用 {observation.ElapsedMs:F1} ms\n"));
-        foreach (AlgorithmMeasurement measurement in result.Artifacts.OfType<AlgorithmMeasurementArtifact>().SelectMany(artifact => artifact.Measurements))
-            summary.AppendLine($"{measurement.Name}：{measurement.Value:F4} {measurement.Unit}");
-        if (result.GetArtifact<AlgorithmTableArtifact>("RGB-cross-separation") is { } cross)
-            foreach (var row in cross.Rows)
-            {
-                string Pixel(string key) => row[key].ValueKind == JsonValueKind.Number ? row[key].GetDouble().ToString("F3") : "—";
-                summary.AppendLine($"{row["point"].GetString()}：R-G {Pixel("rToGMaximumEdge_px")} px  B-G {Pixel("bToGMaximumEdge_px")} px  {(row["valid"].GetBoolean() ? DisplayText.Get("可测") : DisplayText.Get("无效"))}");
-                string warning = row["warning"].GetString() ?? "";
-                if (warning.Contains("partial_arm_coverage", StringComparison.Ordinal)) summary.AppendLine(DisplayText.Get("  部分十字臂覆盖不足，请核对采样位置。"));
-                if (warning.Contains("saturated_samples", StringComparison.Ordinal)) summary.AppendLine(DisplayText.Get("  存在饱和像素，阈值边缘可能偏移。"));
-            }
-        foreach (AlgorithmGeometry geometry in result.Artifacts.OfType<AlgorithmGeometryArtifact>().SelectMany(artifact => artifact.Geometries))
-            summary.AppendLine($"{geometry.Id}：" + string.Join("  ", geometry.Points.Select(point => $"({point.X:F2}, {point.Y:F2})")));
-        foreach (AlgorithmFailure failure in result.Failures) summary.AppendLine(failure.Message);
-        foreach (AlgorithmDiagnosticMessage diagnostic in result.Diagnostics.Messages) summary.AppendLine(diagnostic.Message);
-        content.Children.Add(CreateText(summary.ToString()));
-        Expander diagnostics = new() { Header = DisplayText.Get("完整诊断（JSON）"), Margin = new Thickness(8), Content = CreateText(JsonSerializer.Serialize(result, JsonOptions)) };
-        content.Children.Add(diagnostics);
-        ResultsTabs.Items.Add(new TabItem { Header = observation.AlgorithmName, Content = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } });
-        ResultsTabs.SelectedIndex = 0;
-    }
-    private static TextBox CreateText(string text) => new()
-    {
-        Text = text, IsReadOnly = true, IsUndoEnabled = false, TextWrapping = TextWrapping.Wrap,
-        BorderThickness = new Thickness(0), Margin = new Thickness(8)
-    };
-    private void DrawObservation(ImageEvidenceObservation observation)
-    {
-        if (_overlays.Remove(observation, out IDisposable? previous)) previous.Dispose();
-        _overlays[observation] = AlgorithmOverlayRenderer.Apply(
-            EvidenceImage.EditorContext.ProcessingContext, EvidenceImage.EditorContext.DrawEditorContext, observation.Result);
-    }
-    private void OverlayZoomChanged(object? sender, EventArgs e)
-    {
-        double zoom = EvidenceImage.EditorContext.DrawEditorContext.ZoomRatio;
-        if (_closed || zoom == _overlayZoom) return;
-        _overlayZoom = zoom;
-        foreach (ImageEvidenceObservation observation in _overlays.Keys.ToArray()) DrawObservation(observation);
-    }
-    private void SetBusy(bool busy)
-    {
-        _busy = busy;
-        NavigationPanel.IsEnabled = SourceFilter.IsEnabled = AlgorithmCategory.IsEnabled = AlgorithmsList.IsEnabled = ServerAaPanel.IsEnabled
-            = ServerDistortionPanel.IsEnabled = PatternPanel.IsEnabled = EvidenceImage.IsEnabled = ImageSourceActions.IsEnabled = !busy;
-        UploadCurrentImageButton.IsEnabled = !busy && CurrentSourcePath != null;
-        if (!busy) UpdateErrorNavigation();
-    }
-    private void ClearResults()
-    {
-        _currentSourcePath = null;
-        UploadCurrentImageButton.IsEnabled = false;
-        foreach (IDisposable overlay in _overlays.Values) overlay.Dispose();
-        _overlays.Clear();
-        ResultsTabs.Items.Clear();
-        foreach (ImageEvidenceObservation observation in _observations) observation.Result.Dispose();
-        _observations = [];
-    }
-    private void Export_Click(object sender, RoutedEventArgs e)
-    {
-        SaveFileDialog dialog = new() { Filter = DisplayText.Get("JSON 报告 (*.json)|*.json"), FileName = $"AlgorithmEvidence_{DateTime.Now:yyyyMMdd_HHmmss}.json" };
-        if (dialog.ShowDialog(this) != true) return;
-        try
-        {
-            File.WriteAllText(dialog.FileName, SerializeReport(), Encoding.UTF8);
-            StatusText.Text = DisplayText.Get("验证报告已导出。");
-        }
-        catch (Exception ex) { StatusText.Text = DisplayText.Format($"报告导出失败：{ex.Message}"); }
-    }
-    internal string SerializeReport() => JsonSerializer.Serialize(new
-    {
-        Schema = "ColorVision.AlgorithmEvidence.v1", ExportedAt = DateTimeOffset.Now,
-        ProjectVersion = typeof(AlgorithmEvidenceWindow).Assembly.GetName().Version?.ToString(),
-        ImageEditorVersion = typeof(ImageView).Assembly.GetName().Version?.ToString(),
-        Samples = _reports,
-        Skipped = _skipped.Select(record => new { RecordId = record.Id, record.SN, record.Model, Reason = "SourceImageMissing" }),
-        SkippedFiles = _skippedFiles.Select(path => new { ImagePath = path, Reason = "SourceImageMissing" })
-    }, JsonOptions);
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
         _closed = true;
-        _closing.Cancel();
-        _closing.Dispose();
+        _browse?.Cancel();
+        _validation?.Cancel();
+        if (_transfer != null) _transfer.PropertyChanged -= TransferChanged;
+        if (_uploading) _cloud?.Pause();
         EvidenceImage.EditorContext.DrawEditorContext.Zoombox.ContentMatrixChanged -= OverlayZoomChanged;
+        EvidenceImage.ClearImageEventHandler -= ImageCleared;
         ClearResults();
         EvidenceImage.Dispose();
-    }
-    private sealed class AlgorithmChoice(ImageEvidenceAlgorithm algorithm)
-    {
-        public ImageEvidenceAlgorithm Algorithm { get; } = algorithm;
-        public string Id => Algorithm.Id;
-        public string Name => Algorithm.Name;
-        public bool Selected { get; set; } = true;
     }
 }

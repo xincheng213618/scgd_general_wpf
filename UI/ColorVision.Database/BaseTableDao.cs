@@ -81,39 +81,37 @@ namespace ColorVision.Database
 
         private static object NormalizeValue(object value)
         {
-            if (value == null) return value;
-            var tp = value.GetType();
-            if (tp.IsEnum) return (int)value;
+            if (value.GetType().IsEnum) return (int)value;
             if (value is bool b) return b ? 1 : 0;
             return value;
+        }
+
+        private static ISugarQueryable<T> BuildQuery<T>(SqlSugarClient db, Dictionary<string, object>? param, int limit) where T : class, IEntity, new()
+        {
+            var query = db.Queryable<T>();
+            if (param == null || param.Count == 0) return limit > 0 ? query.Take(limit) : query;
+
+            foreach (var (key, value) in param)
+            {
+                if (!HasProperty<T>(key))
+                {
+                    log.Warn($"忽略不存在的列: {key} -> {typeof(T).Name}");
+                    continue;
+                }
+                query = value == null
+                    ? query.Where($"{key} IS NULL")
+                    : query.Where($"{key} = @{key}", new Dictionary<string, object> { [key] = NormalizeValue(value) });
+            }
+            return limit > 0 ? query.OrderBy(x => x.Id, OrderByType.Desc).Take(limit) : query;
         }
         #endregion
 
         #region 基础查询
         public static List<T> GetAll<T>(this BaseTableDao<T> dao, int limit = -1) where T : class, IEntity, new()
-        {
-            if (!EnsureConnected()) return new List<T>();
-            return ExecuteSafe(() =>
-            {
-                using var db = dao.OpenDatabase();
-                var query = db.Queryable<T>();
-                if (limit > 0) query = query.Take(limit);
-                return query.ToList();
-            }, new List<T>());
-        }
+            => dao.GetAllByParam(null, limit);
 
         public static Task<List<T>> GetAllAsync<T>(this BaseTableDao<T> dao, int limit = -1, CancellationToken token = default) where T : class, IEntity, new()
-        {
-            if (!EnsureConnected()) return Task.FromResult(new List<T>());
-            return ExecuteSafeAsync(async () =>
-            {
-                using var db = dao.OpenDatabase();
-                var query = db.Queryable<T>();
-                if (limit > 0) query = query.Take(limit);
-                token.ThrowIfCancellationRequested();
-                return await query.ToListAsync();
-            }, new List<T>());
-        }
+            => dao.GetAllByParamAsync(null, limit, token);
 
         public static List<T> GetAllByPid<T>(this BaseTableDao<T> dao, int pid) where T : class, IEntity, new()
         {
@@ -164,74 +162,23 @@ namespace ColorVision.Database
             }, new List<T>());
         }
 
-        public static List<T> GetAllByParam<T>(this BaseTableDao<T> dao, Dictionary<string, object> param, int limit = -1) where T : class, IEntity, new()
+        public static List<T> GetAllByParam<T>(this BaseTableDao<T> dao, Dictionary<string, object>? param, int limit = -1) where T : class, IEntity, new()
         {
             if (!EnsureConnected()) return new List<T>();
-            if (param == null || param.Count == 0) return dao.GetAll(limit);
-
             return ExecuteSafe(() =>
             {
                 using var db = dao.OpenDatabase();
-                var query = db.Queryable<T>();
-                foreach (var kv in param)
-                {
-                    var key = kv.Key;
-                    if (!HasProperty<T>(key))
-                    {
-                        log.Warn($"忽略不存在的列: {key} -> {typeof(T).Name}");
-                        continue;
-                    }
-                    if (kv.Value == null)
-                    {
-                        query = query.Where($"{key} IS NULL");
-                    }
-                    else
-                    {
-                        var value = NormalizeValue(kv.Value);
-                        var p = new Dictionary<string, object> { { key, value } };
-                        query = query.Where($"{key} = @{key}", p);
-                    }
-                }
-                if (limit > 0)
-                {
-                    query = query.OrderBy(x => x.Id, OrderByType.Desc).Take(limit);
-                }
-                return query.ToList();
+                return BuildQuery<T>(db, param, limit).ToList();
             }, new List<T>());
         }
 
-        public static Task<List<T>> GetAllByParamAsync<T>(this BaseTableDao<T> dao, Dictionary<string, object> param, int limit = -1, CancellationToken token = default) where T : class, IEntity, new()
+        public static Task<List<T>> GetAllByParamAsync<T>(this BaseTableDao<T> dao, Dictionary<string, object>? param, int limit = -1, CancellationToken token = default) where T : class, IEntity, new()
         {
             if (!EnsureConnected()) return Task.FromResult(new List<T>());
-            if (param == null || param.Count == 0) return dao.GetAllAsync(limit, token);
-
             return ExecuteSafeAsync(async () =>
             {
                 using var db = dao.OpenDatabase();
-                var query = db.Queryable<T>();
-                foreach (var kv in param)
-                {
-                    var key = kv.Key;
-                    if (!HasProperty<T>(key))
-                    {
-                        log.Warn($"忽略不存在的列: {key} -> {typeof(T).Name}");
-                        continue;
-                    }
-                    if (kv.Value == null)
-                    {
-                        query = query.Where($"{key} IS NULL");
-                    }
-                    else
-                    {
-                        var value = NormalizeValue(kv.Value);
-                        var p = new Dictionary<string, object> { { key, value } };
-                        query = query.Where($"{key} = @{key}", p);
-                    }
-                }
-                if (limit > 0)
-                {
-                    query = query.OrderBy(x => x.Id, OrderByType.Desc).Take(limit);
-                }
+                var query = BuildQuery<T>(db, param, limit);
                 token.ThrowIfCancellationRequested();
                 return await query.ToListAsync();
             }, new List<T>());

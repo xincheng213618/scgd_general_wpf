@@ -10,8 +10,8 @@ namespace ColorVision.Engine.Media
         {
             imageView.RegisterSettings(() =>
             {
-                var config = CvcieDisplayConfig.Current;
-                return [new ImageViewSettingsEntry(SettingsText.FileOpening, "CVCIE", config, () => ImageSettingsPersistence.Save(config))
+                var config = imageView.Preferences.Global<CvcieDisplayConfig>();
+                return [new ImageViewSettingsEntry(SettingsText.FileOpening, "CVCIE", config, ImageViewPreferences.Flush)
                 {
                     Id = "cvcie-display", OwnerId = "Engine", CategoryId = ImageSettingsCategories.FileOpening,
                     Scope = ImageSettingsScope.Defaults, Order = 121, Description = SettingsText.FileHint

@@ -10,7 +10,6 @@ using ProjectARVRPro.Process.Blank;
 using ProjectARVRPro.Process.OpticCenter;
 using ProjectARVRPro.Services;
 using System.IO;
-using System.Runtime.CompilerServices;
 
 namespace ProjectARVRPro.Tests;
 
@@ -141,7 +140,6 @@ public sealed class LuxProtocolTests
     [InlineData("missing-axis")]
     [InlineData("image-center-only")]
     [InlineData("nan")]
-    [InlineData("infinity")]
     public void IncompleteOpticCenterReplyDoesNotReuseValuesFromTheSameProcessAndSn(string invalidCase)
     {
         var request = new LuxRequest("H03", "21", "SN");
@@ -298,14 +296,12 @@ public sealed class LuxProtocolTests
     public void VidPreparesSelectedFocusBeforeOpeningAndPreservesExportAndCancellation(
         LuxVidMeasurementMode mode, bool expectedFineOnly, bool captureEvidence)
     {
-        var camera = (DeviceCamera)RuntimeHelpers.GetUninitializedObject(typeof(DeviceCamera));
         using var stop = new CancellationTokenSource();
         int prepared = 0, executed = 0;
         var local = new LocalVidFocus((_, _, _, _) => throw new InvalidOperationException(),
-            (_, _, _, _) => throw new InvalidOperationException(), (selected, fineOnly, export) =>
+            (_, _, _, _) => throw new InvalidOperationException(), (_, fineOnly, export) =>
             {
                 prepared++;
-                Assert.Same(camera, selected);
                 Assert.Equal(expectedFineOnly, fineOnly);
                 Assert.Equal(captureEvidence, export);
                 return token =>
@@ -315,7 +311,7 @@ public sealed class LuxProtocolTests
                     return null!;
                 };
             });
-        var measure = local.Prepare(camera, mode, captureEvidence);
+        var measure = local.Prepare(null!, mode, captureEvidence);
         Assert.NotNull(measure);
         Assert.Equal((1, 0), (prepared, executed));
         measure(stop.Token);

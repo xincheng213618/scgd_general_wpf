@@ -276,20 +276,24 @@ public sealed class EngineSpectrumResultTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void StoredNumericSamplesMatchTheLegacyReaderBitForBit(bool fileBacked)
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    public void StoredNumericSamplesMatchTheLegacyReaderBitForBit(bool fileBacked, int quoteDepth)
     {
         const string json = " [ /* measured */ -0.0, -16777217, 1.2345678901e-30, 9007199791611905, 1.0000000596046448 ] /* end */";
         int[] expected = JToken.Parse(json).ToObject<float[]>()!.Select(BitConverter.SingleToInt32Bits).ToArray();
-        var source = new SpectumResultEntity { fPL = json, fSpect1 = 500, fSpect2 = 504, fInterval = 1 };
+        var stored = json;
+        for (int layer = 0; layer < quoteDepth; layer++) stored = JsonConvert.SerializeObject(stored);
+        var source = new SpectumResultEntity { fPL = stored, fSpect1 = 500, fSpect2 = 504, fInterval = 1 };
         string? file = null;
         try
         {
             if (fileBacked)
             {
                 file = Path.GetTempFileName();
-                File.WriteAllText(file, json);
+                File.WriteAllText(file, stored);
                 source.fPL_file_name = file;
                 source.fPL = "[0]";
             }
@@ -313,6 +317,9 @@ public sealed class EngineSpectrumResultTests
         var source = new SpectumResultEntity { fPL = json };
         JsonReaderException actual = Assert.Throws<JsonReaderException>(() => new ViewResultSpectrum(source, minimumLuminance: null));
         Assert.Equal(expected.Message, actual.Message);
+        source.fPL = JsonConvert.SerializeObject(json);
+        var wrapped = Assert.Throws<JsonReaderException>(() => new ViewResultSpectrum(source, minimumLuminance: null));
+        Assert.Equal(expected.Message, wrapped.Message);
     }
 
     [Theory]

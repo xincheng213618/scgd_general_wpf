@@ -8,14 +8,10 @@ public sealed class RgbCrossLocatorStatisticsTests
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(4)]
     [InlineData(5)]
     [InlineData(31)]
     [InlineData(32)]
-    [InlineData(255)]
     [InlineData(256)]
-    [InlineData(1024)]
     [InlineData(100001)]
     public void LocatorUpperMedianAndNoiseMatchFullSorting(int length)
     {

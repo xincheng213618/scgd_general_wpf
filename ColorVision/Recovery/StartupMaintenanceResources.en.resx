@@ -20,17 +20,17 @@ The selected plugins will be skipped for this startup only; permanent enabled st
   <data name="RestartFailedAfterClose" xml:space="preserve"><value>The app windows closed, but the maintenance process could not start: {0}
 
 Please reopen ColorVision and try again.</value></data>
-  <data name="ManualRecoveryHeadline" xml:space="preserve"><value>ColorVision maintenance and recovery</value></data>
+  <data name="ManualRecoveryHeadline" xml:space="preserve"><value>Maintenance and recovery</value></data>
   <data name="ManualRecoveryExplanation" xml:space="preserve"><value>You opened recovery mode manually. Choose a diagnostic or recovery action, or start normally to return to the app.</value></data>
   <data name="RuntimeRecoverySubtitle" xml:space="preserve"><value>Diagnostics and recovery options</value></data>
-  <data name="RuntimeRecoveryExplanation" xml:space="preserve"><value>The app is still running. Viewing logs or recovery options does not restart it. Safe startup, repair and rollback actions prompt when selected.</value></data>
+  <data name="RuntimeRecoveryExplanation" xml:space="preserve"><value>ColorVision is running. View logs without restarting. Safe mode, repair and rollback require confirmation.</value></data>
   <data name="RuntimeNormalAction" xml:space="preserve"><value>Return to app</value></data>
   <data name="RuntimeExitAction" xml:space="preserve"><value>Close window</value></data>
   <data name="RuntimeSafeStartAction" xml:space="preserve"><value>Restart in safe mode</value></data>
   <data name="RuntimeSkipAllAction" xml:space="preserve"><value>Restart and skip all</value></data>
   <data name="RuntimeSkipSelectedAction" xml:space="preserve"><value>Restart and skip selected</value></data>
   <data name="RuntimeDisableSelectedAction" xml:space="preserve"><value>Disable selected</value></data>
-  <data name="RuntimePluginSelectionHint" xml:space="preserve"><value>Loaded plugins keep running. Skipping plugins requires a restart; permanent disabling takes effect at the next startup.</value></data>
+  <data name="RuntimePluginSelectionHint" xml:space="preserve"><value>Loaded plugins keep running. Restart to skip plugins. Disabled plugins stay off from the next start.</value></data>
   <data name="RuntimePluginsDisabled" xml:space="preserve"><value>The selected plugins are disabled for the next startup. Already loaded plugins will keep running.</value></data>
   <data name="AccessDenied" xml:space="preserve"><value>The current user or policy does not allow this operation.</value></data>
   <data name="MainWindowStartupFailed" xml:space="preserve"><value>The ColorVision main window could not open. Restart into startup recovery? You can check for and install app updates before plugins load, or choose safe startup.

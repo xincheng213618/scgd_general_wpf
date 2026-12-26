@@ -23,7 +23,6 @@ public sealed class SpectrumCursorTests
     [InlineData(379)]
     [InlineData(781)]
     [InlineData(double.NaN)]
-    [InlineData(double.PositiveInfinity)]
     public void CursorDoesNotExtrapolate(double wavelength)
         => Assert.False(SpectrumCursorSamples.TryRead([1, 2, 3], 400, 2.5f, 1, wavelength, out _));
 

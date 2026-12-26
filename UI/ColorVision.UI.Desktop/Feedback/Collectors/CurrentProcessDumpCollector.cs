@@ -10,12 +10,6 @@ namespace ColorVision.UI.Desktop.Feedback.Collectors;
 /// </summary>
 public sealed class CurrentProcessDumpCollector : IFeedbackLogCollector
 {
-    private readonly Action<string, int> _writeDump;
-
-    public CurrentProcessDumpCollector() : this(DumpHelper.WriteMiniDump) { }
-
-    internal CurrentProcessDumpCollector(Action<string, int> writeDump) => _writeDump = writeDump;
-
     public string Name => Properties.Resources.ResourceManager.GetString("FeedbackCurrentProcessDump", CultureInfo.CurrentUICulture) ?? "Current process memory dump";
 
     public string Description => Properties.Resources.ResourceManager.GetString("FeedbackCurrentProcessDumpDescription", CultureInfo.CurrentUICulture) ?? "Capture a full memory snapshot while packaging and compress it to investigate memory growth.";
@@ -31,7 +25,7 @@ public sealed class CurrentProcessDumpCollector : IFeedbackLogCollector
         string tempPath = Path.Combine(Path.GetTempPath(), $"ColorVision_ProcessDump_{fileName}");
         try
         {
-            _writeDump(tempPath, (int)Diagnostics.MiniDumpType.MiniDumpWithFullMemory);
+            DumpHelper.WriteMiniDump(tempPath, (int)Diagnostics.MiniDumpType.MiniDumpWithFullMemory);
             return [($"ProcessDump/{fileName}", tempPath)];
         }
         catch (Exception ex)

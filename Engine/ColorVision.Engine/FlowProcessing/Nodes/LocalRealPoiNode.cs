@@ -1,5 +1,6 @@
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Database;
+using ColorVision.Engine.Services.Devices.Algorithm.Local;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Results;
 using ColorVision.Engine.Services.POI;
@@ -25,13 +26,31 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         public required PoiParam Poi { get; init; }
         public int SourceMasterId { get; init; } = -1;
         public bool MemoryOnly { get; init; }
+        internal KeyboardLayout? Keyboard { get; init; }
+
+        internal ViewResultAlgType ResultType(int channels) => Keyboard == null
+            ? LocalPoiCalculator.ResolveResultType(channels)
+            : channels == 1 ? ViewResultAlgType.POI_Y_V2 : ViewResultAlgType.POI_XYZ_V2;
     }
 
     internal static class LocalRealPoiInputResolver
     {
         internal static (LocalRealPoiParameters? Layout, LocalFlowPoiPointSet? PointSet) ResolveInput(CVStartCFC action,
-            CVStartCFC pointInput, int inputMasterId, int inputResultType, string imageInputName, MySqlConnectedEndpoint? endpoint)
+            CVStartCFC pointInput, int inputMasterId, int inputResultType, string imageInputName, MySqlConnectedEndpoint? endpoint,
+            LocalFlowFrame? image = null)
         {
+            if (image != null && KeyboardLayout.ForFrame(action, image.FrameId.ToString("N")) is { } keyboard)
+            {
+                if (inputResultType != (int)ViewResultAlgType.KB_Raw || !pointInput.TryGetCurrentFrame(out var raw)
+                    || raw == null || raw.MasterId != inputMasterId
+                    || !ReferenceEquals(keyboard, KeyboardLayout.ForFrame(action, raw.FrameId.ToString("N"))))
+                    throw new InvalidOperationException("键盘校正图和 IN_POI 必须来自同一次 KB 计算。");
+                return (new LocalRealPoiParameters
+                {
+                    Poi = new PoiParam { Id = inputMasterId, Name = keyboard.TemplateName },
+                    SourceMasterId = inputMasterId, MemoryOnly = !action.PersistResults, Keyboard = keyboard
+                }, null);
+            }
             pointInput.Data.TryGetValue("MasterValue", out object? handle);
             if (LocalFlowPoiPointSet.TryResolve(action, handle?.ToString(), out LocalFlowPoiPointSet? points))
                 return (null, points);
@@ -168,20 +187,20 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 _ = TryGetInputMasterResult(action, 1, out int poiInputMasterId, out int poiInputResultType, out _);
                 CVStartCFC pointInput = GetInputActionSnapshot(action, 1) ?? action;
                 var (layout, pointSet) = LocalRealPoiInputResolver.ResolveInput(action, pointInput, poiInputMasterId, poiInputResultType,
-                    InputPortNames[0], endpoint);
+                    InputPortNames[0], endpoint, currentFrame);
                 LocalRealPoiParameters parameters = layout ?? LocalRealPoiInputResolver.FromPointSet(pointSet!, currentFrame);
-                PoiParam poi = PointTypeOverride.HasValue ? ApplyPointType(parameters.Poi, PointTypeOverride.Value) : parameters.Poi;
+                PoiParam poi = parameters.Keyboard == null && PointTypeOverride.HasValue ? ApplyPointType(parameters.Poi, PointTypeOverride.Value) : parameters.Poi;
 
                 Stopwatch stopwatch = Stopwatch.StartNew();
                 LocalPoiResultSet result;
                 using (LocalFlowFrameLease frame = currentFrame.Acquire())
                 {
-                    result = LocalPoiCalculator.Calculate(frame, poi, endpoint);
+                    result = parameters.Keyboard?.Measure(frame) ?? LocalPoiCalculator.Calculate(frame, poi, endpoint);
                 }
                 stopwatch.Stop();
                 int totalTime = checked((int)Math.Min(stopwatch.ElapsedMilliseconds, int.MaxValue));
                 action.RuntimeResources.StopToken.ThrowIfCancellationRequested();
-                ViewResultAlgType resultType = LocalPoiCalculator.ResolveResultType(currentFrame.Metadata.Channels);
+                ViewResultAlgType resultType = parameters.ResultType(currentFrame.Metadata.Channels);
                 if (parameters.MemoryOnly || !action.PersistResults)
                 {
                     (string handle, string? csvFile) = LocalPoiCalculator.StoreRuntimeResult(action, result, resultType, ResultDirectory);

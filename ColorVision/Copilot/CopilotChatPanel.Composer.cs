@@ -395,11 +395,6 @@ namespace ColorVision.Copilot
             FocusPromptInput(restoredCaretIndex);
         }
 
-        private void OpenPromptEditorButton_Click(object sender, RoutedEventArgs e)
-        {
-            OpenExpandedPromptEditor();
-        }
-
         private bool OpenExpandedPromptEditor()
         {
             if (DataContext is not CopilotChatViewModel viewModel

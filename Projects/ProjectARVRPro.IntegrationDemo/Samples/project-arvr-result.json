@@ -367,6 +367,22 @@
         }
       }
     },
+    "LineGhostTestResults": {
+      "LineGhostV": {
+        "P1": { "Name": "P1", "TestValue": "1.25", "Value": 1.25, "LowLimit": 0, "UpLimit": 3, "ExclusiveUpperLimit": true, "Unit": "px", "TestResult": true },
+        "P2": { "Name": "P2", "TestValue": "1.5", "Value": 1.5, "LowLimit": 0, "UpLimit": 3, "ExclusiveUpperLimit": true, "Unit": "px", "TestResult": true },
+        "P3": { "Name": "P3", "TestValue": "0", "Value": 0, "LowLimit": 0, "UpLimit": 2, "ExclusiveUpperLimit": true, "Unit": "px", "TestResult": true },
+        "P4": { "Name": "P4", "TestValue": "1.75", "Value": 1.75, "LowLimit": 0, "UpLimit": 3, "ExclusiveUpperLimit": true, "Unit": "px", "TestResult": true },
+        "P5": { "Name": "P5", "TestValue": "1.25", "Value": 1.25, "LowLimit": 0, "UpLimit": 3, "ExclusiveUpperLimit": true, "Unit": "px", "TestResult": true }
+      },
+      "LineGhostH": {
+        "P1": { "Name": "P1", "TestValue": "1.5", "Value": 1.5, "LowLimit": 0, "UpLimit": 3, "ExclusiveUpperLimit": true, "Unit": "px", "TestResult": true },
+        "P2": { "Name": "P2", "TestValue": "1.25", "Value": 1.25, "LowLimit": 0, "UpLimit": 3, "ExclusiveUpperLimit": true, "Unit": "px", "TestResult": true },
+        "P3": { "Name": "P3", "TestValue": "0.75", "Value": 0.75, "LowLimit": 0, "UpLimit": 2, "ExclusiveUpperLimit": true, "Unit": "px", "TestResult": true },
+        "P4": { "Name": "P4", "TestValue": "1.5", "Value": 1.5, "LowLimit": 0, "UpLimit": 3, "ExclusiveUpperLimit": true, "Unit": "px", "TestResult": true },
+        "P5": { "Name": "P5", "TestValue": "1.75", "Value": 1.75, "LowLimit": 0, "UpLimit": 3, "ExclusiveUpperLimit": true, "Unit": "px", "TestResult": true }
+      }
+    },
     "RingGhostTestResults": {
       "RingGhost": {
         "GMR1": { "Name": "GMR1", "TestValue": "0.3500", "Value": 0.35, "LowLimit": 0, "UpLimit": 1, "Unit": "%", "TestResult": true },
@@ -397,6 +413,42 @@
         "UpLimit": 0.5,
         "Unit": "%",
         "TestResult": true
+      }
+    },
+    "DistortionTestResults": {
+      "Distortion": {
+        "OpticDistortion": {"Name": "OpticDistortion", "TestValue": "0.24", "Value": 0.24, "LowLimit": 0, "UpLimit": 0.5, "Unit": "%", "TestResult": true},
+        "MaximumTiltDegrees": {"Name": "MaximumTiltDegrees", "TestValue": "0.05", "Value": 0.05, "LowLimit": 0, "UpLimit": 0, "Unit": "°", "TestResult": true},
+        "MaximumEdgeLengthDifferencePercent": {"Name": "MaximumEdgeLengthDifferencePercent", "TestValue": "0.18", "Value": 0.18, "LowLimit": 0, "UpLimit": 0, "Unit": "%", "TestResult": true},
+        "HorizontalTVDistortion": {"Name": "HorizontalTVDistortion", "TestValue": "0.31", "Value": 0.31, "LowLimit": 0.0, "UpLimit": 0.5, "Unit": "%", "TestResult": true},
+        "VerticalTVDistortion": {"Name": "VerticalTVDistortion", "TestValue": "0.28", "Value": 0.28, "LowLimit": 0.0, "UpLimit": 0.5, "Unit": "%", "TestResult": true}
+      },
+      "Distortion_R": { "OpticDistortion": {"Name": "OpticDistortion", "TestValue": "0.16", "Value": 0.16, "LowLimit": 0, "UpLimit": 0.5, "Unit": "%", "TestResult": true} }
+    },
+    "OpticCenterTestResult": {
+      "Key": "Optical_Center",
+      "OptCenterXTilt": {"Name": "OptCenterXTilt", "TestValue": "0.1000", "Value": 0.1, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+      "OptCenterYTilt": {"Name": "OptCenterYTilt", "TestValue": "-0.0300", "Value": -0.03, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+      "OptCenterRotation": {"Name": "OptCenterRotation", "TestValue": "0.0400", "Value": 0.04, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+      "ImageCenterXTilt": {"Name": "ImageCenterXTilt", "TestValue": "0.1100", "Value": 0.11, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+      "ImageCenterYTilt": {"Name": "ImageCenterYTilt", "TestValue": "-0.0200", "Value": -0.02, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+      "ImageCenterRotation": {"Name": "ImageCenterRotation", "TestValue": "0.0900", "Value": 0.09, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true}
+    },
+    "OpticCenterTestResults": {
+      "Optical_Center": {
+        "Key": "Optical_Center",
+        "OptCenterXTilt": {"Name": "OptCenterXTilt", "TestValue": "0.1000", "Value": 0.1, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+        "OptCenterYTilt": {"Name": "OptCenterYTilt", "TestValue": "-0.0300", "Value": -0.03, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+        "OptCenterRotation": {"Name": "OptCenterRotation", "TestValue": "0.0400", "Value": 0.04, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+        "ImageCenterXTilt": {"Name": "ImageCenterXTilt", "TestValue": "0.1100", "Value": 0.11, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+        "ImageCenterYTilt": {"Name": "ImageCenterYTilt", "TestValue": "-0.0200", "Value": -0.02, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+        "ImageCenterRotation": {"Name": "ImageCenterRotation", "TestValue": "0.0900", "Value": 0.09, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true}
+      },
+      "Optical_Center_G": {
+        "Key": "Optical_Center_G",
+        "OptCenterXTilt": {"Name": "OptCenterXTilt", "TestValue": "0.0800", "Value": 0.08, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+        "OptCenterYTilt": {"Name": "OptCenterYTilt", "TestValue": "-0.0100", "Value": -0.01, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+        "OptCenterRotation": {"Name": "OptCenterRotation", "TestValue": "0.0500", "Value": 0.05, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true}
       }
     },
     "DynamicMTFHV058TestResults": {
@@ -529,6 +581,51 @@
       }
     },
     "DynamicTestResults": {
+      "TrailingWidth": [
+        { "Name": "MaxTrailingWidth", "TestValue": "4", "Value": 4, "LowLimit": 0, "UpLimit": 5, "ExclusiveUpperLimit": true, "Unit": "px", "TestResult": true },
+        { "Name": "P1_L", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P1_R", "TestValue": "3", "Value": 3, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P2_L", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P2_R", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P3_L", "TestValue": "3", "Value": 3, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P3_R", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P4_L", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P4_R", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P5_L", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P5_R", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P6_L", "TestValue": "3", "Value": 3, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P6_R", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P7_L", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P7_R", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P8_L", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P8_R", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P9_L", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P9_R", "TestValue": "3", "Value": 3, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P1_T", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P1_B", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P2_T", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P2_B", "TestValue": "3", "Value": 3, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P3_T", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P3_B", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P4_T", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P4_B", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P5_T", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P5_B", "TestValue": "0", "Value": 0, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P6_T", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P6_B", "TestValue": "3", "Value": 3, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P7_T", "TestValue": "3", "Value": 3, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P7_B", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P8_T", "TestValue": "4", "Value": 4, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P8_B", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P9_T", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
+        { "Name": "P9_B", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true }
+      ],
+      "Optical_Center_G": [
+        {"Name": "OptCenterXTilt", "TestValue": "0.0800", "Value": 0.08, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+        {"Name": "OptCenterYTilt", "TestValue": "-0.0100", "Value": -0.01, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+        {"Name": "OptCenterRotation", "TestValue": "0.0500", "Value": 0.05, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true}
+      ],
+      "Distortion_R": [{"Name": "OpticDistortion", "TestValue": "0.16", "Value": 0.16, "LowLimit": 0, "UpLimit": 0.5, "Unit": "%", "TestResult": true}],
       "MTFH": [
         {
           "Name": "MTF_H_Center_0F",

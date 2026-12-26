@@ -1,6 +1,5 @@
 using ColorVision.Algorithms;
 using ColorVision.ImageEditor.Algorithms;
-using System.Reflection;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -22,15 +21,12 @@ public sealed class AlgorithmBitmapWriteTargetTests
         byte[] expected = ExpectedRgb(sourcePixels, pixelBytes, sourceStride);
         using AlgorithmImageBuffer source = new(3, 2, sourceStride, format, sourcePixels, 144, 120);
         AlgorithmBitmapWriteTarget target = WpfTestHost.Invoke(() => new AlgorithmBitmapWriteTarget(source));
-        AlgorithmImageBufferLease retainedInput = RetainedInput(target);
         try
         {
             source.Dispose();
-            Assert.False(retainedInput.IsDisposed);
             await target.FillAsync();
             await Task.Run(() => Assert.Throws<InvalidOperationException>(() => target.TakeBitmap()));
             WriteableBitmap output = WpfTestHost.Invoke(() => target.TakeBitmap());
-            Assert.True(retainedInput.IsDisposed);
             WpfTestHost.Invoke(() =>
             {
                 Assert.Throws<ObjectDisposedException>(() => target.TakeBitmap());
@@ -80,13 +76,11 @@ public sealed class AlgorithmBitmapWriteTargetTests
         byte[] sourceBefore = sourcePixels.ToArray();
         using AlgorithmImageBuffer source = new(3, 2, sourceStride, format, sourcePixels, 144, 120);
         AlgorithmBitmapWriteTarget target = WpfTestHost.Invoke(() => new AlgorithmBitmapWriteTarget(source));
-        AlgorithmImageBufferLease retainedInput = RetainedInput(target);
         try
         {
             source.Dispose();
             await target.FillAsync();
             WriteableBitmap output = WpfTestHost.Invoke(() => target.TakeBitmap());
-            Assert.True(retainedInput.IsDisposed);
             WpfTestHost.Invoke(() =>
             {
                 Assert.Equal(format == AlgorithmImageFormat.Bgr24 ? PixelFormats.Bgr24 : PixelFormats.Gray32Float, output.Format);
@@ -110,11 +104,10 @@ public sealed class AlgorithmBitmapWriteTargetTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task CancellationRejectsTransferAndDisposalReleasesTheRetainedInput(bool cancelBeforeFill)
+    public async Task CancellationRejectsTransferAndDisposedTargetCannotBeReused(bool cancelBeforeFill)
     {
         using AlgorithmImageBuffer source = new(3, 2, 21, AlgorithmImageFormat.Bgr48, CreatePixels(6, 21));
         AlgorithmBitmapWriteTarget target = WpfTestHost.Invoke(() => new AlgorithmBitmapWriteTarget(source));
-        AlgorithmImageBufferLease retainedInput = RetainedInput(target);
         using CancellationTokenSource cancellation = new();
         try
         {
@@ -133,7 +126,6 @@ public sealed class AlgorithmBitmapWriteTargetTests
             }
             await target.DisposeAsync();
             await target.DisposeAsync();
-            Assert.True(retainedInput.IsDisposed);
             WpfTestHost.Invoke(() => Assert.Throws<ObjectDisposedException>(() => target.TakeBitmap()));
         }
         finally
@@ -143,12 +135,10 @@ public sealed class AlgorithmBitmapWriteTargetTests
     }
 
     [Fact]
-    public async Task DisposalWaitsForTheStartedFillAndItsTaskDoesNotReturnTheBitmap()
+    public async Task DisposalWaitsForTheStartedFill()
     {
-        Assert.Equal(typeof(Task), typeof(AlgorithmBitmapWriteTarget).GetMethod(nameof(AlgorithmBitmapWriteTarget.FillAsync))!.ReturnType);
         using AlgorithmImageBuffer source = new(3, 2, 21, AlgorithmImageFormat.Bgr48, CreatePixels(6, 21));
         AlgorithmBitmapWriteTarget target = WpfTestHost.Invoke(() => new AlgorithmBitmapWriteTarget(source));
-        AlgorithmImageBufferLease retainedInput = RetainedInput(target);
         try
         {
             source.Dispose();
@@ -157,7 +147,6 @@ public sealed class AlgorithmBitmapWriteTargetTests
             // after cleanup, rather than a timing-dependent assertion about overlap.
             await target.DisposeAsync();
             Assert.True(fill.IsCompleted);
-            Assert.True(retainedInput.IsDisposed);
             WpfTestHost.Invoke(() => Assert.Throws<ObjectDisposedException>(() => target.TakeBitmap()));
         }
         finally
@@ -165,10 +154,6 @@ public sealed class AlgorithmBitmapWriteTargetTests
             await target.DisposeAsync();
         }
     }
-
-    private static AlgorithmImageBufferLease RetainedInput(AlgorithmBitmapWriteTarget target)
-        => Assert.IsType<AlgorithmImageBufferLease>(typeof(AlgorithmBitmapWriteTarget)
-            .GetField("_source", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(target));
 
     private static byte[] CreatePixels(int pixelBytes, int stride)
     {

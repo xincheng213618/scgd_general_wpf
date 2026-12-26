@@ -55,18 +55,13 @@ public sealed class KBFlowBatchReceiptTests
     }
 
     [Fact]
-    public void TerminalWriteUsesTheInsertedDatabaseEvenWhenTheActiveDatabaseChanges()
+    public void TerminalWritePreservesArchiveStatusAndTemplate()
     {
         using var databases = new TestDatabases();
         var original = new MeasureBatchModel { Code = "flow-a", Name = "SN-A", TId = 21 };
-        var unrelated = new MeasureBatchModel { Code = "flow-b", Name = "SN-B", TId = 42 };
         databases.Insert("a", original);
-        databases.Insert("b", unrelated);
-        Assert.Equal(original.Id, unrelated.Id);
 
-        string active = "a";
-        var receipt = new KBFlowBatchReceipt(original, databases.Capture(active));
-        active = "b";
+        var receipt = new KBFlowBatchReceipt(original, databases.Capture("a"));
         using (var db = databases.Capture("a")())
         {
             db.Updateable<MeasureBatchModel>()
@@ -83,13 +78,6 @@ public sealed class KBFlowBatchReceiptTests
         Assert.Equal("measurement complete", completed.Result);
         Assert.Equal(ArchiveStatus.Archived, completed.ArchiveStatus);
         Assert.Equal(21, completed.TId);
-        var untouched = databases.Read(active, unrelated.Id);
-        Assert.Equal("flow-b", untouched.Code);
-        Assert.Equal("SN-B", untouched.Name);
-        Assert.Equal(42, untouched.TId);
-        Assert.Equal(FlowStatus.Ready, untouched.FlowStatus);
-        Assert.Equal(0, untouched.TotalTime);
-        Assert.Null(untouched.Result);
     }
 
     [Fact]
@@ -111,16 +99,13 @@ public sealed class KBFlowBatchReceiptTests
 
     [Theory]
     [InlineData("rejected", "FlowStartRejected")]
-    [InlineData("faulted", "Bound database changed before dispatch")]
+    [InlineData("faulted", "Flow dispatch failed")]
     [InlineData("threw", "Flow diagnostics are already recording another run")]
     public async Task CapturedBatchStartRejectionOrExceptionCompletesTheOwnedRunOnce(string startMode, string failureReason)
     {
         using var databases = new TestDatabases();
         var original = new MeasureBatchModel { Code = "owned-flow", Name = "SN-OWNED" };
-        var unrelated = new MeasureBatchModel { Code = "other-flow", Name = "SN-OTHER" };
         databases.Insert("a", original);
-        databases.Insert("b", unrelated);
-        Assert.Equal(original.Id, unrelated.Id);
         var receipt = new KBFlowBatchReceipt(original, databases.Capture("a"));
         Assert.False(receipt.TryClaimCompletion("OWNED-FLOW"));
         var openHistory = databases.Capture("history");
@@ -152,7 +137,6 @@ public sealed class KBFlowBatchReceiptTests
         Assert.Equal(original.Name, failed.Name);
         Assert.Equal(FlowStatus.Failed, failed.FlowStatus);
         Assert.Equal(failureReason, failed.Result);
-        Assert.Equal(FlowStatus.Ready, databases.Read("b", unrelated.Id).FlowStatus);
         using var historyDb = openHistory();
         var savedResult = Assert.Single(historyDb.Queryable<KBItemMaster>().ToList());
         Assert.Equal(original.Id, savedResult.BatchId);

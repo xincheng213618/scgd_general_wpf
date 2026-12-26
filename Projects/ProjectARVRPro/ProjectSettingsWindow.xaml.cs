@@ -16,27 +16,18 @@ namespace ProjectARVRPro;
 public partial class ProjectSettingsWindow : Window
 {
     private readonly ProjectSettingsSession _session;
-    private readonly Action _persist;
     private readonly Dictionary<ProjectSettingsPage, FrameworkElement> _contents = [];
     private bool _updatingNavigation;
     private ProjectSettingsPage? _anchorTarget;
     private readonly HashSet<(object Source, string Property)> _pendingChanges = [];
     private readonly Dictionary<(object Source, string Property), string> _saveErrors = [];
-    private readonly Func<bool> _confirmDiscard;
     private DispatcherOperation? _saveOperation;
     private bool _suspendAutoSave = true;
     private string? _defaultsError;
 
     public ProjectSettingsWindow(ProjectARVRProConfig project, ViewResultManagerConfig results, bool sourceImageSupportsBmp, ProjectSettingsPage initialPage)
-        : this(new ProjectSettingsSession(project, results, sourceImageSupportsBmp), initialPage, () => ConfigService.Instance.SaveConfigs()) { }
-
-    internal ProjectSettingsWindow(ProjectSettingsSession session, ProjectSettingsPage initialPage, Action persist, Func<bool>? confirmDiscard = null)
     {
-        _session = session;
-        _persist = persist;
-        _confirmDiscard = confirmDiscard ?? (() => MessageBox.Show(this,
-            LocalizedText.Get("部分修改未保存，仍要关闭吗？\n已自动保存的设置不会撤销。"), LocalizedText.Get("设置未保存"),
-            MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
+        _session = new ProjectSettingsSession(project, results, sourceImageSupportsBmp);
         InitializeComponent();
         this.ApplyCaption();
         Height = Math.Min(Height, SystemParameters.WorkArea.Height - 40);
@@ -251,6 +242,8 @@ public partial class ProjectSettingsWindow : Window
         _saveOperation = Dispatcher.BeginInvoke(DispatcherPriority.DataBind, () => SavePendingChanges());
     }
 
+    private static void PersistSettings() => ConfigService.Instance.SaveConfigs();
+
     private void SavePendingChanges()
     {
         _saveOperation?.Abort();
@@ -259,7 +252,7 @@ public partial class ProjectSettingsWindow : Window
         {
             try
             {
-                _session.SaveChange(change.Source, change.Property, _persist);
+                _session.SaveChange(change.Source, change.Property, PersistSettings);
                 _saveErrors.Remove(change);
             }
             catch (Exception ex) { _saveErrors[change] = $"自动保存失败，原设置未改变：{ex.Message}"; }
@@ -280,7 +273,7 @@ public partial class ProjectSettingsWindow : Window
     {
         if (_defaultsError != null)
         {
-            try { _session.Save(_persist); _defaultsError = null; _saveErrors.Clear(); }
+            try { _session.Save(PersistSettings); _defaultsError = null; _saveErrors.Clear(); }
             catch (Exception ex) { _defaultsError = $"恢复默认设置失败，原设置未改变：{ex.Message}"; }
             UpdateStatus();
             return;
@@ -306,7 +299,7 @@ public partial class ProjectSettingsWindow : Window
         try
         {
             _session.RestoreDefaults();
-            _session.Save(_persist);
+            _session.Save(PersistSettings);
             return true;
         }
         catch (Exception ex)
@@ -361,7 +354,12 @@ public partial class ProjectSettingsWindow : Window
     {
         FlushInputs(SettingsContent);
         SavePendingChanges();
-        if ((FindValidationError(SettingsContent) != null || _saveErrors.Count > 0 || _defaultsError != null) && !_confirmDiscard()) e.Cancel = true;
+        if (FindValidationError(SettingsContent) != null || _saveErrors.Count > 0 || _defaultsError != null)
+        {
+            if (MessageBox.Show(this, LocalizedText.Get("部分修改未保存，仍要关闭吗？\n已自动保存的设置不会撤销。"), LocalizedText.Get("设置未保存"),
+                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                e.Cancel = true;
+        }
         base.OnClosing(e);
     }
 

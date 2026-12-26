@@ -22,6 +22,8 @@ public static class STNodeTypeRegistry
 	private static readonly HashSet<string> AmbiguousModels = new HashSet<string>();
 	private static readonly Dictionary<string, Type> FullNameTypes = new Dictionary<string, Type>();
 	private static readonly Dictionary<string, Type> ShortNameTypes = new Dictionary<string, Type>();
+	private static readonly ConcurrentDictionary<string, STNodePortLayout> LegacyPorts = new(StringComparer.Ordinal);
+	private static readonly ConcurrentDictionary<string, Type> KnownWireTypes = new(StringComparer.Ordinal);
 	private static readonly Dictionary<Assembly, List<Type>> AssemblyTypes = new Dictionary<Assembly, List<Type>>();
 	private static int _initializationState;
 	private static bool _assemblyLoadSubscribed;
@@ -192,6 +194,29 @@ public static class STNodeTypeRegistry
 		string model = type.GetCustomAttribute<STNodeSerializationModelAttribute>(inherit: false)?.Model;
 		return string.IsNullOrWhiteSpace(model) ? $"{type.Module.Name}|{type.FullName}" : model;
 	}
+
+	// A retired model may supply its old display ports without registering
+	// a creatable or executable node. Only an exact model key can match it.
+	public static void RegisterLegacyPortLayout(string model, STNodePortLayout layout, Type wireType)
+	{
+		KnownWireTypes.TryAdd(wireType.FullName, wireType);
+		LegacyPorts.TryAdd(model, CopyLayout(layout));
+	}
+
+	internal static STNodePortLayout GetLegacyPortLayout(string model) =>
+		LegacyPorts.TryGetValue(model, out var layout) ? CopyLayout(layout) : null;
+
+	// A saved layout can describe a third-party node using a built-in wire type.
+	// Resolve only explicitly registered types, never load a type named by a file.
+	internal static Type GetMissingPortType(string typeName) =>
+		typeName != null && KnownWireTypes.TryGetValue(typeName, out var type) ? type : typeof(object);
+
+	private static STNodePortLayout CopyLayout(STNodePortLayout layout) => new()
+	{
+		Title = layout.Title,
+		Inputs = layout.Inputs.ToArray(),
+		Outputs = layout.Outputs.ToArray()
+	};
 
 	private static bool TryGetNodeTypeByLegacySuffix(string model, out Type type)
 	{

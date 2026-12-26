@@ -1,8 +1,6 @@
 #pragma warning disable CA1822,CA1861
 using System;
 using System.Net.Http;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace ColorVision.Copilot
 {
@@ -78,11 +76,6 @@ namespace ColorVision.Copilot
         private const string ProviderStatusCodeDataKey = "ColorVision.Copilot.ProviderStatusCode";
         private static readonly HttpClient SharedHttpClient = CopilotProviderHttpTransport.CreateClient();
         private readonly HttpClient _httpClient;
-        private readonly int _maximumAttempts;
-        private readonly Func<int, TimeSpan> _retryDelayFactory;
-        private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
-        private readonly TimeSpan? _firstResponseTimeoutOverride;
-        private readonly TimeSpan? _streamingUpdateTimeoutOverride;
 
         public CopilotChatService()
             : this(SharedHttpClient)
@@ -90,44 +83,8 @@ namespace ColorVision.Copilot
         }
 
         public CopilotChatService(HttpClient httpClient)
-            : this(
-                httpClient,
-                CopilotProviderRetryChatClient.DefaultMaximumAttempts,
-                CopilotProviderRetryChatClient.CreateDefaultDelay,
-                Task.Delay)
-        {
-        }
-
-        internal CopilotChatService(
-            HttpClient httpClient,
-            int maximumAttempts,
-            Func<int, TimeSpan> retryDelayFactory,
-            Func<TimeSpan, CancellationToken, Task> delayAsync,
-            TimeSpan? firstResponseTimeout = null,
-            TimeSpan? streamingUpdateTimeout = null)
         {
             _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
-            ArgumentOutOfRangeException.ThrowIfLessThan(maximumAttempts, 1);
-            _maximumAttempts = maximumAttempts;
-            _retryDelayFactory = retryDelayFactory ?? throw new ArgumentNullException(nameof(retryDelayFactory));
-            _delayAsync = delayAsync ?? throw new ArgumentNullException(nameof(delayAsync));
-            _firstResponseTimeoutOverride = firstResponseTimeout;
-            _streamingUpdateTimeoutOverride = streamingUpdateTimeout;
-            if (firstResponseTimeout.HasValue)
-            {
-                CopilotProviderInactivityPolicy.ValidateTimeout(
-                    firstResponseTimeout.Value,
-                    nameof(firstResponseTimeout));
-            }
-            if (streamingUpdateTimeout.HasValue)
-            {
-                CopilotProviderInactivityPolicy.ValidateTimeout(
-                    streamingUpdateTimeout.Value,
-                    nameof(streamingUpdateTimeout));
-            }
         }
-
-
-
     }
 }

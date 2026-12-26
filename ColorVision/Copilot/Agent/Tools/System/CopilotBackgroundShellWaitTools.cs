@@ -48,18 +48,7 @@ namespace ColorVision.Copilot
                     ["additionalProperties"] = false,
                 }));
 
-        private readonly CopilotBackgroundShellCommandRegistry _registry;
-
-        public CopilotWaitForBackgroundShellCommandTool()
-            : this(CopilotBackgroundShellCommandRegistry.Shared)
-        {
-        }
-
-        internal CopilotWaitForBackgroundShellCommandTool(
-            CopilotBackgroundShellCommandRegistry registry)
-        {
-            _registry = registry ?? throw new ArgumentNullException(nameof(registry));
-        }
+        private readonly CopilotBackgroundShellCommandRegistry _registry = CopilotBackgroundShellCommandRegistry.Shared;
 
         public string Name => "WaitForBackgroundShellCommand";
 
@@ -388,18 +377,7 @@ namespace ColorVision.Copilot
                     ["additionalProperties"] = false,
                 }));
 
-        private readonly CopilotBackgroundShellCommandRegistry _registry;
-
-        public CopilotWaitForBackgroundShellCommandsTool()
-            : this(CopilotBackgroundShellCommandRegistry.Shared)
-        {
-        }
-
-        internal CopilotWaitForBackgroundShellCommandsTool(
-            CopilotBackgroundShellCommandRegistry registry)
-        {
-            _registry = registry ?? throw new ArgumentNullException(nameof(registry));
-        }
+        private readonly CopilotBackgroundShellCommandRegistry _registry = CopilotBackgroundShellCommandRegistry.Shared;
 
         public string Name => "WaitForBackgroundShellCommands";
 

@@ -8,8 +8,6 @@ namespace FlowEngineLib.Algorithm;
 
 public class CalibrationLoopNode : CVBaseLoopServerNode<CalibrationNodeProperty>
 {
-	private readonly CalibrationResultBinder bindResult;
-
 	[STNodeProperty("参数", "Get or set the Calibration params", false, DescriptorType = typeof(LoopNodePropertyDescriptor<CalibrationNodeProperty, FormCalibrationProperty>))]
 	public List<CalibrationNodeProperty> Params
 	{
@@ -25,20 +23,15 @@ public class CalibrationLoopNode : CVBaseLoopServerNode<CalibrationNodeProperty>
 		}
 	}
 
-	public CalibrationLoopNode() : this(null)
-	{
-	}
-
-	internal CalibrationLoopNode(CalibrationResultBinder bindResult)
+	public CalibrationLoopNode()
 		: base("校正.For", "Calibration", "SVR.Calibration.Default", "DEV.Calibration.Default")
 	{
-		this.bindResult = bindResult;
 		operatorCode = "Calibration";
 	}
 
 	protected override void DispatchRemoteCommand(CVTransAction trans, MQActionEvent action, CVBaseEventCmd command)
 	{
-		CalibrationFlowResultTracking.Track(trans.trans_action, action, command, bindResult);
+		CalibrationFlowResultTracking.Track(trans.trans_action, action, command, null);
 		base.DispatchRemoteCommand(trans, action, command);
 	}
 

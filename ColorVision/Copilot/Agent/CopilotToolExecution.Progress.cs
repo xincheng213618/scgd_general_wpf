@@ -18,7 +18,7 @@ namespace ColorVision.Copilot
         {
             try
             {
-                using var timer = new PeriodicTimer(_progressInterval);
+                using var timer = new PeriodicTimer(DefaultProgressInterval);
                 while (await timer.WaitForNextTickAsync(cancellationToken))
                 {
                     var queueDurationMs = Math.Max(0, queueStopwatch.ElapsedMilliseconds);
@@ -59,7 +59,7 @@ namespace ColorVision.Copilot
                 while (true)
                 {
                     var waitResult = await progressContext.WaitForUpdateAsync(
-                        _progressInterval,
+                        DefaultProgressInterval,
                         cancellationToken);
                     if (waitResult == CopilotToolProgressWaitResult.Completed)
                         return;

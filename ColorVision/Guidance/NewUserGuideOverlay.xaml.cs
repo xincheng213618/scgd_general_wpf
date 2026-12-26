@@ -16,7 +16,6 @@ public partial class NewUserGuideOverlay : UserControl
     internal event EventHandler? GuideDismissed;
 
     internal bool IsGuideOpen => Visibility == Visibility.Visible;
-    internal int CurrentStepIndex => _currentStepIndex;
 
     public NewUserGuideOverlay()
     {

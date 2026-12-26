@@ -52,13 +52,11 @@ if not "%BUILD_EXIT%"=="0" (
     exit /b %BUILD_EXIT%
 )
 
-copy /Y "%ROOT_DIR%LICENSE.txt" "%ROOT_DIR%dist\LICENSE.txt" >nul
-if errorlevel 1 exit /b 1
-
 echo.
 echo ========================================
 echo   打包完成！
 echo   Output: dist\cvplugin.exe
+echo   SDK:    dist\ColorVision.PluginKit.zip
 for %%F in ("%ROOT_DIR%dist\cvplugin.exe") do echo   大小: %%~zF bytes
 echo ========================================
 echo.

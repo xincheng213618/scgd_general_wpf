@@ -27,7 +27,6 @@ using cvColorVision;
 using log4net;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using SqlSugar;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -53,6 +52,10 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         [Description("默认开启；下次打开时直接连接本机光谱仪；已打开的连接在关闭前保持当前模式。")]
         public bool UseLocalSpectrum { get => _useLocalSpectrum; set { _useLocalSpectrum = value; OnPropertyChanged(); } }
         private bool _useLocalSpectrum = true;
+
+        [DisplayName("AutoConnect"), Description("LocalAutoConnectHint"), PropertyVisibility(nameof(UseLocalSpectrum))]
+        public bool LocalAutoConnect { get => _localAutoConnect; set => SetProperty(ref _localAutoConnect, value); }
+        private bool _localAutoConnect;
 
         [DisplayName("SpectrumReverseLocalShutter")]
         [Description("对调本地串口快门的遮光和通光动作。确认方向后请重新校零。")]
@@ -91,19 +94,27 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
 
         [DisplayName("SpectrumIntegrationTime")]
-        public double IntTime { get => _IntTime; set { _IntTime = value; OnPropertyChanged(); } }
+        public double IntTime { get => _IntTime; set { _IntTime = value; OnPropertyChanged(); OnPropertyChanged(nameof(PanelIntTime)); } }
         private double _IntTime = 100;
+
+        // A calculated duration can exceed the manual slider range. Clamp only user edits on the card.
+        [Browsable(false), JsonIgnore]
+        public double PanelIntTime
+        {
+            get => IntTime;
+            set => IntTime = double.IsFinite(value) ? Math.Clamp(value, 0, Math.Max(0, MaxIntTime)) : IntTime;
+        }
 
         [Display(Name = nameof(Properties.Resources.Engine_PG_MaxIntegrationTime), ResourceType = typeof(Properties.Resources))]
         public double MaxIntTime { get => _MaxIntTime; set { _MaxIntTime = value; OnPropertyChanged(); } }
         private double _MaxIntTime = 6000;
 
         [DisplayName("AverageTimes")]
-        public int AveNum { get => _AveNum; set { _AveNum = value; OnPropertyChanged(); } }
+        public int AveNum { get => _AveNum; set { _AveNum = Math.Max(1, value); OnPropertyChanged(); } }
         private int _AveNum = 1;
 
         [Display(Name = nameof(Properties.Resources.Engine_PG_MaxAveragingCount), ResourceType = typeof(Properties.Resources))]
-        public int MaxAveNum { get => _MaxAveNum; set { _MaxAveNum = value; OnPropertyChanged(); } }
+        public int MaxAveNum { get => _MaxAveNum; set { _MaxAveNum = Math.Max(1, value); OnPropertyChanged(); } }
         private int _MaxAveNum = 10;
 
         // Confirmed position only. A saved drop-down selection is not a hardware reading.
@@ -261,14 +272,11 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
         public DisplaySpectrumConfig DisplayConfig => DisplayConfigManager.Instance.GetDisplayConfig<DisplaySpectrumConfig>(Config.Code);
 
-        internal void ApplySmuReadings(MySqlConnectedEndpoint? endpoint, double? voltage, double? currentMilliamps,
-            Func<bool> sourceStillCurrent, DeviceSMU? sourceDevice = null, SMUChannelType? sourceChannel = null)
+        internal void ApplySmuReadings(double? voltage, double? currentMilliamps, Func<bool> sourceStillCurrent,
+            DeviceSMU? sourceDevice = null, SMUChannelType? sourceChannel = null)
         {
             var owner = new WeakReference<DeviceSpectrum>(this);
-            bool IsCurrent() => owner.TryGetTarget(out var device) && !device.IsDisposed
-                && ReferenceEquals(device.ResultDatabaseEndpoint, endpoint)
-                && (endpoint?.IsCurrent ?? (MySqlControl.GetInstance().ConnectedEndpoint == null))
-                && sourceStillCurrent();
+            bool IsCurrent() => owner.TryGetTarget(out var device) && !device.IsDisposed && sourceStillCurrent();
 
             DisplayConfig.ApplySmuReadings(voltage, currentMilliamps, IsCurrent, sourceDevice, sourceChannel);
         }
@@ -345,10 +353,11 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             {
                 if (!CanConfigure) return;
                 EditSpectrum window = new EditSpectrum(this);
+                if (a is "Acquisition") window.AcquisitionTab.IsSelected = true;
                 window.Owner = Application.Current.GetActiveWindow();
                 window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
                 var audit = new DeviceConfigurationAudit(DisplayConfig,
-                    [nameof(DisplaySpectrumConfig.UseLocalSpectrum), nameof(DisplaySpectrumConfig.IsLuminousFluxMode),
+                    [nameof(DisplaySpectrumConfig.UseLocalSpectrum), nameof(DisplaySpectrumConfig.LocalAutoConnect), nameof(DisplaySpectrumConfig.IsLuminousFluxMode),
                         nameof(DisplaySpectrumConfig.Divisor), nameof(DisplaySpectrumConfig.ReverseLocalShutter)]);
                 if (window.ShowDialog() == true && window.OpeningConfigurationTarget is { } target
                     && TryAdmitConfigurationEdit(target, window.Owner))
@@ -378,9 +387,10 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             OpenSpectrumCorrectionCommand = new RelayCommand(async _ => await OpenSpectrumCorrectionAsync());
 
             OpenSpectrumLogCommand = new RelayCommand(a => OpenSpectrumLog());
-            ContextMenu.Items.Add(new MenuItem() { Header = LocalizedText.Get("本地光谱仪"), Command = OpenLocalSpectrumManagerCommand });
-            ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.SpectrumLog, Command = OpenSpectrumLogCommand });
-            ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.CalibrationGroup, Command = OpenCalibrationGroupWindowCommand });
+            ContextMenu.Items.Add(new Separator());
+            AddMenuAction(LocalizedText.Get("本地光谱仪"), "\uE9D9", OpenLocalSpectrumManagerCommand);
+            AddMenuAction(Properties.Resources.SpectrumLog, "\uE8A5", OpenSpectrumLogCommand);
+            AddMenuAction(Properties.Resources.CalibrationGroup, "\uE9E9", OpenCalibrationGroupWindowCommand);
         }
 
         public async Task OpenSpectrumCorrectionAsync(CancellationToken cancellationToken = default)
@@ -542,7 +552,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                     && string.Equals(config.SN, serialNumber, StringComparison.Ordinal)
                     && string.Equals(service.SendTopic, sendTopic, StringComparison.Ordinal)
                     && string.Equals(service.SubscribeTopic, subscribeTopic, StringComparison.Ordinal)
-                    && (local || (endpoint?.IsCurrent == true && ReferenceEquals(ResultDatabaseEndpoint, endpoint)));
+                    && (local || endpoint?.IsCurrent == true);
                 void EnsureCurrent()
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -575,7 +585,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 if (!IsCorrectionCaptureReadyStatus(service.DeviceStatus))
                     throw new InvalidOperationException("光谱仪状态已发生变化，请等待当前操作完成后重试。");
 
-                msgRecord = service.GetDataForCorrection(this, endpoint, captureTimeout.TotalMilliseconds, OwnsCapture);
+                var capture = new MQTTSpectrum.MeasurementResultCapture(OwnsCapture);
+                msgRecord = service.GetSingleMeasurement(this, endpoint, captureTimeout.TotalMilliseconds, capture, acquireLease: false);
                 MsgRecordState state;
                 try { state = await ScheduledDeviceJobHelper.WaitForTerminalStateAsync(msgRecord, captureTimeout, cancellationToken); }
                 catch (TimeoutException) { throw new InvalidOperationException($"光谱测量超时（{captureTimeout.TotalSeconds:0} 秒）。"); }
@@ -596,12 +607,12 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 else
                 {
                     if (endpoint == null) throw new InvalidOperationException("本地光谱仪未返回本次采集结果。");
-                    int masterId = GetCorrectionMasterId(msgRecord.MsgReturn);
-                    using var db = endpoint.CreateDbClient();
-                    EnsureCurrent();
-                    entity = await db.Queryable<SpectumResultEntity>().Where(item => item.Id == masterId).FirstAsync()
-                        ?? throw new InvalidOperationException($"未找到光谱测量结果（MasterId={masterId}）。");
-                    EnsureCurrent();
+                    if (msgRecord.MsgReturn?.Data == null) throw new InvalidOperationException("光谱服务未返回测量结果编号。");
+                    if (capture.RemoteLookup is not { } lookup) throw new InvalidOperationException("光谱服务返回的测量结果编号无效。");
+                    var stored = await lookup.Value.WaitAsync(cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (capture.OwnsRemoteSource?.Invoke() != true) throw new InvalidOperationException(CorrectionCaptureSourceChangedMessage);
+                    entity = stored ?? throw new InvalidOperationException($"未找到光谱测量结果（MasterId={MQTTSpectrum.ReadServiceResultId(msgRecord.MsgReturn.Data as JObject)}）。");
                 }
 
                 if (!string.Equals(entity.DeviceCode, deviceCode, StringComparison.OrdinalIgnoreCase))
@@ -645,8 +656,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             MQTTSpectrum service = DService;
             string deviceCode = config.Code;
             string serialNumber = config.SN;
-            string sendTopic = config.SendTopic;
-            string subscribeTopic = config.SubscribeTopic;
+            string sendTopic = service.SendTopic;
+            string subscribeTopic = service.SubscribeTopic;
             bool local = SpectrumBackend.OpensLocally;
             SpectrumMeasurementSnapshot? measurement = null;
             string? wavelengthFile = null;
@@ -655,8 +666,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 && service.OwnsDevice(this)
                 && string.Equals(config.Code, deviceCode, StringComparison.Ordinal)
                 && string.Equals(config.SN, serialNumber, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(config.SendTopic, sendTopic, StringComparison.Ordinal)
-                && string.Equals(config.SubscribeTopic, subscribeTopic, StringComparison.Ordinal)
+                && string.Equals(service.SendTopic, sendTopic, StringComparison.Ordinal)
+                && string.Equals(service.SubscribeTopic, subscribeTopic, StringComparison.Ordinal)
                 && SpectrumBackend.OpensLocally == local;
 
             async Task<SpectrumMeasurementSnapshot> Capture(CancellationToken token)
@@ -982,19 +993,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             {
                 ReleaseSpectrumContinuousMeasurementLease();
             }
-        }
-
-        private static int GetCorrectionMasterId(MsgReturn? msgReturn)
-        {
-            if (msgReturn?.Data == null)
-                throw new InvalidOperationException("光谱服务未返回测量结果编号。");
-
-            JToken data = msgReturn.Data as JToken ?? JToken.FromObject(msgReturn.Data);
-            int? masterId = data["MasterId"]?.Value<int?>() ?? data["masterId"]?.Value<int?>();
-            if (masterId is null or <= 0)
-                throw new InvalidOperationException("光谱服务返回的测量结果编号无效。");
-
-            return masterId.Value;
         }
 
         internal SpectrumMeasurementFileRoots CaptureSpectrumMeasurementFileRoots() =>

@@ -3,6 +3,7 @@ using ColorVision.Engine.Templates.Jsons;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.Calibration;
 using ProjectARVRPro.Process.Chessboard;
 using SqlSugar;
 using System.IO;
@@ -12,8 +13,74 @@ namespace ProjectARVRPro.Tests;
 public sealed class ChessboardProcessTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EngineContrastReplacesStrayLightBeforeRecipeForServiceAndLocal(bool service)
+    {
+        // 本地亮格 100，暗格 (0.5 + 3.5) / 2 = 2，和服务原值 50 一致。
+        using var inputs = new ChessboardInputs("""{"Y":0.5}""", service ? """{"result":{"Value":50}}""" : null);
+        var context = CreateContext(inputs.OpenDatabase());
+        context.ObjectiveTestResult = ObjectiveTestResult.StartSession(DateTime.UtcNow, new OpticalCalibration { Name = "A", ChessboardContrast = 1000 });
+        var process = (ChessboardProcess)inputs.CreateProcess(false, correction: true);
+        process.Config.StrayLightCoefficient = .015;
+        Assert.True(await process.Execute(context), context.Result.Msg);
+        var result = GetMeasurement(context, false);
+        Assert.Equal(100 / 1.9 * 2 + 60, result.ChessboardContrast!.Value, 10);
+        if (!service) Assert.Equal(1.9, result.AverageBlackLuminance!.Value, 10);
+    }
+
+    [Theory]
+    [InlineData(true, 50, true, false)]
+    [InlineData(false, 50, true, false)]
+    [InlineData(true, 25, false, false)]
+    [InlineData(false, 25, false, false)]
+    [InlineData(true, 25, true, true)]
+    [InlineData(false, 25, true, true)]
+    public async Task EngineCompensationRespectsZeroAndNegativeDarkRules(bool service, double reference, bool allowNegative, bool success)
+    {
+        using var inputs = new ChessboardInputs("""{"Y":0.5}""", service ? """{"result":{"Value":50}}""" : null);
+        var context = CreateContext(inputs.OpenDatabase());
+        context.ObjectiveTestResult = ObjectiveTestResult.StartSession(DateTime.UtcNow, new OpticalCalibration { Name = "A", ChessboardContrast = reference });
+        var process = (ChessboardProcess)inputs.CreateProcess(false);
+        process.Config.AllowNegativeCorrectedDarkLuminance = allowNegative;
+        Assert.Equal(success, await process.Execute(context));
+        if (success) Assert.Equal(-50d, GetMeasurement(context, false).ChessboardContrast!.Value);
+        else Assert.False(context.Result.Result);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EqualNonIntegralContrastsCannotProduceAHugeFiniteResult(bool service)
+    {
+        // 100 * (1 / (100 / 3.5)) 与 3.5 相差一个浮点舍入单位，直接相减会误判为有效暗格。
+        using var inputs = new ChessboardInputs("""{"Y":3.5}""", service ? """{"result":{"Value":28.571428571428573}}""" : null);
+        var context = CreateContext(inputs.OpenDatabase());
+        context.ObjectiveTestResult = ObjectiveTestResult.StartSession(DateTime.UtcNow,
+            new OpticalCalibration { Name = "A", ChessboardContrast = 100 / 3.5 });
+        var process = (ChessboardProcess)inputs.CreateProcess(false);
+        process.Config.AllowNegativeCorrectedDarkLuminance = true;
+        Assert.False(await process.Execute(context));
+        Assert.False(context.Result.Result);
+        Assert.Contains("为零", context.Result.Msg);
+    }
+
+    [Theory]
+    [InlineData(true, 50)]
+    [InlineData(false, 100)]
+    public async Task WithoutEngineContrastOnlyLocalUsesLegacyCoefficient(bool service, double expected)
+    {
+        using var inputs = new ChessboardInputs("""{"Y":0.5}""", service ? """{"result":{"Value":50}}""" : null);
+        var context = CreateContext(inputs.OpenDatabase());
+        context.ObjectiveTestResult = ObjectiveTestResult.StartSession(DateTime.UtcNow, new OpticalCalibration { Name = "A", FluxLumens = 2 });
+        var process = (ChessboardProcess)inputs.CreateProcess(false);
+        process.Config.StrayLightCoefficient = .01;
+        Assert.True(await process.Execute(context), context.Result.Msg);
+        Assert.Equal(expected, GetMeasurement(context, false).ChessboardContrast!.Value);
+    }
+
+    [Theory]
     [InlineData(false, null)]
-    [InlineData(true, null)]
     [InlineData(false, """{"y":0.1}""")]
     [InlineData(true, """{"Y":null}""")]
     [InlineData(false, """{"Y":false}""")]
@@ -31,7 +98,6 @@ public sealed class ChessboardProcessTests
 
     [Theory]
     [InlineData(false, """{"Y":3.5}""", false)]
-    [InlineData(true, """{"Y":3.5}""", false)]
     [InlineData(false, """{"Y":0}""", true)]
     [InlineData(true, """{"Y":"0"}""", true)]
     public async Task CompleteLocalMeasurementsUseRecipeIncludingMeasuredZero(bool keyed, string darkMeasurement, bool expectedPass)
@@ -54,7 +120,6 @@ public sealed class ChessboardProcessTests
 
     [Theory]
     [InlineData(false, """{"result":{"Content":"Chessboard_Contrast"}}""")]
-    [InlineData(true, """{"result":{"Content":"Chessboard_Contrast"}}""")]
     [InlineData(false, """{"result":{"Value":null}}""")]
     [InlineData(true, """{"result":{"Value":false}}""")]
     [InlineData(false, """{"result":{"Value":"Infinity"}}""")]
@@ -139,6 +204,57 @@ public sealed class ChessboardProcessTests
             ? JsonConvert.DeserializeObject<ChessboardDynamicViewTestResult>(snapshot)!.ChessboardViewTestResult
             : JsonConvert.DeserializeObject<ChessboardViewTestResult>(snapshot)!;
         Assert.Empty(view.PoixyuvDatas);
+    }
+
+    [Fact]
+    public async Task OrdinaryStepPublishesDefaultAndIndependentScreensWithTheirConfiguredFormats()
+    {
+        using var inputs = new ChessboardInputs("""{"Y":3.5}""", """{"result":{"Value":72.5}}""");
+        var context = CreateContext(inputs.OpenDatabase());
+        var process = new ChessboardProcess();
+        Assert.True(await process.Execute(context), context.Result.Msg);
+        var objective = context.ObjectiveTestResult;
+        var first = objective.ChessboardTestResult;
+        Assert.Same(first, objective.ChessboardTestResults["Chessboard"]);
+        Assert.Null(first.ChessboardContrast!.Unit);
+        Assert.Equal(72.5.ToString("F3"), first.ChessboardContrast.TestValue);
+        Assert.Equal("Chessboard", Assert.Single(process.GetObjectiveCsvRows(context.Result)).TestScreen);
+
+        process.SetProcessConfig("""
+            {"Key":" Near ","ShowConfig":"F1","Unit":"ratio","RecipeConfig":{"ChessboardContrast":{"Fix":2,"B":1}}}
+            """);
+        Assert.True(await process.Execute(context), context.Result.Msg);
+        Assert.Same(first, objective.ChessboardTestResult);
+        Assert.Same(first, objective.ChessboardTestResults["Chessboard"]);
+        Assert.Equal(72.5, first.ChessboardContrast.Value);
+        var near = objective.ChessboardTestResults["near"].ChessboardContrast!;
+        Assert.Equal(146, near.Value);
+        Assert.Equal(146d.ToString("F1"), near.TestValue);
+        Assert.Equal("ratio", near.Unit);
+        Assert.Equal(3, objective.ChessboardTestResults.Count);
+        var row = Assert.Single(process.GetObjectiveCsvRows(context.Result));
+        Assert.Equal(("Near", "146", "ratio"), (row.TestScreen, row.TestValue, row.Unit));
+        Assert.Empty(objective.DynamicTestResults);
+
+        Assert.False(await process.ExecuteFailure(context));
+        Assert.Empty(process.GetObjectiveCsvRows(context.Result));
+        Assert.False(objective.ChessboardTestResults.ContainsKey("near"));
+        Assert.Same(first, objective.ChessboardTestResult);
+        Assert.Same(first, objective.ChessboardTestResults["Chessboard"]);
+        Assert.True(objective.ChessboardTestResults.ContainsKey("Far"));
+    }
+
+    [Fact]
+    public async Task FailedOrdinaryStepClearsBothDefaultProjectionsAndKeepsOtherScreens()
+    {
+        using var inputs = new ChessboardInputs(null);
+        var context = CreateContext(inputs.OpenDatabase());
+        context.ObjectiveTestResult.ChessboardTestResults["CHESSBOARD"] = new ChessboardTestResult();
+        var process = new ChessboardProcess { Config = new() { Key = " chessboard " } };
+        Assert.False(await process.Execute(context));
+        AssertRejected(context, keyed: false, "亮度 Y");
+        Assert.False(context.ObjectiveTestResult.ChessboardTestResults.ContainsKey("CHESSBOARD"));
+        Assert.Empty(process.GetObjectiveCsvRows(context.Result));
     }
 
     [Fact]

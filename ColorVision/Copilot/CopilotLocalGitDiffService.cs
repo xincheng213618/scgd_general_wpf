@@ -14,24 +14,8 @@ namespace ColorVision.Copilot
     internal sealed class CopilotLocalGitDiffService
     {
         private const string ResultJsonMarker = "result_json: ";
-        private readonly Func<CopilotAgentRequest, CopilotAgentToolInput, CancellationToken, Task<CopilotToolResult>> _inspectStatus;
-        private readonly Func<CopilotAgentRequest, CopilotAgentToolInput, CancellationToken, Task<CopilotToolResult>> _inspectDiff;
-
-        public CopilotLocalGitDiffService()
-        {
-            var statusService = new CopilotGitWorkingTreeInspectionService();
-            var diffService = new CopilotGitDiffInspectionService();
-            _inspectStatus = statusService.ExecuteAsync;
-            _inspectDiff = diffService.ExecuteAsync;
-        }
-
-        public CopilotLocalGitDiffService(
-            Func<CopilotAgentRequest, CopilotAgentToolInput, CancellationToken, Task<CopilotToolResult>> inspectStatus,
-            Func<CopilotAgentRequest, CopilotAgentToolInput, CancellationToken, Task<CopilotToolResult>> inspectDiff)
-        {
-            _inspectStatus = inspectStatus ?? throw new ArgumentNullException(nameof(inspectStatus));
-            _inspectDiff = inspectDiff ?? throw new ArgumentNullException(nameof(inspectDiff));
-        }
+        private readonly CopilotGitWorkingTreeInspectionService _statusService = new();
+        private readonly CopilotGitDiffInspectionService _diffService = new();
 
         public async Task<CopilotLocalGitDiffResult> ExecuteAsync(
             IReadOnlyList<string> searchRootPaths,
@@ -48,7 +32,7 @@ namespace ColorVision.Copilot
                 Mode = CopilotAgentMode.Diagnose,
                 SearchRootPaths = searchRootPaths ?? Array.Empty<string>(),
             };
-            var statusResult = await _inspectStatus(request, CopilotAgentToolInput.Empty, cancellationToken);
+            var statusResult = await _statusService.ExecuteAsync(request, CopilotAgentToolInput.Empty, cancellationToken);
             if (!statusResult.Success)
                 return Failure(statusResult);
 
@@ -63,7 +47,7 @@ namespace ColorVision.Copilot
                     Path = repositoryRoot,
                     Arguments = new Dictionary<string, object?> { ["scope"] = scope },
                 };
-                var diffResult = await _inspectDiff(request, diffInput, cancellationToken);
+                var diffResult = await _diffService.ExecuteAsync(request, diffInput, cancellationToken);
                 if (!diffResult.Success)
                     return Failure(diffResult);
                 if (!CopilotGitDiffResultProtocol.TryParse(diffResult.Content, out var diffSnapshot, out var diffError))

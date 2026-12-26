@@ -2,8 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { ErrorCodes, NodeTypes, parse } from '@vue/compiler-dom'
 
-// This is a website-only check. The knowledge CLI and its lightweight tests do
-// not import the HTML parser or require the website dependencies.
+// The knowledge CLI runs without the website dependencies.
 export function parseHtmlLinks(html) {
   if (html.includes('\0')) throw new Error('invalid NUL in built HTML')
   const tree = parse(html, {
@@ -34,12 +33,6 @@ export function parseHtmlLinks(html) {
   }
   visit(tree)
   return { ids, hrefs }
-}
-
-export function hasHtmlAnchor(html, fragment) {
-  let requested
-  try { requested = decodeURIComponent(fragment) } catch { return false }
-  return parseHtmlLinks(html).ids.has(requested)
 }
 
 function staysInside(root, target) {

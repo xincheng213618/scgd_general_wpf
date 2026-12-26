@@ -28,7 +28,7 @@ namespace ProjectARVRPro.Process.KeyedResults.FieldOfView
                 if (!string.IsNullOrWhiteSpace(fileUrl))
                     ctx.Result.FileName = fileUrl;
 
-                var (angles, corners) = FovBatchResults.Load(ctx);
+                var (angles, corners) = FovBatchResults.Load(ctx, ctx.ReadMasterResults());
                 var testResult = new FieldOfViewViewTestResult { AlgResultLightAreaModels = corners };
                 var recipe = Config.RecipeConfig;
                 bool allPassed = true;

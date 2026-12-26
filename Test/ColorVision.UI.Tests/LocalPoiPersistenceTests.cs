@@ -24,30 +24,24 @@ public sealed class LocalPoiPersistenceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void BoundPoiUsesItsDatabaseAfterReconnectAndRollsBackOnDetailFailure(bool failDetails)
+    public void PoiPersistsPointsAndRollsBackOnDetailFailure(bool failDetails)
     {
         string folder = Directory.CreateTempSubdirectory("cv-poi-database-").FullName;
-        string pathA = Path.Combine(folder, "a.db"), pathB = Path.Combine(folder, "b.db");
-        MySqlConnectedEndpoint? active = null;
-        MySqlConnectedEndpoint a = new(endpoint => ReferenceEquals(active, endpoint), () => Open(pathA));
-        MySqlConnectedEndpoint b = new(endpoint => ReferenceEquals(active, endpoint), () => Open(pathB));
+        string databasePath = Path.Combine(folder, "poi.db");
+        var endpoint = new MySqlConnectedEndpoint(_ => true, Open);
         var action = new CVStartCFC("shared-batch-number");
         using var resources = action.RuntimeResources;
         try
         {
-            MakeSchema(a);
-            MakeSchema(b);
-            active = a;
-            var batchA = new MeasureBatchModel { Name = action.SerialNumber, Code = action.SerialNumber };
-            FlowMeasurementBatch.Insert(batchA, a).Bind(resources);
-            var batchB = new MeasureBatchModel { Name = action.SerialNumber, Code = action.SerialNumber };
-            _ = FlowMeasurementBatch.Insert(batchB, b);
-            Assert.Equal(batchA.Id, batchB.Id);
-            Assert.Equal(Seed(a, batchA.Id, "original A"), Seed(b, batchB.Id, "original B"));
+            using var db = Open();
+            db.CodeFirst.InitTables(typeof(MeasureBatchModel), typeof(AlgResultMasterModel), typeof(PoiPointResultModel));
+            db.Ado.ExecuteCommand("CREATE UNIQUE INDEX unique_poi ON t_scgd_algorithm_result_detail_poi_mtf (pid, poi_id)");
+            var batch = new MeasureBatchModel { Name = action.SerialNumber, Code = action.SerialNumber };
+            FlowMeasurementBatch.Insert(batch, endpoint).Bind(resources);
+            int id = db.Insertable(new AlgResultMasterModel { BatchId = batch.Id, TName = "original", CreateDate = DateTime.Now }).ExecuteReturnIdentity();
+            db.Insertable(new PoiPointResultModel { Pid = id, PoiId = 4, PoiName = "original", PoiType = POIPointTypes.SolidPoint,
+                PoiX = 1, PoiY = 2, PoiWidth = 1, PoiHeight = 1, Value = "{}" }).ExecuteCommand();
 
-            active = b;
-            Assert.False(a.IsCurrent);
-            Assert.Same(a, LocalFlowResultPersistence.ResolveEndpoint(action));
             var result = new LocalPoiResultSet
             {
                 Points =
@@ -56,26 +50,21 @@ public sealed class LocalPoiPersistenceTests
                     new() { PoiId = failDetails ? 4 : 9, Name = "second", PointType = POIPointTypes.SolidPoint, X = 3, Y = 4, Width = 1, Height = 1, Value = new { Y = 14.75 } }
                 ]
             };
-            int Save(MySqlConnectedEndpoint endpoint) => LocalFlowResultPersistence.SaveAlgorithmResultWithDetails(action,
+            int Save() => LocalFlowResultPersistence.SaveAlgorithmResultWithDetails(action,
                 ViewResultAlgType.POI_Y, 62, "transaction", null, null, 2, 8, new { CieMasterId = 17 },
-                id => LocalPoiCalculator.CreateDetails(id, result), endpoint: endpoint);
+                masterId => LocalPoiCalculator.CreateDetails(masterId, result), endpoint: endpoint);
 
-            Assert.Throws<InvalidOperationException>(() => Save(b));
             if (failDetails)
             {
-                Exception error = Assert.ThrowsAny<Exception>(() => Save(a));
+                Exception error = Assert.ThrowsAny<Exception>(() => Save());
                 Assert.Contains("UNIQUE constraint failed", error.ToString(), StringComparison.OrdinalIgnoreCase);
             }
-            else Assert.Equal(2, Save(a));
+            else Assert.Equal(2, Save());
 
-            using var dbA = a.CreateDbClient();
-            using var dbB = b.CreateDbClient();
-            Assert.Equal("original B", Assert.Single(dbB.Queryable<AlgResultMasterModel>().ToList()).TName);
-            Assert.Equal("original B", Assert.Single(dbB.Queryable<PoiPointResultModel>().ToList()).PoiName);
-            var rows = dbA.Queryable<AlgResultMasterModel>().OrderBy(row => row.Id).ToList();
-            var details = dbA.Queryable<PoiPointResultModel>().OrderBy(row => row.Id).ToList();
-            Assert.Equal("original A", rows[0].TName);
-            Assert.Equal("original A", details[0].PoiName);
+            var rows = db.Queryable<AlgResultMasterModel>().OrderBy(row => row.Id).ToList();
+            var details = db.Queryable<PoiPointResultModel>().OrderBy(row => row.Id).ToList();
+            Assert.Equal("original", rows[0].TName);
+            Assert.Equal("original", details[0].PoiName);
             if (failDetails)
             {
                 Assert.Single(rows);
@@ -84,7 +73,7 @@ public sealed class LocalPoiPersistenceTests
             else
             {
                 Assert.Equal(2, rows.Count);
-                Assert.Equal(batchA.Id, rows[1].BatchId);
+                Assert.Equal(batch.Id, rows[1].BatchId);
                 Assert.Equal("transaction", rows[1].TName);
                 Assert.Equal(17, (int)JObject.Parse(rows[1].Params!)["CieMasterId"]!);
                 Assert.Equal(3, details.Count);
@@ -94,32 +83,15 @@ public sealed class LocalPoiPersistenceTests
         }
         finally
         {
-            File.Delete(pathA);
-            File.Delete(pathB);
+            File.Delete(databasePath);
             Directory.Delete(folder);
         }
 
-        static SqlSugarClient Open(string path) => new(new ConnectionConfig
+        SqlSugarClient Open() => new(new ConnectionConfig
         {
-            ConnectionString = $"Data Source={path};Pooling=False", DbType = DbType.Sqlite,
+            ConnectionString = $"Data Source={databasePath};Pooling=False", DbType = DbType.Sqlite,
             IsAutoCloseConnection = true, InitKeyType = InitKeyType.Attribute
         });
-
-        static void MakeSchema(MySqlConnectedEndpoint endpoint)
-        {
-            using var db = endpoint.CreateDbClient();
-            db.CodeFirst.InitTables(typeof(MeasureBatchModel), typeof(AlgResultMasterModel), typeof(PoiPointResultModel));
-            db.Ado.ExecuteCommand("CREATE UNIQUE INDEX unique_poi ON t_scgd_algorithm_result_detail_poi_mtf (pid, poi_id)");
-        }
-
-        static int Seed(MySqlConnectedEndpoint endpoint, int batchId, string label)
-        {
-            using var db = endpoint.CreateDbClient();
-            int id = db.Insertable(new AlgResultMasterModel { BatchId = batchId, TName = label, CreateDate = DateTime.Now }).ExecuteReturnIdentity();
-            db.Insertable(new PoiPointResultModel { Pid = id, PoiId = 4, PoiName = label, PoiType = POIPointTypes.SolidPoint,
-                PoiX = 1, PoiY = 2, PoiWidth = 1, PoiHeight = 1, Value = "{}" }).ExecuteCommand();
-            return id;
-        }
     }
 
     [Theory]

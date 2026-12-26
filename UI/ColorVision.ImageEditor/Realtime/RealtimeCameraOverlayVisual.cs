@@ -1,7 +1,5 @@
 using ColorVision.ImageEditor.Draw;
-using ColorVision.ImageEditor.Settings;
 using System;
-using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
@@ -11,17 +9,20 @@ namespace ColorVision.ImageEditor.Realtime
 {
     public sealed class RealtimeCameraOverlayVisual : DrawingVisual
     {
-        private readonly DefaultRealtimeCameraConfig _config;
+        private readonly RectangleTextProperties _rectangle = new()
+        {
+            Brush = Brushes.Transparent,
+            Pen = new Pen(Brushes.LimeGreen, 1),
+            Foreground = Brushes.DarkOrange,
+            FontSize = 200,
+            Position = RectangleTextPosition.Top,
+            IsShowText = true
+        };
         private bool _isAttached;
         private bool _isRoiVisible = true;
         private bool _isStatusVisible = true;
         private string _statusText = string.Empty;
         private Rect? _displayRoi;
-
-        public RealtimeCameraOverlayVisual(DefaultRealtimeCameraConfig? config = null)
-        {
-            _config = config ?? DefaultRealtimeCameraConfig.Current;
-        }
 
         public Rect? DisplayRoi
         {
@@ -61,7 +62,6 @@ namespace ColorVision.ImageEditor.Realtime
         {
             if (_isAttached) return;
 
-            _config.RectangleTextProperties.PropertyChanged += OverlayConfigChanged;
             _isAttached = true;
             RequestRender();
         }
@@ -70,14 +70,13 @@ namespace ColorVision.ImageEditor.Realtime
         {
             if (!_isAttached) return;
 
-            _config.RectangleTextProperties.PropertyChanged -= OverlayConfigChanged;
             _isAttached = false;
             RequestClear();
         }
 
         public Rect GetProcessingRoi(int width, int height)
         {
-            Rect rect = _displayRoi ?? _config.RectangleTextProperties.Rect;
+            Rect rect = _displayRoi ?? _rectangle.Rect;
             return rect.Width <= 0 || rect.Height <= 0 ? new Rect(0, 0, width, height) : rect;
         }
 
@@ -108,8 +107,6 @@ namespace ColorVision.ImageEditor.Realtime
             RequestRender();
         }
 
-        private void OverlayConfigChanged(object? sender, PropertyChangedEventArgs e) => RequestRender();
-
         private void RequestClear()
         {
             if (Dispatcher.CheckAccess()) { ClearCore(); return; }
@@ -132,7 +129,7 @@ namespace ColorVision.ImageEditor.Realtime
         private void RenderCore()
         {
             using DrawingContext dc = RenderOpen();
-            RectangleTextProperties rectangle = _config.RectangleTextProperties;
+            RectangleTextProperties rectangle = _rectangle;
             Rect roi = _displayRoi ?? rectangle.Rect;
             DrawRoi(dc, rectangle, roi);
             DrawStatus(dc, rectangle, roi);

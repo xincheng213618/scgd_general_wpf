@@ -231,7 +231,11 @@ namespace ColorVision.Engine.FlowProcessing.Editor
         {
             AddRepeatMenuItems(items, node);
             STNode[] targets = node.IsSelected ? _nodeEditor.GetSelectedNode() : new[] { node };
-            items.Add(CreateEditMenuItem(Properties.Resources.Copy, () => _nodeEditor.ImportSelectionData(_nodeEditor.GetNodesData(targets))));
+            items.Add(CreateEditMenuItem(Properties.Resources.Copy, () =>
+            {
+                try { _nodeEditor.ImportSelectionData(_nodeEditor.GetNodesData(targets)); }
+                catch (System.IO.InvalidDataException error) { System.Windows.MessageBox.Show(error.Message); }
+            }));
             items.Add(CreateEditMenuItem(Properties.Resources.Delete, () => _nodeEditor.ExecuteEditTransaction(Properties.Resources.Delete, () =>
             {
                 foreach (STNode target in targets)

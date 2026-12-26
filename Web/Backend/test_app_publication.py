@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from db_cache import CacheManager
+from db.schema_version import CURRENT_SCHEMA_VERSION
 from services.app_publication import (
     get_published_app_version,
     initialize_app_publication,
@@ -27,7 +28,7 @@ class AppPublicationTests(unittest.TestCase):
         self.cache.init_db()
         with closing(self.cache.get_db()) as db:
             schema_query = "SELECT value FROM schema_version WHERE key = 'version'"
-            self.assertEqual(db.execute(schema_query).fetchone()[0], 31)
+            self.assertEqual(db.execute(schema_query).fetchone()[0], CURRENT_SCHEMA_VERSION)
 
         self.marker.write_text(" 1.4.18.16\n", encoding="utf-8")
         self.assertIsNone(get_published_app_version(self.cache, self.storage))
@@ -39,7 +40,7 @@ class AppPublicationTests(unittest.TestCase):
             self.assertEqual(initialize_app_publication(self.cache, self.storage), "1.4.18.16")
 
         with closing(self.cache.get_db()) as db:
-            self.assertEqual(db.execute(schema_query).fetchone()[0], 31)
+            self.assertEqual(db.execute(schema_query).fetchone()[0], CURRENT_SCHEMA_VERSION)
 
     def test_fresh_database_distinguishes_known_empty_from_uninitialized_storage(self):
         self.assertEqual(initialize_app_publication(self.cache, self.storage), "")

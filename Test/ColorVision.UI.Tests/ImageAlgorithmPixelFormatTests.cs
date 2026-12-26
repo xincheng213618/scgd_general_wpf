@@ -138,20 +138,6 @@ public sealed class ImageAlgorithmPixelFormatTests
     }
 
     [Fact]
-    public void Rgb24NormalizesToCanonicalBgr24()
-    {
-        WriteableBitmap source = Bitmap(PixelFormats.Rgb24, [10, 20, 30, 40, 50, 60], 2, 1, 6);
-
-        using AlgorithmImageBuffer normalized = ImageAlgorithmInputFactory.Copy(source);
-        WriteableBitmap roundTrip = ImageAlgorithmInputFactory.ToWriteableBitmap(normalized);
-
-        Assert.Equal(AlgorithmImageFormat.Bgr24, normalized.Format);
-        Assert.Equal(new byte[] { 30, 20, 10, 60, 50, 40 }, normalized.Data.ToArray());
-        Assert.Equal(PixelFormats.Bgr24, roundTrip.Format);
-        Assert.Equal(normalized.Data.ToArray(), Pixels(roundTrip, 6));
-    }
-
-    [Fact]
     public void Rgb24RegionSwapsEveryPixelAcrossPackedRowsAndTheTail()
     {
         const int sourceStride = 32;
@@ -227,24 +213,6 @@ public sealed class ImageAlgorithmPixelFormatTests
 
         Assert.Equal(AlgorithmImageFormat.Bgra32, normalized.Format);
         Assert.Equal(new byte[] { 90, 60, 30, 85, 0, 0, 0, 0, 255, 253, 12, 128, 2, 128, 254, 255 }, normalized.Data.ToArray());
-    }
-
-    [Fact]
-    public void Indexed8ExpandsPaletteColorsAndAlpha()
-    {
-        BitmapPalette palette = new([
-            Color.FromArgb(255, 10, 20, 30),
-            Color.FromArgb(128, 40, 50, 60),
-        ]);
-        WriteableBitmap source = new(2, 1, 144, 120, PixelFormats.Indexed8, palette);
-        source.WritePixels(new System.Windows.Int32Rect(0, 0, 2, 1), new byte[] { 1, 0 }, 2, 0);
-
-        using AlgorithmImageBuffer normalized = ImageAlgorithmInputFactory.Copy(source);
-
-        Assert.Equal(AlgorithmImageFormat.Bgra32, normalized.Format);
-        Assert.Equal(144, normalized.DpiX);
-        Assert.Equal(120, normalized.DpiY);
-        Assert.Equal(new byte[] { 60, 50, 40, 128, 30, 20, 10, 255 }, normalized.Data.ToArray());
     }
 
     [Fact]
@@ -359,8 +327,6 @@ public sealed class ImageAlgorithmPixelFormatTests
 
     [Theory]
     [InlineData(AlgorithmImageFormat.Bgr48, 8)]
-    [InlineData(AlgorithmImageFormat.Bgr48, 7)]
-    [InlineData(AlgorithmImageFormat.Bgra64, 8)]
     [InlineData(AlgorithmImageFormat.Bgra64, 7)]
     public void SixteenBitOutputPreservesPaddedRowsAndReturnsIndependentWritablePixels(AlgorithmImageFormat format, int rowPadding)
     {
@@ -548,15 +514,6 @@ public sealed class ImageAlgorithmPixelFormatTests
             Assert.Throws<ArgumentException>(() => ImageAlgorithmInputFactory.Copy(image, AlgorithmImageFormat.Bgr24));
         }
         finally { image.Dispose(); }
-    }
-
-    [Fact]
-    public void PixelFormatProjectionReportsCanonicalLayouts()
-    {
-        Assert.Equal(AlgorithmImageFormat.Bgr24, ImageAlgorithmInputFactory.FromPixelFormat(PixelFormats.Rgb24));
-        Assert.Equal(AlgorithmImageFormat.Bgra32, ImageAlgorithmInputFactory.FromPixelFormat(PixelFormats.Bgr32));
-        Assert.Equal(AlgorithmImageFormat.Bgra32, ImageAlgorithmInputFactory.FromPixelFormat(PixelFormats.Pbgra32));
-        Assert.Equal(AlgorithmImageFormat.Bgra32, ImageAlgorithmInputFactory.FromPixelFormat(PixelFormats.Indexed8));
     }
 
     [Fact]

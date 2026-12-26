@@ -17,10 +17,6 @@ final class OperationsProblemCenterState {
         report = initialReport;
     }
 
-    boolean isFor(String hostId, boolean relay) {
-        return OperationsTargetPolicy.isSameTarget(this.hostId, hostId) && this.relay == relay;
-    }
-
     Request beginRefresh() {
         if (hostId.isEmpty() || pending != null) {
             return null;

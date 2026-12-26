@@ -23,7 +23,7 @@ public sealed class StartupScene : FrameworkElement
     private static void OnPaletteChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
         ((StartupScene)d)._layers.RefreshPalette();
 
-    internal bool MotionEnabled { get => _layers.MotionEnabled; set => _layers.MotionEnabled = value; }
+    internal bool MotionEnabled { set => _layers.MotionEnabled = value; }
 
     protected override int VisualChildrenCount => _layers?.Count ?? 0;
     protected override Visual GetVisualChild(int index) => _layers[index];

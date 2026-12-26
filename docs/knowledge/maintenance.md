@@ -46,7 +46,7 @@ related: ["ui.index"]
 | `knowledge_type` | `index` 入口、`topic` 能力契约、`guide` 工作方法、`reference` 定位资料、`decision` 设计决策 |
 | `status` | `current` 当前、`planned` 未落地、`historical` 回溯。默认搜索仅 current |
 | `summary` | 一句话说明解决的问题及重要限制 |
-| `aliases` | 真实能力、界面、配置、诊断词和关键符号。验收问题留在检索用例 |
+| `aliases` | 真实能力、界面、配置、诊断词和关键符号 |
 | `code_paths` | 仓库内已存在的源码文件或目录。使用 `/`、准确大小写和相对路径 |
 | `related` | 必要上下游的有效知识 ID，不引用自身、不要求递归阅读全部关联 |
 
@@ -65,7 +65,7 @@ related: ["ui.index"]
 | 改主题标题、元数据、增删页面或生成规则 | `npm run docs:knowledge` 后执行 `npm run docs:check` |
 | 改链接、章节锚点、导航、离线帮助或站点行为 | `npm run docs:build`，视觉或交互变化再用浏览器确认 |
 
-`docs:check` 只需 Node。`docs:build` 另需 Node.js 22+ 和网站依赖（首次在仓库根运行 `npm ci`，需联网）。构建会自动同步并校验[离线帮助](../04-api-reference/extensions/flow-node.md)，再生成网站、检查全文索引和站点链接。两者都不会发布。检索变更另复测真实问题。 [检索验收](./retrieval-checks.md)
+`docs:check` 只需 Node，校验知识元数据、源码路径、生成文件和 README 指向文档的链接。`docs:build` 另需 Node.js 22+ 和网站依赖（首次在仓库根运行 `npm ci`，需联网）。构建会自动同步并校验[离线帮助](../04-api-reference/extensions/flow-node.md)，再生成网站、检查全文索引和站点链接。两者都不会发布。
 
 修改帮助正文或共享资源后，可单独运行 `npm run docs:help` 同步，随源文档一起提交 `UI/ColorVision.UI.Desktop/Assets/Help/` 中的变化。只读检查用 `npm run docs:help:check`。GitHub Pages 构建发现差异时会给出警告并在本次构建目录内同步，不会回写分支。
 
@@ -79,4 +79,4 @@ related: ["ui.index"]
 
 ## 参考依据与边界
 
-工具行为以 `docs/.vitepress/scripts/` 和测试为准，AI 接手效果用实际任务独立抽样。[检索验收](./retrieval-checks.md)
+工具行为见 `docs/.vitepress/scripts/`。评估检索效果时，用[实际任务抽样](./retrieval-checks.md)核对能否找到正确的专题和实现。

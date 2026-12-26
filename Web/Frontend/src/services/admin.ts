@@ -25,10 +25,13 @@ import type {
   DeviceUpdatePage,
   DeviceUpdateRequestItem,
   DeviceUpdateTimelineItem,
+  DeviceVersionRecord,
   FeedbackDetail,
   FeedbackDrawerDetail,
   FeedbackHandling,
   FeedbackHandlingValues,
+  FeedbackFocus,
+  FeedbackSort,
   FeedbackBulkStatusResponse,
   FeedbackInboxFilter,
   FeedbackInboxResponse,
@@ -109,6 +112,12 @@ export function getDeviceUpdateTimeline(query: DeviceUpdateHistoryQuery, signal?
   const search = updateHistorySearch(query)
   search.set('view', 'timeline')
   return getJson<DeviceUpdatePage<DeviceUpdateTimelineItem>>(`/api/admin/stats/update-history?${search}`, signal)
+}
+
+export function getDeviceVersionRecords(query: DeviceUpdateHistoryQuery, signal?: AbortSignal) {
+  const search = updateHistorySearch(query)
+  search.set('view', 'versions')
+  return getJson<DeviceUpdatePage<DeviceVersionRecord>>(`/api/admin/stats/update-history?${search}`, signal)
 }
 
 export function getDeviceUpdateOverview(query: DeviceUpdateHistoryQuery & { includeUpdateSource?: boolean }, includeFeedback: boolean, signal?: AbortSignal) {
@@ -415,6 +424,13 @@ export interface FeedbackInboxParams {
   appVersion?: string
   createdFrom?: string
   createdTo?: string
+  fullText?: boolean
+  queue?: boolean
+  focus?: FeedbackFocus
+  sort?: FeedbackSort
+  exactMachine?: boolean
+  exactVersion?: boolean
+  sameDescription?: string
 }
 
 function feedbackInboxFilters(params: FeedbackInboxParams): URLSearchParams {
@@ -427,6 +443,13 @@ function feedbackInboxFilters(params: FeedbackInboxParams): URLSearchParams {
   if (params.appVersion) search.set('app_version', params.appVersion)
   if (params.createdFrom) search.set('created_from', params.createdFrom)
   if (params.createdTo) search.set('created_to', params.createdTo)
+  if (params.queue) {
+    if (params.focus) search.set('focus', params.focus)
+    if (params.sort && params.sort !== 'newest') search.set('sort', params.sort)
+    if (params.machine && params.exactMachine) search.set('exact_machine', 'true')
+    if (params.appVersion && params.exactVersion) search.set('exact_version', 'true')
+    if (params.sameDescription) search.set('same_description', params.sameDescription)
+  } else if (params.fullText) search.set('search', 'full')
   return search
 }
 
@@ -439,8 +462,16 @@ function feedbackPageFilters(params: FeedbackInboxParams) {
   return search
 }
 
-export function getFeedbackInbox(params: FeedbackInboxParams, signal?: AbortSignal) {
-  return getJson<FeedbackInboxResponse>(`/api/feedback?${feedbackPageFilters(params)}`, signal)
+function feedbackInboxUrl(params: FeedbackInboxParams) {
+  return params.queue ? '/api/admin/feedback-queue' : '/api/feedback'
+}
+
+export async function getFeedbackInbox(params: FeedbackInboxParams, signal?: AbortSignal) {
+  const result = await getJson<FeedbackInboxResponse>(`${feedbackInboxUrl(params)}?${feedbackPageFilters(params)}`, signal)
+  if (params.queue && (result.access?.scope !== 'all' || !result.focus_counts || !result.breakdown)) {
+    throw new Error('无法确认收件箱筛选结果，请刷新后重试。')
+  }
+  return result
 }
 
 // Older servers may ignore scope=own and return the full inbox for a privileged account.
@@ -452,7 +483,8 @@ async function readPersonalFeedback<T extends FeedbackInboxResponse | FeedbackDe
   return result
 }
 
-export function getPersonalFeedbackInbox(params: Omit<FeedbackInboxParams, 'deviceId' | 'legacyMachine'>, signal?: AbortSignal) {
+export function getPersonalFeedbackInbox(params: Omit<FeedbackInboxParams,
+  'deviceId' | 'legacyMachine' | 'queue' | 'focus' | 'sort' | 'exactMachine' | 'exactVersion' | 'sameDescription'>, signal?: AbortSignal) {
   const search = feedbackPageFilters(params)
   search.set('scope', 'own')
   return readPersonalFeedback<FeedbackInboxResponse>(`/api/feedback?${search}`, signal)
@@ -465,9 +497,12 @@ export function getPersonalFeedbackDetail(feedbackId: string, signal?: AbortSign
 }
 
 export function getFeedbackSelection(params: FeedbackInboxParams, signal?: AbortSignal) {
-  const search = feedbackInboxFilters(params)
+  // Never widen a single status to all open feedback, even when the page spans several hundred records.
+  if (params.status === 'resolved') return Promise.resolve({ feedback_ids: [] as string[], total: 0 })
+  const status = !params.status || params.status === 'all' ? 'open' : params.status
+  const search = feedbackInboxFilters({ ...params, status })
   search.set('view', 'selection')
-  return getJson<{ feedback_ids: string[]; total: number }>(`/api/feedback?${search.toString()}`, signal)
+  return getJson<{ feedback_ids: string[]; total: number }>(`${feedbackInboxUrl(params)}?${search.toString()}`, signal)
 }
 
 export function getFeedbackDetail(feedbackId: string, signal?: AbortSignal) {

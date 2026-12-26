@@ -15,7 +15,6 @@ using System.IO;
 
 namespace ColorVision.UI.Tests;
 
-[Collection(AuthorizationStateTestGroup.CollectionName)]
 public sealed class DeviceDataPathConfigurationTests
 {
     [Fact]

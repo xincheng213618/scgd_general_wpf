@@ -1,4 +1,4 @@
-using ColorVision.Database;
+using ColorVision.Engine.Messages;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Camera.Templates.CameraRunParam;
 using ColorVision.Engine.Services.Devices.Camera.Views;
@@ -10,11 +10,23 @@ using System.ComponentModel;
 using System.Linq;
 using System.Threading;
 using System.Windows;
+using System.Windows.Threading;
 
 namespace ColorVision.Engine.Services.Devices.Camera
 {
-    public partial class DeviceCamera
+    public partial class DeviceCamera : ILocalAutoConnect
     {
+        MsgRecord? ILocalAutoConnect.TryConnectAtStartup()
+        {
+            if (IsDisposed || !DisplayConfig.UseLocalCamera || !DisplayConfig.LocalAutoConnect) return null;
+            lock (CameraBackendState.OwnershipSync)
+            {
+                if (!CameraBackend.OpensLocally || CameraBackend.LocalOwned || CameraBackend.VideoOwned || CameraBackend.IsCommandRunning)
+                    return null;
+                return OpenLocalCamera(Config.CameraID, Config.TakeImageMode, (int)Config.ImageBpp);
+            }
+        }
+
         private void PhysicalCameraIdentityChanged(object? sender, PropertyChangedEventArgs e)
         {
             if (!IsDisposed && ReferenceEquals(sender, _subscribedPhyCamera?.Config) && e.PropertyName == nameof(Configs.ConfigCamera.CameraID))
@@ -50,24 +62,20 @@ namespace ColorVision.Engine.Services.Devices.Camera
         internal CameraBackendState CameraBackend { get; }
         private readonly object previewSync = new();
         private readonly record struct PendingLocalPreview(ViewCamera View, MeasureResultImgModel? Model,
-            LocalCameraPreview Preview, bool Force, bool FocusFrame, MySqlConnectedEndpoint? Endpoint, Func<bool>? IsCurrent,
-            Guid? FocusRoiSession);
+            LocalCameraPreview Preview, bool Force, bool FocusFrame, Func<bool>? IsCurrent, Guid? FocusRoiSession);
         private PendingLocalPreview? pendingPreview;
         private bool previewQueued;
         private long previewVersion;
 
-        internal void PublishLocalPreview(LocalFlowFrame frame, MeasureResultImgModel? model, bool forceDisplay, bool focusFrame = false,
-            MySqlConnectedEndpoint? databaseEndpoint = null, Func<bool>? isCurrent = null)
-            => PublishLocalPreview(frame, LocalCameraPreview.Create, model, forceDisplay, focusFrame, databaseEndpoint, isCurrent);
+        internal void PublishLocalPreview(LocalFlowFrame frame, MeasureResultImgModel? model, bool forceDisplay, bool focusFrame = false)
+            => PublishLocalPreview(frame, LocalCameraPreview.Create, model, forceDisplay, focusFrame);
 
         private void PublishLocalPreview<T>(T source, Func<T, LocalCameraPreview> createPreview, MeasureResultImgModel? model,
-            bool forceDisplay, bool focusFrame, MySqlConnectedEndpoint? databaseEndpoint = null, Func<bool>? isCurrent = null,
-            Guid? focusRoiSession = null)
+            bool forceDisplay, bool focusFrame, Func<bool>? isCurrent = null, Guid? focusRoiSession = null)
         {
             ViewCamera? view = ExistingView;
             if (IsDisposed || !_view.IsVisible || Application.Current == null || view == null) return;
             if (isCurrent?.Invoke() == false) return;
-            if (databaseEndpoint != null && !OwnsResultDatabase(databaseEndpoint)) return;
             // Skip the full RAW/CIE snapshot for automatic captures while refresh is disabled.
             if (!forceDisplay && !ViewCameraConfig.Instance.AutoRefreshView) return;
             long version = Interlocked.Increment(ref previewVersion);
@@ -78,13 +86,12 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 lock (previewSync)
                 {
                     if (IsDisposed || !_view.IsVisible || !ReferenceEquals(ExistingView, view) || version != Volatile.Read(ref previewVersion)) return;
-                    if (databaseEndpoint != null && !OwnsResultDatabase(databaseEndpoint)) return;
                     if (isCurrent?.Invoke() == false) return;
-                    pendingPreview = new(view, model, preview, forceDisplay, focusFrame, databaseEndpoint, isCurrent, focusRoiSession);
+                    pendingPreview = new(view, model, preview, forceDisplay, focusFrame, isCurrent, focusRoiSession);
                     if (previewQueued) return;
                     previewQueued = true;
                 }
-                Application.Current.Dispatcher.BeginInvoke(() =>
+                Application.Current.Dispatcher.BeginInvoke(async () =>
                 {
                     PendingLocalPreview? pending;
                     lock (previewSync)
@@ -95,8 +102,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     }
                     if (IsDisposed || !_view.IsVisible || pending is not { } update || !ReferenceEquals(ExistingView, update.View)) return;
                     if (update.IsCurrent?.Invoke() == false) return;
-                    if (update.Endpoint != null && !OwnsResultDatabase(update.Endpoint)) return;
-                    try { update.View.ShowLocalResult(update.Model, update.Preview, update.Force, update.FocusFrame, update.Endpoint, update.FocusRoiSession); }
+                    try { await update.View.ShowLocalResultAsync(update.Model, update.Preview, update.Force, update.FocusFrame, update.FocusRoiSession); }
                     catch (Exception ex) { MQTTServiceBase.log.Error("本地相机预览显示失败。", ex); }
                 });
             }
@@ -184,13 +190,24 @@ namespace ColorVision.Engine.Services.Devices.Camera
             try { LocalCameraSession.EnsureMeasurement(autoConnect); }
             catch (LocalCameraLicenseException ex) when (autoConnect)
             {
-                Application.Current?.Dispatcher.BeginInvoke(() => MessageBox.Show(WindowHelpers.GetActiveWindow(), ex.Message, "ColorVision"));
+                if (ex.Expiry is { } expiry)
+                {
+                    Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+                        CameraLicenseExpiredWindowCoordinator.Show(this, expiry));
+                }
+                else
+                    Application.Current?.Dispatcher.BeginInvoke(() => MessageBox.Show(WindowHelpers.GetActiveWindow(), ex.Message, "ColorVision"));
                 throw;
             }
         }
 
-        internal void EnsureLocalCameraLicense() => LocalCameraLicense.EnsureAvailable(
-            PhyCamera?.CameraLicenseModel?.ExpiryDate, ExperimentalFeaturesConfig.Instance.IsEnabled, DateTime.Now);
+        internal void EnsureLocalCameraLicense()
+        {
+            var camera = PhyCamera;
+            string? name = Config?.Name;
+            LocalCameraLicense.EnsureAvailable(camera?.CameraLicenseModel?.ExpiryDate, ExperimentalFeaturesConfig.Instance.IsEnabled,
+                DateTime.Now, camera, string.IsNullOrWhiteSpace(name) ? Config?.Code : name);
+        }
 
         internal CameraRunParam BuildLocalCameraParameters(double[]? exposure = null, CalibrationParam? calibration = null)
         {

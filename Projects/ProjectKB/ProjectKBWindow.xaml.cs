@@ -1346,21 +1346,6 @@ namespace ProjectKB
             return string.Empty;
         }
 
-        private static void AppendBacklightAutotuneSummary(StringBuilder sb, KBItemMaster kmitemmaster)
-        {
-            if (!kmitemmaster.BacklightAutotuneEnabled)
-            {
-                return;
-            }
-
-            sb.AppendLine();
-            sb.AppendLine($"Backlight Autotune= {kmitemmaster.BacklightAutotuneSource} {(kmitemmaster.BacklightAutotuneApplied ? "Applied" : "Not Applied")}");
-            sb.AppendLine($"Autotune Steepness= {kmitemmaster.BacklightAutotuneSteepness:F2}");
-            sb.AppendLine($"Avg Lv Raw/Adjusted/Q1/Q3= {kmitemmaster.AvgLvRaw:F2}/{kmitemmaster.AvgLvAdjusted:F2}/{kmitemmaster.AvgLvQ1:F2}/{kmitemmaster.AvgLvQ3:F2}");
-            sb.AppendLine($"Min Lv Raw/Adjusted/Q1/Q3= {kmitemmaster.MinLvRaw:F2}/{kmitemmaster.MinLvAdjusted:F2}/{kmitemmaster.MinLvQ1:F2}/{kmitemmaster.MinLvQ3:F2}");
-            sb.AppendLine($"Lv Uniformity Raw/Adjusted/Q1/Q3= {kmitemmaster.LvUniformityRaw * 100:F2}%/{kmitemmaster.LvUniformityAdjusted * 100:F2}%/{kmitemmaster.UniformityQ1:F2}%/{kmitemmaster.UniformityQ3:F2}%");
-        }
-
         public void GenoutputText(KBItemMaster kmitemmaster)
         {
             outputText.Background = kmitemmaster.Result ? Brushes.Lime : Brushes.Red;
@@ -2057,13 +2042,6 @@ namespace ProjectKB
                 .ToList();
         }
 
-        private static string GetLcNeighborhoodDescription(KBItemMaster result)
-        {
-            return TryGetRecordedLcNeighborhood(result, out double radiusMm, out double pixelsPerMillimeter, out double radiusPixels)
-                ? $"中心距 ≤ {radiusMm:F2} mm ({radiusPixels:F2} px，标定 {pixelsPerMillimeter:F4} px/mm)"
-                : "旧版：整键位于键宽 + 300 px 圆内";
-        }
-
         private static bool TryGetRecordedLcNeighborhood(KBItemMaster result, out double radiusMm, out double pixelsPerMillimeter, out double radiusPixels)
         {
             radiusMm = result.KeyLcNeighborhoodRadiusMm ?? 0;
@@ -2168,11 +2146,6 @@ namespace ProjectKB
         }
 
         private void GridViewColumnSort(object sender, RoutedEventArgs e)
-        {
-
-        }
-
-        private void SNtextBox_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
         {
 
         }

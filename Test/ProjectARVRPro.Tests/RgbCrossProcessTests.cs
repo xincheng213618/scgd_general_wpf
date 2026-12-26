@@ -466,6 +466,24 @@ public sealed class RgbCrossProcessTests
         return new JObject { ["width"] = 400, ["height"] = 400, ["points"] = points };
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LargeSourcePreservesEveryMeasuredPointAndStillRequiresValidGeometry(bool compact)
+    {
+        JObject json = compact ? CompactMeasurement() : Measurement();
+        var original = RgbCrossResultParser.Parse(json.ToString());
+        JToken source = compact ? json : json["source"]!;
+        source["width"] = 10000;
+        source["height"] = 7000;
+        var parsed = RgbCrossResultParser.Parse(json.ToString());
+        Assert.Equal(10000, parsed.ImageWidth);
+        Assert.Equal(7000, parsed.ImageHeight);
+        Assert.Equal(JsonConvert.SerializeObject(original.Points), JsonConvert.SerializeObject(parsed.Points));
+        source["width"] = 31;
+        Assert.Throws<InvalidDataException>(() => RgbCrossResultParser.Parse(json.ToString()));
+    }
+
     [Fact]
     public void IndependentCompactContractNeedsNoHostMetadata()
     {

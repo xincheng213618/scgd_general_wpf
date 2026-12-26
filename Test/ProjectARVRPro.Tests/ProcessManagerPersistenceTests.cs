@@ -1,3 +1,5 @@
+using ColorVision.Engine.Templates.Flow;
+using ColorVision.Testing;
 using log4net;
 using log4net.Appender;
 using log4net.Core;
@@ -6,6 +8,10 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Black;
+using ProjectARVRPro.Process.Calibration;
+using ProjectARVRPro.Process.Chessboard;
+using ProjectARVRPro.Process.Distortion;
+using ProjectARVRPro.Process.OpticCenter;
 using ProjectARVRPro.Recipe;
 using System.IO;
 
@@ -20,6 +26,262 @@ public sealed class ProcessManagerPersistenceTestGroup
 [Collection(ProcessManagerPersistenceTestGroup.Name)]
 public sealed class ProcessManagerPersistenceTests
 {
+    [Fact]
+    public void OpticalProfilesFollowTheGroupAndFreezeAtSessionStart()
+    {
+        RunInTemporaryPersistenceDirectory(() =>
+        {
+            var manager = new ProcessManager();
+            var original = manager.ActiveGroup!;
+            Assert.False(original.OpticalCalibrationEnabled);
+            var optics = new OpticalCalibration
+            {
+                Name = "LE-1", FluxLumens = 2, Uniformity = 0.86,
+                Points = Enumerable.Range(1, 9).Select(i => new OpticalMtfPoint(i / 10d, 0.8, 0.73)).ToList()
+            };
+            var spare = new OpticalCalibration { Name = "LE-2", FluxLumens = 3 };
+            Assert.True(manager.TrySetOpticalCalibrations(original, [optics, spare], optics.Id, true, out var error), error);
+            var session = ObjectiveTestResult.StartSession(DateTime.Now, manager.ActiveOpticalCalibration);
+            Assert.True(manager.TryDuplicateGroup(original, out error), error);
+            var copy = manager.ActiveGroup!;
+            Assert.Equal(optics.Id, copy.OpticalCalibrationId);
+            Assert.True(copy.OpticalCalibrationEnabled);
+            Assert.True(manager.TrySetOpticalCalibrations(copy, [optics, spare], spare.Id, true, out error), error);
+            Assert.Equal(1, manager.ActiveOpticalCalibration!.Version);
+            optics.FluxLumens = 4;
+            optics.Points[0] = new(0.92, 0.71);
+            Assert.True(manager.TrySetOpticalCalibrations(copy, [optics, spare], spare.Id, false, out error), error);
+            Assert.Null(manager.ActiveOpticalCalibration);
+            var reloaded = new ProcessManager();
+            Assert.Null(reloaded.ActiveOpticalCalibration);
+            Assert.Equal(spare.Id, reloaded.ActiveGroup!.OpticalCalibrationId);
+            Assert.False(reloaded.ActiveGroup.OpticalCalibrationEnabled);
+            Assert.Null(reloaded.GetOpticalCalibrationError());
+            reloaded.ActiveGroupIndex = 0;
+            Assert.Equal(2, reloaded.ActiveOpticalCalibration!.Version);
+            Assert.Equal(4d, reloaded.ActiveOpticalCalibration.FluxLumens);
+            Assert.Equal(optics.Points, reloaded.ActiveOpticalCalibration.Points);
+            Assert.Equal(1, reloaded.OpticalCalibrations[1].Version);
+
+            var step = new ProjectARVRReuslt { ObjectiveSessionKey = session.ObjectiveSessionKey };
+            var record = ObjectiveTestResultRecord.Create(step, session);
+            var saved = JsonConvert.DeserializeObject<ObjectiveTestResult>(record.ObjectiveTestResultJson!)!.OpticalCalibration!;
+            Assert.Equal(1, saved.Version);
+            Assert.Equal(2d, saved.FluxLumens);
+            Assert.Equal(new OpticalMtfPoint(0.1, 0.8, 0.73), saved.Points[0]);
+            Assert.DoesNotContain("OpticalCalibration", JsonConvert.SerializeObject(ObjectiveTestResult.StartSession(DateTime.Now)));
+            var imported = JsonConvert.DeserializeObject<ProcessGroupsRoot>(File.ReadAllText(ProcessManager.GroupPersistFilePath),
+                new JsonSerializerSettings { TypeNameHandling = TypeNameHandling.All })!;
+            manager.ApplyImportedGroups(imported, null);
+            Assert.Equal(optics.Id, manager.ActiveOpticalCalibration!.Id);
+            Assert.Equal(2, manager.ActiveOpticalCalibration.Version);
+        });
+    }
+
+    [Fact]
+    public void PartialFieldsAndContrastSurviveSaveImportAndTogglingWithoutChangingAnOpenSession()
+    {
+        RunInTemporaryPersistenceDirectory(() =>
+        {
+            var profile = new OpticalCalibration
+            {
+                Name = "A", ChessboardContrast = 1000,
+                MtfFields = [new(.4m, MtfPosition.RightUp), new(.8m, MtfPosition.RightDown)],
+                Points = [new(.7, .8), new(.4, .5)]
+            };
+            var manager = new ProcessManager();
+            Assert.True(manager.TrySetOpticalCalibrations(manager.ActiveGroup!, [profile], profile.Id, false, out string error), error);
+            Assert.Null(manager.ActiveOpticalCalibration);
+            var persisted = JsonConvert.DeserializeObject<ProcessGroupsRoot>(File.ReadAllText(ProcessManager.GroupPersistFilePath),
+                new JsonSerializerSettings { TypeNameHandling = TypeNameHandling.All })!;
+            manager.ApplyImportedGroups(persisted, null);
+            Assert.Null(manager.ActiveOpticalCalibration);
+            Assert.Equal(profile.Id, manager.ActiveGroup!.OpticalCalibrationId);
+            Assert.True(manager.TrySetOpticalCalibrations(manager.ActiveGroup, manager.OpticalCalibrations, profile.Id, true, out error), error);
+            var reloaded = new ProcessManager();
+            var saved = reloaded.ActiveOpticalCalibration!;
+            Assert.Equal(1, saved.Version);
+            Assert.True(profile.HasSameValues(saved));
+            var session = ObjectiveTestResult.StartSession(DateTime.Now, saved);
+            saved.MtfFields!.RemoveAt(0);
+            saved.ChessboardContrast = 500;
+            var frozen = JsonConvert.DeserializeObject<ObjectiveTestResult>(JsonConvert.SerializeObject(session))!.OpticalCalibration!;
+            Assert.Equal(1000d, frozen.ChessboardContrast);
+            Assert.Equal(.7, frozen.FindReference(new(.4m, MtfPosition.RightUp))!.H);
+            Assert.Equal(.5, frozen.FindReference(new(.8m, MtfPosition.RightDown))!.V);
+            Assert.False(manager.TrySetOpticalCalibrations(manager.ActiveGroup, [profile], null, true, out _));
+            profile.MtfFields![1] = profile.MtfFields[0];
+            Assert.False(manager.TrySetOpticalCalibrations(manager.ActiveGroup, [profile], profile.Id, true, out _));
+            Assert.True(JsonConvert.DeserializeObject<ProcessGroupPersist>("""{"OpticalCalibrationId":"applied"}""")!.OpticalCalibrationEnabled);
+            Assert.False(JsonConvert.DeserializeObject<ProcessGroupPersist>("{}")!.OpticalCalibrationEnabled);
+        });
+    }
+
+    [Fact]
+    public void BadProfileOrUnresolvableImportDoesNotReplaceTheExistingBinding()
+    {
+        RunInTemporaryPersistenceDirectory(() =>
+        {
+            var manager = new ProcessManager();
+            var group = manager.ActiveGroup!;
+            var profile = new OpticalCalibration { Name = "unit", Uniformity = 0.84 };
+            Assert.True(manager.TrySetOpticalCalibrations(group, [profile], profile.Id, true, out var error), error);
+            string before = File.ReadAllText(ProcessManager.GroupPersistFilePath);
+            profile.Points.Add(new(0.4, 0.8));
+            Assert.False(manager.TrySetOpticalCalibrations(group, [profile], profile.Id, true, out _));
+            Assert.False(manager.TrySetOpticalCalibrations(group, [], profile.Id, true, out _));
+            var badImport = new ProcessGroupsRoot { Groups = [new() { Name = "New", OpticalCalibrationId = "missing" }] };
+            Assert.Throws<InvalidDataException>(() => manager.ApplyImportedGroups(badImport, null));
+            Assert.Equal(before, File.ReadAllText(ProcessManager.GroupPersistFilePath));
+            Assert.Same(group, manager.ActiveGroup);
+            Assert.Empty(manager.ActiveOpticalCalibration!.Points);
+        });
+    }
+
+    [Fact]
+    public void GeometryUpgradePreservesGroupsRecipesAndIndependentResultParsersAcrossReloadAndImport()
+    {
+        RunInTemporaryPersistenceDirectory(() =>
+        {
+            var distortion = new DistortionDynamicProcessConfig
+            {
+                Name = " Distortion_R ", DrawGridOverlay = false,
+                ShowConfig = "F2", Unit = "ratio", SaveCsv = true
+            };
+            distortion.RecipeConfig.HorizontalTVDistortion.Max = 1.25;
+            var oldDistortion = JObject.FromObject(distortion);
+            oldDistortion["PointSource"] = 1;
+            var center = new OpticCenterDynamicProcessConfig { Name = "Optical_Center_G", ShowConfig = "F3", Unit = "deg" };
+            center.RecipeConfig.OptCenterXTilt.B = 0.25;
+            var root = new ProcessGroupsRoot
+            {
+                ActiveGroupIndex = 1,
+                Groups = [
+                    new() { Name = "Other", Metas = [new() { Name = "R", FlowTemplate = "R", IsEnabled = false,
+                        ProcessTypeFullName = typeof(DistortionDynamicProcess).FullName!, ConfigJson = oldDistortion.ToString() }] },
+                    new() { Name = "Active", Metas = [
+                        new() { Name = "G", FlowTemplate = "G", ProcessTypeFullName = typeof(OpticCenterDynamicProcess).FullName!,
+                            ConfigJson = JsonConvert.SerializeObject(center) },
+                        new() { Name = "Single", FlowTemplate = "Single", ProcessTypeFullName = typeof(OpticCenterProcess).FullName!,
+                            ConfigJson = """{"Key":"Optical_Center"}""" }
+                    ] }
+                ],
+                ResultParsers = [new() { Name = "Parser", FlowTemplate = "G", ProcessTypeFullName = typeof(OpticCenterDynamicProcess).FullName!,
+                    ConfigJson = """{"Name":" "}""" }]
+            };
+            string path = ProcessManager.GroupPersistFilePath;
+            string original = JsonConvert.SerializeObject(root);
+            File.WriteAllText(path, original);
+
+            var manager = new ProcessManager();
+            AssertUpgraded(manager);
+            Assert.Equal(original, File.ReadAllText(path + ".bak"));
+            string saved = File.ReadAllText(path);
+            Assert.DoesNotContain(nameof(DistortionDynamicProcess), saved);
+            Assert.DoesNotContain(nameof(OpticCenterDynamicProcess), saved);
+            AssertUpgraded(new ProcessManager());
+            Assert.Equal(original, File.ReadAllText(path + ".bak"));
+            manager.ApplyImportedGroups(root, null);
+            AssertUpgraded(manager);
+
+            static void AssertUpgraded(ProcessManager manager)
+            {
+                Assert.DoesNotContain(manager.Processes, p => p is DistortionDynamicProcess or OpticCenterDynamicProcess);
+                Assert.Equal(1, manager.ActiveGroupIndex);
+                var red = Assert.Single(manager.ProcessGroups[0].ProcessMetas);
+                Assert.False(red.IsEnabled);
+                var config = Assert.IsType<DistortionProcess>(red.Process).Config;
+                Assert.Equal("Distortion_R", config.Key);
+                Assert.Equal("F2", config.ShowConfig);
+                Assert.Equal("ratio", config.Unit);
+                Assert.True(config.SaveCsv);
+                Assert.False(config.DrawGridOverlay);
+                Assert.Null(JObject.FromObject(config)["PointSource"]);
+                Assert.Equal(1.25, config.RecipeConfig.HorizontalTVDistortion.Max);
+                var green = Assert.IsType<OpticCenterProcess>(manager.ProcessMetas[0].Process).Config;
+                Assert.Equal("Optical_Center_G", green.Key);
+                Assert.Equal("F3", green.ShowConfig);
+                Assert.Equal("deg", green.Unit);
+                Assert.Equal(0.25, green.RecipeConfig.OptCenterXTilt.B);
+                Assert.Equal(OpticCenterProcessConfig.DefaultKey, Assert.IsType<OpticCenterProcess>(manager.ProcessMetas[1].Process).Config.Key);
+                var parser = Assert.IsType<OpticCenterProcess>(Assert.Single(manager.ResultParserMetas).Process);
+                Assert.Equal(OpticCenterProcessConfig.DefaultKey, parser.Config.Key);
+                Assert.Equal("degree", parser.Config.Unit);
+            }
+        });
+    }
+
+    [Fact]
+    public void ChessboardUpgradeKeepsEachStepAndParserIndependentAcrossReloadAndImport()
+    {
+        RunInTemporaryPersistenceDirectory(() =>
+        {
+            var root = new ProcessGroupsRoot
+            {
+                ActiveGroupIndex = 1,
+                Groups = [
+                    new() { Name = "Other", Metas = [new() { Name = "Near", FlowTemplate = "NearFlow", IsEnabled = false,
+                        ProcessTypeFullName = typeof(ChessboardDynamicProcess).FullName!,
+                        ConfigJson = """
+                            {"Key":" Near ","Name":"Obsolete","RowCount":4,"ColumnCount":6,"FirstPointColor":1,
+                             "ChessboardContrastResultName":"NearContrast","StrayLightCoefficient":0.025,
+                             "AllowNegativeCorrectedDarkLuminance":true,"SaveCsv":true,"DisplayTemplate":"Y:@Y:F4",
+                             "ShowConfig":"F2","Unit":"ratio","RecipeConfig":{"ChessboardContrast":{"Min":18,"Max":24,"Fix":1.1,"B":2}}}
+                            """ }] },
+                    new() { Name = "Active", Metas = [
+                        new() { Name = "Empty", FlowTemplate = "EmptyFlow", ProcessTypeFullName = typeof(ChessboardDynamicProcess).FullName!,
+                            ConfigJson = " " },
+                        new() { Name = "Normal", FlowTemplate = "NormalFlow", ProcessTypeFullName = typeof(ChessboardProcess).FullName!,
+                            ConfigJson = "{}" }
+                    ] }
+                ],
+                ResultParsers = [new() { Name = "Mapping", FlowTemplate = "NearFlow", ProcessTypeFullName = typeof(ChessboardDynamicProcess).FullName!,
+                    ConfigJson = """{"Key":" ","Name":" Archive ","RecipeConfig":{"ChessboardContrast":{"Min":42}}}""" }]
+            };
+            string path = ProcessManager.GroupPersistFilePath;
+            string original = JsonConvert.SerializeObject(root);
+            File.WriteAllText(path, original);
+
+            var manager = new ProcessManager();
+            AssertUpgraded(manager);
+            Assert.DoesNotContain(nameof(ChessboardDynamicProcess), File.ReadAllText(path));
+            AssertUpgraded(new ProcessManager());
+            Assert.Equal(original, File.ReadAllText(path + ".bak"));
+            manager.ApplyImportedGroups(root, null);
+            AssertUpgraded(manager);
+
+            static void AssertUpgraded(ProcessManager manager)
+            {
+                Assert.DoesNotContain(manager.Processes, p => p is ChessboardDynamicProcess);
+                Assert.Equal(1, manager.ActiveGroupIndex);
+                var step = Assert.Single(manager.ProcessGroups[0].ProcessMetas);
+                Assert.False(step.IsEnabled);
+                var near = Assert.IsType<ChessboardProcess>(step.Process).Config;
+                Assert.Equal("Near", near.Key);
+                Assert.Equal((4, 6, 1), (near.RowCount, near.ColumnCount, (int)near.FirstPointColor));
+                Assert.Equal("NearContrast", near.ChessboardContrastResultName);
+                Assert.Equal(0.025, near.StrayLightCoefficient);
+                Assert.True(near.AllowNegativeCorrectedDarkLuminance);
+                Assert.True(near.SaveCsv);
+                Assert.Equal(("Y:@Y:F4", "F2", "ratio"), (near.DisplayTemplate, near.ShowConfig, near.Unit));
+                var limits = near.RecipeConfig.ChessboardContrast;
+                Assert.Equal((18d, 24d, 1.1, 2d), (limits.Min, limits.Max, limits.Fix, limits.B));
+                var empty = Assert.IsType<ChessboardProcess>(manager.ProcessMetas[0].Process).Config;
+                Assert.Equal(("Chessboard", "F3", "%"), (empty.Key, empty.ShowConfig, empty.Unit));
+                var ordinary = Assert.IsType<ChessboardProcess>(manager.ProcessMetas[1].Process).Config;
+                Assert.Equal("Chessboard", ordinary.GetOutputKey());
+                Assert.True(string.IsNullOrEmpty(ordinary.Unit));
+                var mapping = Assert.Single(manager.ResultParserMetas);
+                Assert.Equal("NearFlow", mapping.FlowTemplate);
+                var parser = Assert.IsType<ChessboardProcess>(mapping.Process).Config;
+                Assert.Equal("Archive", parser.Key);
+                Assert.Null(JObject.Parse(mapping.ConfigJson)["Name"]);
+                Assert.Equal(42, parser.RecipeConfig.ChessboardContrast.Min);
+                Assert.NotSame(limits, parser.RecipeConfig.ChessboardContrast);
+            }
+        });
+    }
+
     [Fact]
     public void ActiveGroupChangeIsLoggedOnlyAfterPersistenceSucceeds()
     {
@@ -194,26 +456,321 @@ public sealed class ProcessManagerPersistenceTests
     }
 
     [Fact]
-    public void MoveMetaToIndexReordersActiveGroupAndKeepsSelection()
+    public void AddGroupCanCopyANamedSourceWithoutSharingStepSettings()
     {
         RunInTemporaryPersistenceDirectory(() =>
         {
             var manager = new ProcessManager();
-            ProcessGroup group = Assert.Single(manager.ProcessGroups);
+            var source = Assert.Single(manager.ProcessGroups);
+            var process = new BlackProcess();
+            var first = CreateMeta("Black", process);
+            first.IsEnabled = false;
+            first.SocketCode = "21";
+            first.PictureSwitchConfig.IsEnabled = true;
+            first.PictureSwitchConfig.SendCommand = "PIC5";
+            first.FlowCameraParameterOverrideConfig.ExposureTimeMs = 18;
+            source.ProcessMetas.Add(first);
+            source.ProcessMetas.Add(CreateMeta("Second", new BlackProcess()));
+            process.Config.Key = "BlackA";
+            process.Config.RecipeConfig.FOFOContrast.Min = 75;
+
+            Assert.True(manager.TryAddGroup("Empty", out string error), error);
+            Assert.Empty(manager.ProcessMetas);
+            Assert.False(manager.TryAddGroup("Empty", out _, source));
+            Assert.False(manager.TryAddGroup("Unavailable", out _, new ProcessGroup()));
+            Assert.True(manager.TryAddGroup("  Variant  ", out error, source), error);
+            Assert.Equal("Variant", manager.ActiveGroup!.Name);
+            Assert.Equal(new[] { "Black", "Second" }, manager.ProcessMetas.Select(step => step.Name));
+            var copied = manager.ProcessMetas[0];
+            Assert.False(copied.IsEnabled);
+            Assert.Equal("21", copied.SocketCode);
+            Assert.Equal("PIC5", copied.PictureSwitchConfig.SendCommand);
+            Assert.Equal(18, copied.FlowCameraParameterOverrideConfig.ExposureTimeMs);
+            var copiedProcess = Assert.IsType<BlackProcess>(copied.Process);
+            Assert.Equal("BlackA", copiedProcess.Config.Key);
+            Assert.Equal(75, copiedProcess.Config.RecipeConfig.FOFOContrast.Min);
+            copiedProcess.Config.RecipeConfig.FOFOContrast.Min = 95;
+            copied.PictureSwitchConfig.SendCommand = "PIC6";
+            copied.FlowCameraParameterOverrideConfig.ExposureTimeMs = 31;
+            Assert.True(manager.TrySaveProcessGroups());
+            var reloaded = new ProcessManager();
+            Assert.Equal("Variant", reloaded.ActiveGroup!.Name);
+            Assert.Equal(3, reloaded.ProcessGroups.Count);
+            var original = reloaded.ProcessGroups[0].ProcessMetas[0];
+            Assert.Equal(75, Assert.IsType<BlackProcess>(original.Process).Config.RecipeConfig.FOFOContrast.Min);
+            Assert.Equal("PIC5", original.PictureSwitchConfig.SendCommand);
+            Assert.Equal(18, original.FlowCameraParameterOverrideConfig.ExposureTimeMs);
+            Assert.Equal(95, Assert.IsType<BlackProcess>(reloaded.ProcessMetas[0].Process).Config.RecipeConfig.FOFOContrast.Min);
+        });
+    }
+
+    [Fact]
+    public void CopyGroupParsersAddsOnlyMissingTemplatesAndKeepsExecutionSettingsSeparate()
+    {
+        RunInTemporaryPersistenceDirectory(() =>
+        {
+            var manager = new ProcessManager();
+            manager.ProcessMetas.Add(CreateMeta("OtherGroupOnly", new BlackProcess()));
+            Assert.True(manager.TryAddGroup("Active", out string error), error);
+            Assert.False(manager.CopyGroupParsersCommand.CanExecute(null));
+            var existing = CreateMeta("Existing", new BlackProcess());
+            manager.ResultParserMetas.Add(existing);
+            manager.ProcessMetas.Add(CreateMeta("EXISTING", new BlackProcess()));
+            manager.ProcessMetas.Add(new ProcessMeta { FlowTemplate = "Blank", Process = manager.CreateBlankProcess() });
+            manager.ProcessMetas.Add(new ProcessMeta { FlowTemplate = "Unavailable", UnresolvedProcessTypeFullName = "Missing.Process" });
+            manager.ProcessMetas.Add(CreateMeta(" ", new BlackProcess()));
+            var process = new BlackProcess();
+            var first = CreateMeta("Black", process);
+            first.Name = "Display name";
+            first.IsEnabled = false;
+            first.SocketCode = "29";
+            first.PictureSwitchConfig.IsEnabled = true;
+            first.FlowCameraParameterOverrideConfig.IsEnabled = true;
+            manager.ProcessMetas.Add(first);
+            manager.ProcessMetas.Add(CreateMeta("black", new BlackProcess()));
+            manager.ProcessMetas.Add(CreateMeta("Last", new BlackProcess()));
+            process.Config.Key = "LiveKey";
+            process.Config.RecipeConfig.FOFOContrast.Min = 50;
+
+            Assert.True(manager.CopyGroupParsersCommand.CanExecute(null));
+            manager.CopyGroupParsersCommand.Execute(null);
+            Assert.Equal(new[] { "Existing", "Black", "Last" }, manager.ResultParserMetas.Select(item => item.FlowTemplate));
+            Assert.Same(existing, manager.ResultParserMetas[0]);
+            var mapping = manager.ResultParserMetas[1];
+            Assert.Same(mapping, manager.SelectedResultParserMeta);
+            Assert.Same(first, manager.FindProcessMetaForTemplate("Black"));
+            Assert.Equal("Black", mapping.Name);
+            Assert.Empty(mapping.SocketCode);
+            Assert.False(mapping.PictureSwitchConfig.IsEnabled);
+            Assert.False(mapping.FlowCameraParameterOverrideConfig.IsEnabled);
+            var cloned = Assert.IsType<BlackProcess>(mapping.Process);
+            Assert.Equal("LiveKey", cloned.Config.Key);
+            Assert.Equal(50, cloned.Config.RecipeConfig.FOFOContrast.Min);
+            cloned.Config.RecipeConfig.FOFOContrast.Min = 70;
+            Assert.Equal(50, process.Config.RecipeConfig.FOFOContrast.Min);
+            manager.CopyGroupParsersCommand.Execute(null);
+            Assert.Equal(3, manager.ResultParserMetas.Count);
+            Assert.Same(mapping, manager.ResultParserMetas[1]);
+            manager.ActiveGroupIndex = 0;
+            Assert.Same(mapping, manager.FindProcessMetaForTemplate("BLACK"));
+            Assert.Equal(70, Assert.IsType<BlackProcess>(new ProcessManager().ResultParserMetas[1].Process).Config.RecipeConfig.FOFOContrast.Min);
+        });
+    }
+
+    [Fact]
+    public void CopyGroupParsersCommitsTheBatchOnceAndCanRetryAfterAWriteFailure()
+    {
+        RunInTemporaryPersistenceDirectory(() =>
+        {
+            var manager = new ProcessManager();
+            var existing = CreateMeta("Existing", new BlackProcess());
+            manager.ResultParserMetas.Add(existing);
+            manager.SelectedResultParserMeta = existing;
+            manager.ProcessMetas.Add(CreateMeta("One", new BlackProcess()));
+            manager.ProcessMetas.Add(CreateMeta("Two", new BlackProcess()));
+            string path = ProcessManager.GroupPersistFilePath;
+            string original = File.ReadAllText(path);
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                manager.CopyGroupParsersCommand.Execute(null);
+            Assert.NotEmpty(manager.ParserCopyStatus);
+            Assert.Same(existing, Assert.Single(manager.ResultParserMetas));
+            Assert.Same(existing, manager.SelectedResultParserMeta);
+            Assert.Equal(original, File.ReadAllText(path));
+
+            manager.CopyGroupParsersCommand.Execute(null);
+            Assert.Equal(original, File.ReadAllText(path + ".bak"));
+            Assert.Equal(3, new ProcessManager().ResultParserMetas.Count);
+            manager.CopyGroupParsersCommand.Execute(null);
+            Assert.Equal(original, File.ReadAllText(path + ".bak"));
+        });
+    }
+
+    [Fact]
+    public void GroupCopyAndRemovalKeepTheCurrentGroupOnWriteFailure()
+    {
+        RunInTemporaryPersistenceDirectory(() =>
+        {
+            var manager = new ProcessManager();
+            var original = Assert.Single(manager.ProcessGroups);
+            original.ProcessMetas.Add(CreateMeta("Black", new BlackProcess()));
+            Assert.True(manager.TryDuplicateGroup(original, out string error), error);
+            var copy = Assert.IsType<ProcessGroup>(manager.ActiveGroup);
+            Assert.Equal(original.Name + "_Copy", copy.Name);
+            Assert.NotSame(original.ProcessMetas[0].Process, copy.ProcessMetas[0].Process);
+            manager.SelectedProcessMeta = copy.ProcessMetas[0];
+            string path = ProcessManager.GroupPersistFilePath;
+            string saved = File.ReadAllText(path);
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Assert.False(manager.TryDuplicateGroup(copy, out error));
+                Assert.NotEmpty(error);
+                Assert.False(manager.TryRemoveGroup(copy, out error));
+                Assert.NotEmpty(error);
+            }
+            Assert.Equal(saved, File.ReadAllText(path));
+            Assert.Equal(2, manager.ProcessGroups.Count);
+            Assert.Same(copy, manager.ActiveGroup);
+            Assert.Same(copy.ProcessMetas[0], manager.SelectedProcessMeta);
+
+            Assert.True(manager.TryRemoveGroup(copy, out error), error);
+            Assert.Same(original, manager.ActiveGroup);
+            Assert.Null(manager.SelectedProcessMeta);
+            Assert.False(manager.TryRemoveGroup(original, out _));
+            Assert.Equal(original.Name, Assert.Single(new ProcessManager().ProcessGroups).Name);
+        });
+    }
+
+    [Fact]
+    public void StepRemovalSelectsANeighborOnlyAfterSaving()
+    {
+        RunInTemporaryPersistenceDirectory(() =>
+        {
+            var manager = new ProcessManager();
             var first = new ProcessMeta { Name = "First" };
             var second = new ProcessMeta { Name = "Second" };
             var third = new ProcessMeta { Name = "Third" };
-            group.ProcessMetas.Add(first);
-            group.ProcessMetas.Add(second);
-            group.ProcessMetas.Add(third);
+            manager.ProcessMetas.Add(first);
+            manager.ProcessMetas.Add(second);
+            manager.ProcessMetas.Add(third);
+            manager.SelectedProcessMeta = second;
+            using (new FileStream(ProcessManager.GroupPersistFilePath, FileMode.Open, FileAccess.Read, FileShare.None))
+                Assert.False(manager.TryRemoveStep(second, out _));
 
-            Assert.True(manager.MoveMetaToIndex(first, 2, _ => true, out string? error), error);
-
-            Assert.Equal("Second,Third,First", string.Join(',', group.ProcessMetas.Select(meta => meta.Name)));
+            Assert.Equal(new[] { first, second, third }, manager.ProcessMetas);
+            Assert.Same(second, manager.SelectedProcessMeta);
+            Assert.True(manager.TryRemoveStep(second, out string error), error);
+            Assert.Same(third, manager.SelectedProcessMeta);
+            Assert.True(manager.TryRemoveStep(third, out error), error);
             Assert.Same(first, manager.SelectedProcessMeta);
-            Assert.Equal("Second,Third,First", string.Join(',', new ProcessManager().ProcessMetas.Select(meta => meta.Name)));
-            Assert.False(manager.MoveMetaToIndex(first, 2, _ => throw new InvalidOperationException("No move to confirm."), out _));
+            Assert.Equal(first.Name, Assert.Single(new ProcessManager().ProcessMetas).Name);
+            Assert.True(manager.TryRemoveStep(first, out error), error);
+            Assert.Null(manager.SelectedProcessMeta);
+            Assert.Empty(new ProcessManager().ProcessMetas);
         });
+    }
+
+    [Fact]
+    public void QuickEditKeepsProcessAndCameraWhenOnlyNameOrSocketCodeChanges()
+    {
+        StaTest.Run(() => RunInTemporaryPersistenceDirectory(() =>
+        {
+            var manager = new ProcessManager { templateModels = [new("White", new FlowParam())] };
+            var process = new BlackProcess();
+            process.Config.RecipeConfig.FOFOContrast.Min = 123;
+            var step = CreateMeta("white", process);
+            step.FlowCameraParameterOverrideConfig.IsEnabled = true;
+            step.PictureSwitchConfig.IsEnabled = true;
+            step.IsEnabled = false;
+            manager.ProcessMetas.Add(step);
+
+            manager.EditStepCommand.Execute(step);
+            ProcessStepDraft draft = Assert.IsType<ProcessStepDraft>(manager.StepDraft);
+            Assert.Equal("White", draft.Template?.Key);
+            draft.Name = "  Night  ";
+            draft.SocketCode = "02";
+            Assert.Equal("white", step.Name);
+            Assert.Empty(step.SocketCode);
+            manager.SaveStepCommand.Execute(null);
+
+            Assert.Null(manager.StepDraft);
+            Assert.Same(process, step.Process);
+            Assert.Same(step, manager.SelectedProcessMeta);
+            Assert.Equal("Night", step.Name);
+            Assert.Equal("white", step.FlowTemplate);
+            ProcessMeta saved = Assert.Single(new ProcessManager().ProcessMetas);
+            Assert.Equal("Night", saved.Name);
+            Assert.Equal("02", saved.SocketCode);
+            Assert.False(saved.IsEnabled);
+            Assert.True(saved.PictureSwitchConfig.IsEnabled);
+            Assert.True(saved.FlowCameraParameterOverrideConfig.IsEnabled);
+            Assert.Equal(123, Assert.IsType<BlackProcess>(saved.Process).Config.RecipeConfig.FOFOContrast.Min);
+        }));
+    }
+
+    [Fact]
+    public void QuickEditPreservesMissingReferencesAndCanBeCancelled()
+    {
+        StaTest.Run(() => RunInTemporaryPersistenceDirectory(() =>
+        {
+            var manager = new ProcessManager { templateModels = [new("Available", new FlowParam())] };
+            manager.Processes.Add(new BlackProcess());
+            var step = new ProcessMeta
+            {
+                Name = "Original",
+                FlowTemplate = "Missing",
+                UnresolvedProcessTypeFullName = "Vendor.Unavailable",
+                ConfigJson = "{\"original\":42}"
+            };
+            manager.ProcessMetas.Add(step);
+            string original = File.ReadAllText(ProcessManager.GroupPersistFilePath);
+            manager.EditStepCommand.Execute(step);
+            ProcessStepDraft draft = Assert.IsType<ProcessStepDraft>(manager.StepDraft);
+            Assert.Null(draft.Template);
+            Assert.Null(draft.ProcessType);
+            draft.Template = manager.templateModels[0];
+            draft.ProcessType = draft.ProcessTypes.First();
+            manager.CancelStepCommand.Execute(null);
+            Assert.False(manager.IsEditingStep);
+            Assert.Equal(original, File.ReadAllText(ProcessManager.GroupPersistFilePath));
+
+            manager.EditStepCommand.Execute(step);
+            manager.StepDraft!.Name = "Renamed";
+            manager.SaveStepCommand.Execute(null);
+            var saved = Assert.Single(new ProcessManager().ProcessMetas);
+            Assert.Equal("Renamed", saved.Name);
+            Assert.Equal("Missing", saved.FlowTemplate);
+            Assert.Equal("Vendor.Unavailable", saved.ProcessTypeFullName);
+            Assert.Equal(step.ConfigJson, saved.ConfigJson);
+            Assert.Null(saved.Process);
+        }));
+    }
+
+    [Fact]
+    public void QuickEditChangesTemplateAndClonesTheNewProcessOnlyOnSuccessfulSave()
+    {
+        StaTest.Run(() => RunInTemporaryPersistenceDirectory(() =>
+        {
+            var manager = new ProcessManager { templateModels = [new("Before", new FlowParam()), new("After", new FlowParam())] };
+            manager.Processes.Add(new BlackProcess());
+            var step = new ProcessMeta { Name = "Original", FlowTemplate = "Before" };
+            step.FlowCameraParameterOverrideConfig.IsEnabled = true;
+            manager.ProcessMetas.Add(step);
+            manager.ProcessMetas.Add(new ProcessMeta { Name = "Taken" });
+
+            manager.EditStepCommand.Execute(step);
+            ProcessStepDraft draft = Assert.IsType<ProcessStepDraft>(manager.StepDraft);
+            draft.Name = " taken ";
+            draft.SocketCode = "21";
+            draft.Template = manager.templateModels[1];
+            draft.ProcessType = draft.ProcessTypes.Single(type => type.Process is BlackProcess);
+            Assert.True(draft.ResetsCameraOverride);
+            Assert.True(draft.ChangesProcess);
+            manager.SaveStepCommand.Execute(null);
+            Assert.NotNull(draft.Error);
+            Assert.Equal("Original", step.Name);
+            Assert.Empty(step.SocketCode);
+
+            draft.Name = "New";
+            using (new FileStream(ProcessManager.GroupPersistFilePath, FileMode.Open, FileAccess.Read, FileShare.None))
+                manager.SaveStepCommand.Execute(null);
+
+            Assert.Same(draft, manager.StepDraft);
+            Assert.NotNull(draft.Error);
+            Assert.Null(step.Process);
+            Assert.Equal("Before", step.FlowTemplate);
+            Assert.True(step.FlowCameraParameterOverrideConfig.IsEnabled);
+            manager.SaveStepCommand.Execute(null);
+
+            Assert.False(manager.IsEditingStep);
+            Assert.NotSame(draft.ProcessType.Process, Assert.IsType<BlackProcess>(step.Process));
+            Assert.False(step.FlowCameraParameterOverrideConfig.IsEnabled);
+            var saved = new ProcessManager().ProcessMetas[0];
+            Assert.Equal("After", saved.FlowTemplate);
+            Assert.Equal("21", saved.SocketCode);
+            Assert.Equal("New", saved.Name);
+            Assert.IsType<BlackProcess>(saved.Process);
+            Assert.False(saved.FlowCameraParameterOverrideConfig.IsEnabled);
+        }));
     }
 
     [Theory]

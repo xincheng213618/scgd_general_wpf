@@ -4,7 +4,19 @@ import json
 from contextlib import closing
 
 from db.repositories.update_history import latest_update_source
+from db.repositories.update_requests import latest_app_check_source
 from services.update_history import is_update_device_id
+
+
+# Receipts predating server timestamps only have the client's installation time.
+_APP_INSTALLS = """
+    SELECT receipt.device_id, receipt.operation_id,
+           COALESCE(receipt.received_at, receipt.completed_at) AS recorded_at,
+           receipt.received_at IS NULL AS use_completion_time,
+           json_extract(part.value, '$.toVersion') AS version, receipt.report_ip, receipt.report_location
+    FROM update_install_history AS receipt, json_each(receipt.components_json) AS part
+    WHERE json_extract(part.value, '$.componentType') = 'app'
+"""
 
 
 def _request_time_as_utc(value: str) -> str:
@@ -13,6 +25,35 @@ def _request_time_as_utc(value: str) -> str:
     return f"""SUBSTR({value}, 1, 19) || '.' ||
         CASE WHEN SUBSTR({value}, 20, 1) = '.' THEN SUBSTR({value}, 21, 6) || '0'
              ELSE '0000000' END || 'Z'"""
+
+
+def list_device_versions(get_db, *, device_id: str, page: int, page_size: int, before: str | None = None) -> dict:
+    """Keep every main app check and each unique installation, including repeated versions."""
+    records = f"""
+        WITH app_installs AS ({_APP_INSTALLS}),
+        records AS (
+            SELECT id, 'check' AS kind, {_request_time_as_utc("requested_at")} AS recordedAt,
+                   'received' AS timeSource, client_version AS version, report_ip AS reportIp,
+                   report_location AS reportLocation
+            FROM update_request_log
+            WHERE device_id = :device_id AND component_type = 'app' AND request_kind = 'check'
+            UNION ALL
+            SELECT operation_id, 'installed', recorded_at,
+                   CASE WHEN use_completion_time THEN 'completed' ELSE 'received' END,
+                   version, report_ip, report_location
+            FROM app_installs WHERE device_id = :device_id
+        )
+    """
+    where = "WHERE recordedAt <= :before" if before else ""
+    params = {"device_id": device_id, "before": before, "limit": page_size, "offset": (page - 1) * page_size}
+    with closing(get_db()) as db:
+        db.execute("BEGIN")
+        total = db.execute(f"{records} SELECT COUNT(*) FROM records {where}", params).fetchone()[0]
+        rows = db.execute(f"""
+            {records} SELECT * FROM records {where}
+            ORDER BY recordedAt DESC, kind, id DESC LIMIT :limit OFFSET :offset
+        """, params).fetchall()
+    return {"items": [dict(row) for row in rows], "total": total, "page": page, "pageSize": page_size}
 
 
 def list_update_devices(
@@ -43,6 +84,7 @@ def list_update_devices(
     parameters = {
         "machine": machine,
         "component_type": component_type,
+        "include_update_source": include_update_source,
         "download_component": component_type or "app",
         "page_size": page_size,
         "offset": (page - 1) * page_size,
@@ -58,7 +100,8 @@ def list_update_devices(
             )
         rows = db.execute(
             f"""
-            WITH feedback_devices AS (
+            WITH app_installs AS ({_APP_INSTALLS}),
+            feedback_devices AS (
                 SELECT key AS device_id, json_extract(value, '$[0]') AS machine_name,
                        json_extract(value, '$[1]') AS received_at
                 FROM json_each(:feedback)
@@ -144,17 +187,24 @@ def list_update_devices(
                    ) AS machineName,
                    page.last_request_at AS lastRequestAt, page.last_download_at AS lastDownloadAt,
                    page.request_count AS requestCount, page.download_count AS downloadCount,
-                   (
-                       SELECT client_version FROM update_request_log
-                       WHERE device_id = page.device_id AND TRIM(client_version) <> ''
-                       ORDER BY requested_at DESC, id DESC LIMIT 1
-                   ) AS lastReportedAppVersion,
+                   last_report.client_version AS lastReportedAppVersion,
+                   CASE WHEN :include_update_source THEN (
+                       SELECT version FROM app_installs
+                       WHERE device_id = page.device_id
+                         AND recorded_at > COALESCE({_request_time_as_utc("last_report.requested_at")}, '')
+                       ORDER BY recorded_at DESC, operation_id DESC LIMIT 1
+                   ) END AS installedAppVersionAfterReport,
                    latest_download.updated_at AS download_updated_at,
                    latest_download.from_version AS download_from_version,
                    latest_download.to_version AS download_to_version,
                    latest_download.component_type AS download_component_type,
                    latest_download.component_id AS download_component_id
             FROM totals LEFT JOIN page ON 1 = 1
+            LEFT JOIN update_request_log AS last_report ON last_report.id = (
+                SELECT id FROM update_request_log
+                WHERE device_id = page.device_id AND TRIM(client_version) <> ''
+                ORDER BY requested_at DESC, id DESC LIMIT 1
+            )
             LEFT JOIN update_history AS latest_download
                 ON latest_download.device_id = page.device_id
                 AND latest_download.event_id = (
@@ -168,9 +218,15 @@ def list_update_devices(
         ).fetchall()
 
         items = [dict(row) for row in rows if row["deviceId"] is not None]
-        if include_update_source:
-            for item in items:
-                item["latestUpdateSource"] = latest_update_source(db, item["deviceId"])
+        for item in items:
+            if not include_update_source:
+                del item["installedAppVersionAfterReport"]
+                continue
+            source = latest_update_source(db, item["deviceId"])
+            item["latestUpdateSource"] = source
+            item["fallbackCheckSource"] = (
+                latest_app_check_source(db, item["deviceId"]) if source and not source["reportIp"] else None
+            )
 
     for item in items:
         del item["total"]

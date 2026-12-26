@@ -2449,6 +2449,15 @@ namespace FlowEngineLib.Properties {
         }
         
         /// <summary>
+        ///   查找类似 通用传感器 的本地化字符串。
+        /// </summary>
+        internal static string 通用传感器 {
+            get {
+                return ResourceManager.GetString("通用传感器", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 通用传感器-模板 的本地化字符串。
         /// </summary>
         internal static string 通用传感器_模板 {

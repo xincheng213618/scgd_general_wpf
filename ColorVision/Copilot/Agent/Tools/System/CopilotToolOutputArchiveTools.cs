@@ -42,18 +42,7 @@ namespace ColorVision.Copilot
                     ["additionalProperties"] = false,
                 }));
 
-        private readonly CopilotToolOutputArchiveRegistry _registry;
-
-        public CopilotReadToolOutputTool()
-            : this(CopilotToolOutputArchiveRegistry.Shared)
-        {
-        }
-
-        internal CopilotReadToolOutputTool(
-            CopilotToolOutputArchiveRegistry registry)
-        {
-            _registry = registry ?? throw new ArgumentNullException(nameof(registry));
-        }
+        private readonly CopilotToolOutputArchiveRegistry _registry = CopilotToolOutputArchiveRegistry.Shared;
 
         public string Name => CopilotToolOutputArchivePolicy.RetrievalToolName;
 

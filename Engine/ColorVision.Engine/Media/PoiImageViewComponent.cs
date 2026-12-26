@@ -1,5 +1,6 @@
 using LocalizedText = global::ColorVision.Engine.EngineLocalization;
 #pragma warning disable CS8601
+using ColorVision.Common.Utilities;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.POI;
 using ColorVision.ImageEditor;
@@ -45,16 +46,27 @@ namespace ColorVision.Engine.Media
             bool populating = false;
             bool saving = false;
 
+            // Hosts may disable the selector immediately after constructing the view.
             imageView.Dispatcher.BeginInvoke(() =>
             {
-                if (!GetIsTemplateSelectorEnabled(imageView) || imageView.EditorContext.ProcessingContext.IsDisposed)
-                {
-                    return;
-                }
-
+                if (!CanAttach()) return;
                 EnsurePoiTemplateUi();
-                LoadTemplates(++loadVersion);
+                if (imageView.IsFileViewer)
+                {
+                    // Just viewing an image, running an algorithm or exporting CSV needs no template store.
+                    UpdateSelection(redraw: false);
+                    poiTemplateComboBox!.DropDownOpened += LoadOnFirstUse;
+                    poiTemplateComboBox.GotKeyboardFocus += LoadOnFirstUse;
+                }
+                else LoadTemplates(++loadVersion);
             });
+
+            bool CanAttach() => GetIsTemplateSelectorEnabled(imageView) && !imageView.EditorContext.ProcessingContext.IsDisposed;
+
+            void LoadOnFirstUse(object? sender, EventArgs args)
+            {
+                if (!populating && CanAttach()) LoadTemplates(++loadVersion);
+            }
 
             void EnsurePoiTemplateUi()
             {
@@ -76,6 +88,7 @@ namespace ColorVision.Engine.Media
                     HorizontalAlignment = HorizontalAlignment.Left,
                     DisplayMemberPath = "Key",
                     SelectedValuePath = "Value",
+                    ItemsSource = new CompositeCollection { new TemplateModel<PoiParam>("Empty", new PoiParam { Id = -1 }) },
                     IsSynchronizedWithCurrentItem = false,
                     Style = Application.Current.TryFindResource("ComboBox.Small") as Style
                 };
@@ -186,12 +199,11 @@ namespace ColorVision.Engine.Media
                     populating = true;
                     var template = new TemplatePoi(storage);
                     template.Load();
+                    poiTemplateComboBox.DropDownOpened -= LoadOnFirstUse;
+                    poiTemplateComboBox.GotKeyboardFocus -= LoadOnFirstUse;
                     // Keep Empty per view. CollectionContainer follows the shared list via WPF weak events.
-                    poiTemplateComboBox.ItemsSource ??= new CompositeCollection
-                    {
-                        new TemplateModel<PoiParam>("Empty", new PoiParam { Id = -1 }),
-                        new CollectionContainer { Collection = TemplatePoi.Params }
-                    };
+                    if (poiTemplateComboBox.ItemsSource is CompositeCollection { Count: 1 } items)
+                        items.Add(new CollectionContainer { Collection = TemplatePoi.Params });
                     poiTemplateComboBox.SelectedValue = TemplatePoi.Params.FirstOrDefault(x => x.Id == selectedId)?.Value;
                     poiTemplateComboBox.ToolTip = storage.IsLocal ? LocalizedText.Format($"本地模板 · {storage.Location}") : LocalizedText.Get("MySQL 模板");
                     populating = false;
@@ -237,8 +249,21 @@ namespace ColorVision.Engine.Media
                 return;
             }
 
-            foreach (PoiPoint item in poiParams.PoiPoints)
+            if (!ImageUtils.TryGetImageSize(imageView.ImageShow.Source, out int width, out int height))
             {
+                width = poiParams.Width;
+                height = poiParams.Height;
+            }
+            var grids = PoiGridVisual.PrepareStored(poiParams.PoiPoints, width, height);
+            for (int index = 0; index < poiParams.PoiPoints.Count; index++)
+            {
+                if (grids.TryGetValue(index, out var layout))
+                {
+                    imageView.ImageShow.AddVisual(new PoiGridVisual(layout, index + 1));
+                    index += layout.Points.Length - 1;
+                    continue;
+                }
+                var item = poiParams.PoiPoints[index];
                 if (item.IsUnsetLuminousAreaCorner) continue;
                 PoiOverlayRenderer.Add(imageView, item, style: new PoiOverlayStyle
                 {
