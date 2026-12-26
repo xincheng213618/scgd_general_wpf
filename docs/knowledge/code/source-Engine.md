@@ -289,6 +289,9 @@ next: false
 - [ColorVision 概览](../../00-getting-started/what-is-colorvision.md) — `platform.product`
   ColorVision 的设备、流程、图像分析、结果、插件与客户项目能力，以及从任务进入文档的方法。
 
+- [ProjectKB](../../04-api-reference/projects/project-kb.md) — `projects.kb`
+  ProjectKB 的启动依赖、KB 算法本地执行与校正接线、Modbus/MES、Recipe 判定、背光修正、CSV 和生产统计。
+
 - [ColorVision.UI.Desktop](../../04-api-reference/ui-components/ColorVision.UI.Desktop.md) — `ui.desktop`
   桌面辅助壳层而非产品主入口：定位设置、市场下载、第三方工具、反馈和特权崩溃诊断。
 

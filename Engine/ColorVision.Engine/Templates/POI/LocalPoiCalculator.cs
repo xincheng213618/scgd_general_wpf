@@ -59,7 +59,7 @@ namespace ColorVision.Engine.Templates.POI
         {
             action.RuntimeResources.StopToken.ThrowIfCancellationRequested();
             string handle = RuntimeResultHandlePrefix + Guid.NewGuid().ToString("N");
-            string? file = ExportCsv(result, resultDirectory, action.RuntimeResources.StopToken);
+            string? file = ExportCsv(result, resultType, resultDirectory, action.RuntimeResources.StopToken);
             try
             {
                 action.SetRuntimeResource(handle, result);
@@ -75,7 +75,7 @@ namespace ColorVision.Engine.Templates.POI
             }
         }
 
-        private static string? ExportCsv(LocalPoiResultSet result, string directory, CancellationToken cancellation)
+        private static string? ExportCsv(LocalPoiResultSet result, ViewResultAlgType resultType, string directory, CancellationToken cancellation)
         {
             if (string.IsNullOrWhiteSpace(directory)) return null;
             if (!Path.IsPathFullyQualified(directory)) throw new ArgumentException("本地 POI 结果目录必须是绝对路径。", nameof(directory));
@@ -85,11 +85,19 @@ namespace ColorVision.Engine.Templates.POI
             try
             {
                 using var writer = new StreamWriter(new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.Read), new UTF8Encoding(true));
-                writer.WriteLine("PoiId,Name,PixelX,PixelY,Width,Height,X,Y,Z,x,y,u,v,CCT,Wave");
+                // V2 keeps both readings and their pixel counts in the same column as the history export.
+                bool paired = resultType is ViewResultAlgType.POI_Y_V2 or ViewResultAlgType.POI_XYZ_V2;
+                writer.WriteLine(paired ? "PoiName,Value" : "PoiId,Name,PixelX,PixelY,Width,Height,X,Y,Z,x,y,u,v,CCT,Wave");
                 foreach (LocalPoiPointResult point in result.Points)
                 {
                     cancellation.ThrowIfCancellationRequested();
                     string name = "\"" + point.Name.Replace("\"", "\"\"") + "\"";
+                    if (paired)
+                    {
+                        string value = JsonConvert.SerializeObject(point.Value, Formatting.None).Replace("\"", "\"\"");
+                        writer.WriteLine($"{name},\"{value}\"");
+                        continue;
+                    }
                     writer.Write(FormattableString.Invariant($"{point.PoiId},{name},{point.X},{point.Y},{point.Width},{point.Height},"));
                     if (point.Value is POIResultDataCIExyuv xyz)
                         writer.WriteLine(FormattableString.Invariant($"{xyz.X},{xyz.Y},{xyz.Z},{xyz.x},{xyz.y},{xyz.u},{xyz.v},{xyz.CCT},{xyz.Wave}"));

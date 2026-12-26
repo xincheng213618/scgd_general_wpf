@@ -31,9 +31,12 @@ public static class ServiceAlgorithmLocator
         return FindService("CVMainService_x64") ?? (includeDevelopmentService ? FindService("CVMainService_dev") : null);
     }
 
-    private static string? FindService(string name)
+    internal static string? FindKeyboardLibrary() => Environment.Is64BitProcess
+        ? FindService("CVMainService_x64", "CVAlgorithm.dll") : null;
+
+    private static string? FindService(string name, string library = "CV_algorithm.dll")
     {
-        try { return ResolvePath(ServiceManagerUitl.GetServiceExecutablePath(name)); }
+        try { return ResolvePath(ServiceManagerUitl.GetServiceExecutablePath(name), library); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException)
         {
             LogManager.GetLogger(typeof(ServiceAlgorithmLocator)).Warn($"无法定位 {name} 的算法库。", ex);
@@ -42,11 +45,11 @@ public static class ServiceAlgorithmLocator
     }
 
     // AlgorithmPlugin loads CV_algorithm.dll next to itself. Camera has a different DLL with the same name.
-    internal static string? ResolvePath(string? executable)
+    internal static string? ResolvePath(string? executable, string fileName = "CV_algorithm.dll")
     {
         if (string.IsNullOrEmpty(executable) || !Path.IsPathFullyQualified(executable) || !File.Exists(executable)) return null;
         string directory = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(executable))!, "plugin", "Algorithm");
-        string library = Path.Combine(directory, "CV_algorithm.dll");
+        string library = Path.Combine(directory, fileName);
         return File.Exists(Path.Combine(directory, "AlgorithmPlugin.dll")) && File.Exists(library) ? library : null;
     }
 }
