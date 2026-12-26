@@ -42,7 +42,6 @@ namespace ColorVision.ImageEditor
         private int _refreshDepth;
         private bool _querying;
         private bool _disposed;
-        private bool _toolsPending;
 
         // Old binary callers expect the first assignable tool, including derived drawing tools.
         public T? GetIEditorTool<T>() where T : IEditorTool => QueryTools().Entries.Select(e => e.Tool).OfType<T>().FirstOrDefault();
@@ -80,38 +79,15 @@ namespace ColorVision.ImageEditor
             var assemblyService = AssemblyService.Instance ?? AssemblyHandler.Instance;
             _toolbarComposer = new EditorToolbarComposer(imageView.GetRegionToolBar, context.DrawCanvas);
             _context = context;
-            _toolsPending = imageView.IsFileViewer;
-            if (!_toolsPending) LoadEditorTools();
+            LoadExtensions(ContextMenuProviders, allowDefault: true, menu: true);
+            LoadExtensions(IIEditorToolContextMenus, allowDefault: false, menu: true);
+            LoadExtensions(IEditorTools, allowDefault: false, menu: false);
             foreach (var component in assemblyService.LoadImplementations<IImageComponent>())
                 IImageComponents.Add(component);
 
             IImageOpens = ImageOpenRegistry.Create(assemblyService.GetImplementationTypes(typeof(IImageOpen)), context);
 
-            if (!_toolsPending) RefreshToolBars();
-        }
-
-        internal void EnsureFileTools()
-        {
-            if (!_toolsPending || _disposed) return;
-            _toolsPending = false;
-            try
-            {
-                LoadEditorTools();
-                RefreshToolBars();
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                Log.Error("Could not initialize the file viewer tools.", ex);
-            }
-        }
-
-        private void LoadEditorTools()
-        {
-            var assemblyService = AssemblyService.Instance ?? AssemblyHandler.Instance;
-            var context = _context;
-            LoadExtensions(ContextMenuProviders, allowDefault: true, menu: true);
-            LoadExtensions(IIEditorToolContextMenus, allowDefault: false, menu: true);
-            LoadExtensions(IEditorTools, allowDefault: false, menu: false);
+            RefreshToolBars();
 
             void LoadExtensions<T>(ICollection<T> destination, bool allowDefault, bool menu)
             {
@@ -148,7 +124,6 @@ namespace ColorVision.ImageEditor
         private EditorToolSet QueryTools()
         {
             if (_disposed) return EditorToolSet.Empty;
-            if (_toolsPending && _context.ImageView.Dispatcher.CheckAccess()) EnsureFileTools();
             if (_querying || _published.Matches(IEditorTools)) return _published;
             // Existing plugins can add/remove tools and query them before explicitly refreshing the UI.
             long revision = _toolbarRevision;
@@ -223,8 +198,7 @@ namespace ColorVision.ImageEditor
                 tools ??= EditorToolSet.Resolve(IEditorTools, _imageOpenEditorTools, IsCurrent);
                 if (tools == null) return;
                 ChangeActiveTools(tools);
-                if (IsCurrent() && !_toolsPending)
-                    _toolbarComposer.Refresh(tools.Entries, allowReuse, IsCurrent);
+                if (IsCurrent()) _toolbarComposer.Refresh(tools.Entries, allowReuse, IsCurrent);
             }
             finally { _refreshDepth--; }
         }

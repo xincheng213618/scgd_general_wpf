@@ -1,12 +1,16 @@
 using ColorVision.Database;
 using ColorVision.Engine;
+using ColorVision.Engine.Media;
 using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Views;
+using ColorVision.FileIO;
+using ColorVision.ImageEditor;
 using ColorVision.Themes;
 using SqlSugar;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -44,6 +48,40 @@ public sealed partial class CameraResultSelectionTests
             db.Insertable(new MeasureResultImgModel { DeviceCode = cameraCode, Result = $"{label}-{number}", ResultCode = resultCode }).ExecuteReturnIdentity();
         return db;
     }
+
+    [Fact]
+    public Task ClosingStandaloneRawViewerKeepsCameraHistoryAndAnalysisAvailable() => WpfTestHost.Invoke(async () =>
+    {
+        using var fixture = new ResultViewFixture();
+        var camera = fixture.View.ImageView;
+        CvcieDisplayConfig.Current.EnableTrueColor = false;
+        string path = Path.Combine(fixture.DirectoryPath, "capture.cvraw");
+        using var raw = RawColorCalibrationTests.CreateRaw(19, 9, 8, 3);
+        raw.Data[0] = 75;
+        Assert.True(CVFileUtil.WriteCIEFile(path, raw));
+
+        fixture.SelectResult(1, path);
+        await camera.ImageOpenCompletion;
+        var analysis = Assert.Single(camera.IEditorToolFactory.IEditorTools, tool => tool.GuidId == "AnalysisWorkbench");
+        using (var preview = await CVRawOpen.PrepareFirstRawAsync(path, CancellationToken.None))
+        {
+            Assert.NotNull(preview);
+            using var viewer = ImageView.CreateForFile(path, preview.Attach);
+            PoiImageViewComponent.SetIsTemplateSelectorEnabled(viewer, false);
+            await viewer.ImageOpenCompletion;
+            var viewerAnalysis = Assert.Single(viewer.IEditorToolFactory.IEditorTools, tool => tool.GuidId == "AnalysisWorkbench");
+            Assert.NotSame(analysis, viewerAnalysis);
+            Assert.True(viewer.TryOpenImage(fixture.ValidImage));
+            await viewer.ImageOpenCompletion;
+        }
+
+        Assert.Equal(path, camera.Config.FilePath);
+        using var frame = camera.AcquireImageFrame();
+        Assert.NotNull(frame);
+        Assert.Equal(75, Marshal.ReadByte(frame.Image.pData));
+        Assert.Same(analysis, camera.IEditorToolFactory.GetIEditorTool("AnalysisWorkbench"));
+        Assert.True(analysis.Command!.CanExecute(null));
+    }).WaitAsync(Deadline);
 
     [Theory]
     [InlineData("missing")]

@@ -48,7 +48,7 @@ related: ["ui.discovery","ui.image-editor-context","ui.property-grid","engine.re
 
 小窗按图像记录显示拍摄时间、相机、曝光、增益、光心及校正模板。“详细信息”进入只读的“图像信息”页，可查看完整路径、相机编号、传感器 ROI 和校正来源。采集光心使用未翻转像素坐标，拍摄时间按本地时区显示，不从文件名或文件修改时间推断。来源文件名和 SHA-256 用于追溯。文件包含有效校正参数时，点击页首“色度校正参数”可查看实际系数、公式和当前可测量状态。“扩展与诊断”分组保留原始记录。
 
-`ImageView.CreateForFile` 创建独立看图视图（`IsFileViewer`）。打开器可接收本次预读的原图。接管时沿用同一可写位图和缩放位置，打开结果以 `ImageOpenCompletion` 为准。首次打开结束后装配通用工具栏，提前打开右键菜单或在 UI 线程查询工具会立即完成装配。主窗口内嵌的 `new ImageView()` 仍在构造时装配工具。
+`ImageView.CreateForFile` 和内嵌的 `new ImageView()` 都在构造时装配通用工具。独立看图启动时，宿主可先显示支持直接预览的 CVRAW，编辑器接管同一可写位图和缩放、平移位置。文件打开结果以 `ImageOpenCompletion` 为准。`IsFileViewer` 供 POI 等组件按需读取可选数据。
 
 `ImageView` 按扩展名查询 `IEditorToolFactory.IImageOpens`。扩展名忽略大小写、去除前后空白，同一类型的重复声明只计算一次。冲突时优先使用 ImageEditor 自带打开器，其他候选沿用模块发现顺序。一个候选构造失败会尝试下一个，冲突仅影响该扩展名。每个视图按格式分别创建打开器，保留独立的内容生命周期与取消状态。扩展名命中后仍须完成解码。
 

@@ -18,7 +18,7 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 
 | 阶段 | 行为与分支 |
 | --- | --- |
-| 进程入口 | 处理故障重启和 `--wait-for-process`，通常按 `--software-rendering` 或保存的偏好渲染。直开单张 CVRAW/CVCIE 时，日志与启动检查并行，临时 STA 线程预热 WPF 渲染通道，UI 线程建立通道后临时线程退出。首窗用软件渲染，装配编辑器时恢复偏好 |
+| 进程入口 | 处理故障重启和 `--wait-for-process`，通常按 `--software-rendering` 或保存的偏好渲染。直开单张 CVRAW/CVCIE 时，日志与启动检查并行，临时 STA 线程预热 WPF 渲染通道，UI 线程建立通道后临时线程退出。首窗用软件渲染。已有预览时，在构造编辑器前恢复渲染偏好。没有预览时，等首次打开结束再恢复。窗口已关闭时跳过恢复 |
 | 更新交接 | App 先检查同安装目录的活动更新。普通启动可推迟，安装包请求遇到活动更新会失败。手动更新包相对路径按调用方目录解析，早于普通单实例替换和配置装载 |
 | 本次启动记录 | `StartupRegistryChecker.CheckAndSet()` 收集未完成尝试并创建当前记录；此时还没有加载主配置和内置模块 |
 | 基础装配 | 配置维护重置规则，由 `BuiltInModules.Register` 登记内置模块。加载配置、暂关自动保存，应用日志和界面语言。常规启动同步应用主题 |

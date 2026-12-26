@@ -11,7 +11,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
-using System.Windows.Threading;
 
 namespace ColorVision.Engine.Media
 {
@@ -46,16 +45,10 @@ namespace ColorVision.Engine.Media
             bool populating = false;
             bool saving = false;
 
-            imageView.Dispatcher.BeginInvoke(async () =>
+            // Hosts may disable the selector immediately after constructing the view.
+            imageView.Dispatcher.BeginInvoke(() =>
             {
                 if (!CanAttach()) return;
-                if (imageView.IsFileViewer)
-                {
-                    await imageView.ImageOpenCompletion.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
-                    await Dispatcher.Yield(DispatcherPriority.Background);
-                    if (!CanAttach()) return;
-                }
-
                 EnsurePoiTemplateUi();
                 if (imageView.IsFileViewer)
                 {

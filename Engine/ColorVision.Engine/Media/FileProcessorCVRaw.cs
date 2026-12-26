@@ -32,6 +32,7 @@ namespace ColorVision.Engine.Impl.SolutionImpl
                     ?? throw new InvalidOperationException("The WPF application is not initialized.");
                 Window? owner = application.GetActiveWindow();
                 imageView = ImageView.CreateForFile(filePath);
+                Task firstOpen = imageView.ImageOpenCompletion;
                 Window window = new() { Title = filePath, Content = imageView };
                 if (owner != null && !ReferenceEquals(owner, window))
                     window.Owner = owner;
@@ -39,7 +40,7 @@ namespace ColorVision.Engine.Impl.SolutionImpl
                 BindEditor(window, imageView);
                 window.ApplyCaption();
                 window.Show();
-                _ = ObserveFirstOpenAsync(window, imageView, filePath);
+                _ = ObserveFirstOpenAsync(window, imageView, filePath, firstOpen);
                 return new FileOpenRouteResult(true, true);
             }
             catch (Exception ex)
@@ -94,9 +95,10 @@ namespace ColorVision.Engine.Impl.SolutionImpl
                 if (lifetime.IsCancellationRequested) return;
                 window.ApplyCaption();
                 var view = frame == null ? ImageView.CreateForFile(path) : ImageView.CreateForFile(path, frame.Attach);
+                Task firstOpen = view.ImageOpenCompletion;
                 BindEditor(window, view);
                 if (preview == null) ShowEditor();
-                await ObserveFirstOpenAsync(window, view, path);
+                await ObserveFirstOpenAsync(window, view, path, firstOpen);
                 if (lifetime.IsCancellationRequested) return;
                 if (preview != null)
                 {
@@ -140,9 +142,9 @@ namespace ColorVision.Engine.Impl.SolutionImpl
             window.Closed += (_, _) => view.Dispose();
         }
 
-        private static async Task ObserveFirstOpenAsync(Window window, ImageView view, string path)
+        // Attaching or showing a view can synchronously open another file. Observe the request captured before either step.
+        private static async Task ObserveFirstOpenAsync(Window window, ImageView view, string path, Task opening)
         {
-            Task opening = view.ImageOpenCompletion;
             try { await opening; }
             catch (OperationCanceledException) { }
             catch (Exception error)

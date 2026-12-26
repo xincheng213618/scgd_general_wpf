@@ -381,14 +381,31 @@ namespace ColorVision
                 // The two CPU-only catalogs can run alongside the file read and creation of the first window.
                 var types = AssemblyHandler.Instance.PreloadBuiltInTypesAsync(_moduleCatalog!, CancellationToken.None);
                 var algorithms = ImageAlgorithmPlatform.PrepareAsync();
-                await CVRawStandaloneFileProcessor.OpenAtStartupAsync(path, PrepareEditorAsync, ProgramTimer.StopAndReport);
+                bool imagePresented = false;
+                bool renderingRestored = false;
+                await CVRawStandaloneFileProcessor.OpenAtStartupAsync(path, PrepareEditorAsync, () =>
+                {
+                    imagePresented = true;
+                    ProgramTimer.StopAndReport();
+                });
+                // Also restore the preference if the first decode failed and the window can open another file.
+                RestoreRendering();
 
                 async Task PrepareEditorAsync()
                 {
                     ThemeConfig.Instance.Apply(this);
+                    // Process zoom, pan or close input queued during theme loading before constructing the editor.
+                    await Dispatcher.Yield(DispatcherPriority.Background);
                     await Task.WhenAll(types, algorithms);
-                    // Overlap graphics device startup with editor construction, after the RAW preview has rendered.
-                    if (MainWindow?.IsVisible == true && !Dispatcher.HasShutdownStarted) Rendering.Apply();
+                    // With a visible preview, graphics startup can overlap editor construction.
+                    if (imagePresented) RestoreRendering();
+                }
+
+                void RestoreRendering()
+                {
+                    if (renderingRestored || MainWindow?.IsVisible != true || Dispatcher.HasShutdownStarted) return;
+                    Rendering.Apply();
+                    renderingRestored = true;
                 }
             }
             catch (Exception error)

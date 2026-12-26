@@ -25,7 +25,6 @@ namespace ColorVision.ImageEditor.Tooling
 
         internal void HandleOpening(object sender, ContextMenuEventArgs e)
         {
-            _context.IEditorToolFactory.EnsureFileTools();
             _context.ContextMenu.Items.Clear();
             bool hasImage = _context.DrawCanvas.HasImage;
             if (hasImage && !TryCreateReferenceLineContextMenu() && _context.IsImageEditMode)

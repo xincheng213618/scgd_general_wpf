@@ -106,7 +106,7 @@ related: ["ui.image-editor", "ui.discovery", "ui.configuration", "algorithms.pla
 
 这些边界不要求每项功能新增一个接口，也不要求把 `ImageView` 变成通用服务容器。优先复用已有上下文，只有确实存在不同实现或需要隔离外部资源时才引入新的替换接缝。
 
-`EditorToolFactory.cs` 中的 `IEditorToolFactory` 是类。每个视图创建工厂时取一次 `IAssemblyService`，从同一发现范围装配各类扩展，沿用各自构造约束。
+`EditorToolFactory.cs` 中的 `IEditorToolFactory` 是类。每个视图创建工厂时取一次 `IAssemblyService`，从同一发现范围装配各类扩展。相机、算法页和独立看图都在 `IImageComponent.Execute` 前装配全局工具和菜单提供者。组件可直接枚举全局工具，无需等待读图或先查询工具。依赖具体图像的工具随打开器或内容能力切换。
 
 | 扩展点 | 当前构造约束 |
 | --- | --- |

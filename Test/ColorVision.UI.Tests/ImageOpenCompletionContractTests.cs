@@ -4,21 +4,22 @@ using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Tif;
 using ColorVision.ImageEditor.Abstractions;
 using ColorVision.ImageEditor.Layers;
+using ColorVision.Engine.Impl.SolutionImpl;
 using ColorVision.Engine.Media;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.POI;
 using ColorVision.ImageEditor.Draw.Special;
+using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using Xunit.Abstractions;
 
 namespace ColorVision.UI.Tests;
 
-public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
+public sealed class ImageOpenCompletionContractTests
 {
 
     [Fact]
@@ -139,18 +140,65 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
                 WriteEncodedImage(replacement);
                 using ImageView view = ImageView.CreateForFile(missing);
                 PoiImageViewComponent.SetIsTemplateSelectorEnabled(view, false);
+                // Components can enumerate the public collection before the first decode or tool query.
+                var workbench = Assert.Single(view.IEditorToolFactory.IEditorTools, tool => tool.GuidId == "AnalysisWorkbench");
                 await Assert.ThrowsAsync<FileNotFoundException>(() => view.ImageOpenCompletion);
-                Assert.NotNull(view.IEditorToolFactory.GetIEditorTool("AnalysisWorkbench"));
+                Assert.Same(workbench, view.IEditorToolFactory.GetIEditorTool("AnalysisWorkbench"));
 
                 Assert.True(view.TryOpenImage(replacement));
                 await view.ImageOpenCompletion;
                 Assert.Equal(replacement, view.Config.FilePath);
                 Assert.Equal(2, Assert.IsType<WriteableBitmap>(view.ViewBitmapSource).PixelWidth);
-                Assert.Single(view.IEditorToolFactory.IEditorTools, tool => tool.GuidId == "AnalysisWorkbench");
+                Assert.Same(workbench, Assert.Single(view.IEditorToolFactory.IEditorTools, tool => tool.GuidId == "AnalysisWorkbench"));
             }).WaitAsync(TimeSpan.FromSeconds(10));
         }
         finally { File.Delete(replacement); }
     }
+
+    [Fact]
+    public Task StandaloneViewerDoesNotAttributeAReplacementFailureToTheFirstFile() => WpfTestHost.Invoke(async () =>
+    {
+        EnsureImageViewTestResources();
+        string path = Path.Combine(Path.GetTempPath(), $"viewer-{Guid.NewGuid():N}.cvcie");
+        string missing = Path.ChangeExtension(path, ".missing.cvcie");
+        var resources = new ResourceDictionary();
+        resources[typeof(Window)] = new Style(typeof(Window))
+        {
+            Setters = { new Setter(Window.ShowActivatedProperty, false), new Setter(Window.ShowInTaskbarProperty, false), new Setter(UIElement.OpacityProperty, 0d) }
+        };
+        var content = DependencyPropertyDescriptor.FromProperty(Window.ContentProperty, typeof(Window));
+        Window? window = null;
+        try
+        {
+            WriteCvcieMeasurementFixture(path, 1);
+            Application.Current.Resources.MergedDictionaries.Add(resources);
+            await CVRawStandaloneFileProcessor.OpenAtStartupAsync(path, () =>
+            {
+                window = Application.Current.Windows.OfType<Window>().Single(w => w.Title == path);
+                content.AddValueChanged(window, ReplaceOnAttachment);
+                return Task.CompletedTask;
+            }, () => { });
+
+            var view = Assert.IsType<ImageView>(window!.Content);
+            await Assert.ThrowsAsync<FileNotFoundException>(() => view.ImageOpenCompletion);
+            Assert.Equal(missing, window.Title);
+        }
+        finally
+        {
+            if (window != null) content.RemoveValueChanged(window, ReplaceOnAttachment);
+            window?.Close();
+            Application.Current.Resources.MergedDictionaries.Remove(resources);
+            File.Delete(path);
+        }
+
+        void ReplaceOnAttachment(object? sender, EventArgs args)
+        {
+            if (window?.Content is not ImageView editor) return;
+            PoiImageViewComponent.SetIsTemplateSelectorEnabled(editor, false);
+            window.Title = missing;
+            Assert.True(editor.TryOpenImage(missing));
+        }
+    }).WaitAsync(TimeSpan.FromSeconds(10));
 
     [Theory]
     [InlineData(".cvraw")]
