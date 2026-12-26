@@ -8459,9 +8459,11 @@
       ],
       "code_paths": [
         "SDK/ColorVision.Plugin.SDK.md",
+        "SDK/ColorVision.PluginKit/AGENTS.md",
         "SDK/ColorVision.PluginKit/README.md",
         "SDK/ColorVision.PluginKit/docs/ColorVision.Plugin.SDK.md",
         "SDK/ColorVision.PluginKit/examples/YoloWpfDemo.Commands.md",
+        "SDK/ColorVision.PluginKit/scripts/package_sdk.py",
         "SDK/ColorVision.PluginKit/scripts/package_cvxp.py",
         "SDK/ColorVision.PluginKit/scripts/shared_manifest.py",
         "SDK/ColorVision.PluginKit/cvplugin.spec",
@@ -11061,7 +11063,9 @@
       "code_paths": [
         "UI/ColorVision.SocketProtocol",
         "src/ColorVisionServiceHost/FirewallCommandService.cs",
-        "ColorVision/App.xaml.cs"
+        "ColorVision/App.xaml.cs",
+        "SDK/ColorVision.FlowPoi.Client.Net48",
+        "Scripts/package_flow_poi_demo.ps1"
       ],
       "related": [
         "ui.index",
@@ -11073,6 +11077,8 @@
       ],
       "code_scopes": [
         "ColorVision",
+        "SDK/ColorVision.FlowPoi.Client.Net48",
+        "Scripts",
         "UI/ColorVision.SocketProtocol",
         "src/ColorVisionServiceHost"
       ],

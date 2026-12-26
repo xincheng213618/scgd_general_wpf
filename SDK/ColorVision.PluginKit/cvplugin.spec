@@ -1,5 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+import sys
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
@@ -62,3 +63,8 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
 )
+
+sys.path.insert(0, str(SCRIPT_PATH.parent))
+from package_sdk import package_sdk
+
+package_sdk(Path(DISTPATH))

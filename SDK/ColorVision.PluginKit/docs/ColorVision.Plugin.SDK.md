@@ -2,7 +2,7 @@
 
 本文档给第三方插件作者使用。目标是让插件项目独立维护，只通过 NuGet 引用平台 SDK，最终交付 `.cvxp` 插件包。
 
-本说明保留可随 SDK 独立交付的项目与发布示例。仓库内当前实现契约见[PluginKit SDK 打包器](../../../docs/02-developer-guide/plugin-development/sdk-packaging.md)；它与仓库根 `Scripts/package_cvxp.py` 不是同一套打包器，尤其不能互换包身份、构建/上传开关与清理规则。
+从 [AGENTS.md](../AGENTS.md) 开始。第 1 至 5 节覆盖独立开发和本地交付，第 6 至 8 节供仍使用可选工具 `cvplugin` 的项目参考。只交付本地文件时无需市场账号。
 
 ## 1. 插件工程要求
 
@@ -46,7 +46,7 @@
 
 插件根目录必须包含 `manifest.json`。`id` 要稳定，后续更新、安装、卸载都以它为唯一标识；示例中的 `requires` 必须替换为插件真实支持的最低宿主版本。
 
-本 SDK 打包器不按 manifest `id` 独立确定包身份，也不自动同步 manifest `version`。下面示例刻意让项目名、DLL 名与 `id` 同为 `DemoPlugin`；维护者须核对 manifest 与实际编译产物一致，不能把打包成功当作 manifest 或兼容性已校验。
+新项目建议使用 1–64 字符、以 ASCII 字母开头、其后为字母数字或 `._-` 的标识，避免尾点。将项目名、程序集名与 `id` 统一为 `DemoPlugin` 可兼容可选工具。下面的版本、作者和图标按实际情况填写，没有图标可省略 `icon`。
 
 ```json
 {
@@ -65,7 +65,7 @@
 
 ## 3. 菜单入口
 
-菜单由 `IMenuItemProvider` 提供。插件 DLL 通过宿主装载和依赖检查后，菜单系统发现公开无参构造、非抽象且非开放泛型的 provider，并读取有 Header 和 Command 的菜单项。manifest 的 `entry_point` 只是字段，不负责调用入口；`requires` 也不是运行装载器的版本门禁。示例需提供自己的 `MainWindow`；构造 provider 成功仍需目标窗口与菜单过滤条件允许显示。
+菜单由 `IMenuItemProvider` 提供。安装和启动加载时宿主检查 `requires`，加载时还会核对依赖。菜单系统发现公开无参构造、非抽象且非开放泛型的 provider，并读取有 Header 和 Command 的菜单项。manifest 的 `entry_point` 不负责调用入口。示例需提供自己的 `MainWindow`，实际显示还取决于目标窗口和菜单过滤条件。
 
 ```csharp
 using ColorVision.Common.MVVM;
@@ -129,9 +129,47 @@ C:\Path\To\ColorVision\bin\x64\Debug\net10.0-windows\Plugins\DemoPlugin
 
 重新启动 ColorVision 且插件与菜单 provider 成功加载后，示例菜单应出现在 `工具` 菜单下；文件复制完成本身不证明已经加载。
 
-## 5. 用单个 cvplugin.exe 完成首次配置和后续发布
+## 5. 直接制作本地 .cvxp
 
-最终对外建议只发一个 `cvplugin.exe`。
+`.cvxp` 是 ZIP。可由 AI 按下面的规则编写项目自己的打包步骤。每次在构建输出之外新建空暂存目录，只放这次交付的内容。宿主更新会替换整个插件目录，包内需包含所有私有运行文件。
+
+1. 在插件工程目录运行 `dotnet build .\DemoPlugin.csproj -c Release -p:Platform=x64`。从实际输出目录的 `manifest.json` 读取 `id` 和 `dllpath`。确认主 DLL 非空，路径相对于插件目录且不越界。读取 DLL 的 `VersionInfo.FileVersion`，统一插件版本、包内 manifest 的 `version` 和包名。
+2. 将完整输出按原层级放进暂存目录的 `<id>/`。保留配套的 `.deps.json`、私有 DLL、资源和数据。排除 PDB、开发配置、密钥和测试文件。`runtimes/` 仅保留 `win/` 和 `win-x64/`。按需从插件工程补齐 manifest、图标、README、CHANGELOG 和许可声明。
+3. 依据目标宿主提供的共享清单匹配输出相对路径，分隔符统一为 `/`。使用可信服务时，清单位于 `/download/Tool/PluginKit/shared-files/<四段宿主版本>/net10.0-windows-x64.json`，确认 `version=1`、`host_version`、`framework`、`platform` 与目标一致，再读取 `shared_files`。若只有本地目标宿主，逐项核对相对路径、文件内容和依赖兼容性。缺少依据时保留待核对项并说明，不能按文件名前缀批量剔除。
+4. 仅将实际剥离的共享文件相对路径写入 `<id>/stripped_files.json`，格式为 UTF-8 JSON 字符串数组，如 `["ColorVision.UI.dll","Newtonsoft.Json.dll"]`，无剥离则写 `[]`。PDB、过滤掉的平台文件和私有依赖都不写入此数组。
+
+示例暂存结构如下。目录名、版本号和资源按实际工程替换。
+
+```text
+stage/
+  DemoPlugin/
+    manifest.json
+    DemoPlugin.dll
+    DemoPlugin.deps.json
+    stripped_files.json
+    PackageIcon.png
+```
+
+在暂存目录的上级目录用 PowerShell 生成本地包。以下命令要求已按上述步骤准备好 `stage`，目标文件已存在时会报错。
+
+```powershell
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$stage = (Resolve-Path -LiteralPath .\stage).Path
+$root = Join-Path $stage 'DemoPlugin'
+$manifest = Get-Content -LiteralPath (Join-Path $root 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$version = (Get-Item -LiteralPath (Join-Path $root $manifest.dllpath)).VersionInfo.FileVersion
+if ($manifest.id -cne 'DemoPlugin' -or !$version -or $manifest.version -ne $version) { throw '请核对插件 ID 和 DLL 版本' }
+$package = Join-Path $PWD "DemoPlugin-$version.cvxp"
+[System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $package)
+$zip = [System.IO.Compression.ZipFile]::OpenRead($package)
+try { $zip.Entries | Select-Object FullName, Length } finally { $zip.Dispose() }
+```
+
+重新检查归档应只有一层 `DemoPlugin/` 包装，只有一份顶层 manifest（UTF-8，最多 1 MiB），`dllpath` 指向对应非空 DLL。逐项对照编译输出与剥离清单，拒绝绝对路径、父目录跳转或重复条目。包中不要再套 `stage/` 或 `bin/x64/Release/`。宿主安装、重启及功能验证按第 4 节单独进行。
+
+## 6. 可选工具 cvplugin.exe 的配置和发布
+
+已有工作流可以继续使用单文件 `cvplugin.exe`。轻量 SDK ZIP 不含该程序。工具使用项目名推导包身份，不自动同步 manifest 版本。
 
 已构建的单文件 exe 不要求使用者安装 Python；启用默认构建步骤需要对应 .NET SDK，自定义命令需要自己的工具链。直接运行源码需 Python 3.10+、`pefile`，上传还需 `requests`。构建、上传和执行配置中的 `buildCommand` 都需要对应授权；不要执行不可信配置或把上传凭据提交到公开仓库。
 
@@ -151,7 +189,7 @@ C:\Path\To\ColorVision\bin\x64\Debug\net10.0-windows\Plugins\DemoPlugin
 
 如果你在仓库里直接运行 `scripts/package_cvxp.py`，无参数时的行为和 `cvplugin.exe` 一致。
 
-## 6. 仓库内调试入口
+## 7. 可选工具源码调试入口
 
 下面命令以 `SDK/ColorVision.PluginKit` 为当前目录；在 ColorVision 仓库根目录先执行 `Set-Location .\SDK\ColorVision.PluginKit`，不要误用根 `Scripts/package_cvxp.py`。无参数时没有 config 则先生成配置，有 config 则按配置构建/打包/上传，并非只读调试。
 
@@ -163,7 +201,7 @@ python .\scripts\package_cvxp.py --config .\pluginkit.config.json --build
 
 SDK 实际生成 `{project_name}-{FileVersion}.cvxp`，包内顶层目录和上传路径 `Plugins/{project_name}` 也使用同一名字。推导优先级是显式 `--plugin-name` / 配置 `pluginName`、项目文件名；未提供这些时才尝试输出 manifest 的 `dllpath` 文件名、`.deps.json` 和 DLL。最后始终读取输出根目录 `<project_name>.dll`，不会按 manifest `id` 或嵌套 `dllpath` 独立选择主 DLL。当前 `.deps.json` 回退只去掉 `.json` 后缀，可能错误查找 `DemoPlugin.deps.dll`；明确提供正确的项目文件或 `pluginName`，避免依赖此回退。示例使用 `DemoPlugin` 统一这些名字，得到 `DemoPlugin/manifest.json`、`DemoPlugin/DemoPlugin.dll`；不同命名方案不能从根打包器的能力推断 SDK 已支持。
 
-## 7. 上传插件市场
+## 8. 上传插件市场
 
 取得发布授权后，可在本 SDK 目录直接调用脚本。下面会构建、覆盖本地包并向指定市场上传；占位凭据不能写入公开版本库。环境变量仅在配置的 `username` / `password` 缺失或为空时生效，不会覆盖非空配置凭据：
 
@@ -182,15 +220,15 @@ python .\scripts\package_cvxp.py --config .\pluginkit.config.json --build --uplo
 python -m PyInstaller --noconfirm --clean .\cvplugin.spec
 ```
 
-## 8. 版本兼容建议
+## 9. 版本兼容建议
 
 - 插件版本使用四段版本号，例如 `0.1.0.0`。
 - `manifest.json` 的 `requires` 写最低支持的 ColorVision 版本。
 - 插件更新时保持 `id` 不变。
 - 大模型、大样例数据建议放到插件目录下的 `Models/` 或单独下载，不要混入平台主仓。
-- 如果插件依赖 ColorVision 已经自带的 DLL，打包脚本会根据 `shared_files.json` 去重，避免 `.cvxp` 过大。
+- 按第 5 节核实目标宿主的共享 DLL，保留插件私有依赖。
 
-## 9. 最小交付清单
+## 10. 最小交付清单
 
 外部插件仓库至少包含：
 
