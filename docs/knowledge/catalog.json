@@ -5491,6 +5491,7 @@
       "status": "current",
       "summary": "主程序物理光谱仪配置、本地 SDK 连接与采集窗口、本地节点及原光谱节点转发；区分本地执行、服务执行和历史结果存储。",
       "aliases": [
+        "暗表管理",
         "光谱仪搜不到",
         "光谱仪连接方式",
         "光谱单次采集",
@@ -5519,6 +5520,8 @@
       "code_paths": [
         "Engine/ColorVision.Engine/Services/Devices/Spectrum",
         "UI/ColorVision.ImageEditor/Draw/Plot/SpectrumPlotSeries.cs",
+        "UI/ColorVision.ImageEditor/Draw/Plot/SpectrumDarkTableWindow.xaml",
+        "UI/ColorVision.ImageEditor/Draw/Plot/SpectrumDarkTableWindow.xaml.cs",
         "Engine/ColorVision.Engine/Services/Devices/CfwPort",
         "Engine/ColorVision.Engine/Services/PhySpectrums",
         "Engine/ColorVision.Engine/Services/PhyCameras/Licenses/LicenseManagerWindow.xaml.cs"
@@ -8489,6 +8492,7 @@
       "status": "current",
       "summary": "Spectrum 连接与测量、标定回退、滤轮孔位、EQE 和暗谱来源、蓝光比新旧口径、跨库校正保护、混合 CSV 及 ZIP 和 cvxp 发布。",
       "aliases": [
+        "暗表管理",
         "SpectrumMeasurementRequest",
         "SpectrumCalibrationState",
         "SpectrumMeasurementIdentity",
@@ -8516,6 +8520,8 @@
       "code_paths": [
         "Plugins/Spectrum",
         "UI/ColorVision.ImageEditor/Draw/Plot/SpectrumPlotSeries.cs",
+        "UI/ColorVision.ImageEditor/Draw/Plot/SpectrumDarkTableWindow.xaml",
+        "UI/ColorVision.ImageEditor/Draw/Plot/SpectrumDarkTableWindow.xaml.cs",
         "Scripts/Spectrum.bat",
         "Scripts/build_spectrum.py"
       ],

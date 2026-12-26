@@ -281,7 +281,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             operations.Register(btn_oneTest);
             operations.Register(btn_stopTest);
             operations.Register(btn_oneInitDark);
-            operations.Register(btn_resetDark);
             return operations;
         }
 
@@ -366,15 +365,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 {
                     MessageBox.Show(Application.Current.GetActiveWindow(), $"Fail,{record.MsgReturn.Message}", "ColorVision");
                 }
-            });
-        }
-
-        private void Button_Click_Reset_Dark(object sender, RoutedEventArgs e)
-        {
-            ExecuteSpectrumCommand(sender, () => Device.RunLocalSpectrumCommand("ResetDark"), (record, state) =>
-            {
-                string message = state == MsgRecordState.Success ? "校零数据已重置，请重新采集。" : record.MsgReturn?.Message ?? "重置校零失败。";
-                MessageBox.Show(Application.Current.GetActiveWindow(), LocalizedText.Get(message), "ColorVision");
             });
         }
 

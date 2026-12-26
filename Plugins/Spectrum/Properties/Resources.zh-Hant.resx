@@ -1122,4 +1122,7 @@
   <data name="欠曝" xml:space="preserve"><value>欠曝</value></data>
   <data name="请检查标记的输入项。" xml:space="preserve"><value>請檢查標示的輸入欄位。</value></data>
   <data name="Spectrum_InvalidExposureThresholds" xml:space="preserve"><value>兩個閾值均應在 0% 到 100% 之間，且欠曝閾值須低於過曝閾值。</value></data>
+  <data name="暗表管理" xml:space="preserve"><value>暗表管理</value></data>
+  <data name="校零数据已清空。" xml:space="preserve"><value>校零資料已清空。</value></data>
+  <data name="校零数据已更改，请重新打开暗表管理。" xml:space="preserve"><value>校零資料已變更，請重新開啟暗表管理。</value></data>
 </root>

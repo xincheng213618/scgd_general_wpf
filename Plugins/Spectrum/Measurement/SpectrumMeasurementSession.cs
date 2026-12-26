@@ -20,6 +20,24 @@ internal sealed class SpectrumMeasurementSession
     internal SpectrumSamples MeasuredDark { get; set; } = new(new float[Capacity], 0);
     // Amplitude calibration pins the last applied dark, which can be interpolated.
     internal volatile SpectrumSamples Dark;
+
+    internal sealed record DarkTableSnapshot(Guid SessionId, string? SerialNumber, SpectrumSamples Measured,
+        SpectrumAdaptiveDarkTable? Table, bool MeasuredLoadFailed, bool TableLoadFailed);
+
+    // Capture only the two calibration sources. Dark may be an interpolation for the last measurement.
+    internal DarkTableSnapshot GetDarkTable(string? serialNumber) =>
+        new(Id, serialNumber, MeasuredDark, AdaptiveDarkTable, MeasuredDarkLoadFailed, AdaptiveDarkLoadFailed);
+
+    internal void ClearDarkTable(string? serialNumber, DarkTableSnapshot expected, SpectrumAdaptiveDarkStore store)
+    {
+        if (GetDarkTable(serialNumber) != expected)
+            throw new InvalidOperationException(DisplayText.Get("校零数据已更改，请重新打开暗表管理。"));
+
+        if (serialNumber != null) store.Clear(serialNumber);
+        Dark = MeasuredDark = new(new float[Capacity], 0);
+        AdaptiveDarkTable = null;
+        MeasuredDarkLoadFailed = AdaptiveDarkLoadFailed = false;
+    }
 }
 
 internal sealed record SpectrumSamples(float[] Values, int SampleCount,

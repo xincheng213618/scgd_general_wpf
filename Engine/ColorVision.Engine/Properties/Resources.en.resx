@@ -7800,6 +7800,10 @@ Continue investigating with the original error below.</value></data>
   <data name="cameraDegrees 为参考跨度对应的标定角度，默认 74.2°，应大于 0° 且小于 180°。" xml:space="preserve"><value>cameraDegrees is the angle for the reference span. The default is 74.2°. Enter a value greater than 0° and less than 180°.</value></data>
   <data name="四角模式保持原有计算。轮廓模式测量中心水平和垂直跨度，四个折角清晰时连接相对折角，否则沿两条中心斜线测量。" xml:space="preserve"><value>Four-corner mode uses the original calculation. Contour mode measures horizontal and vertical spans through the center. It connects opposite corners if all four are clear, or measures along the two center diagonals.</value></data>
   <data name="已移除 {0} 个越界或尺寸无效的测量区域。" xml:space="preserve"><value>Removed {0} measurement regions outside the image or with invalid dimensions.</value></data>
+  <data name="暗表管理" xml:space="preserve"><value>Dark Table</value></data>
+  <data name="校零数据已清空。" xml:space="preserve"><value>Dark calibration data cleared.</value></data>
+  <data name="校零数据已更改，请重新打开暗表管理。" xml:space="preserve"><value>Dark data has changed. Reopen the dark table.</value></data>
+  <data name="本地光谱仪正在操作，请完成或停止当前采集后再试。" xml:space="preserve"><value>The local spectrometer is busy. Wait for acquisition to finish or stop it, then retry.</value></data>
   <data name="普通模板中，四边形布点达到 10000 点时按整组显示，可整组排序、删除和撤销。" xml:space="preserve"><value>In standard templates, grids of 10,000 or more points are displayed, reordered, deleted and undone as a group.</value></data>
   <data name="点阵浮层不支持逐点变换，请调整布点参数后重新生成。" xml:space="preserve"><value>Individual points in a grid overlay cannot be transformed. Adjust the grid settings and regenerate it.</value></data>
   <data name="点阵中的 {0} 超出图像范围，请调整布点区域后重新生成。" xml:space="preserve"><value>Grid point {0} is outside the image. Adjust the grid area and regenerate it.</value></data>

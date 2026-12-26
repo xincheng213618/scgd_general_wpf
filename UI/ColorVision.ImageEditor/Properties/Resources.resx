@@ -3881,6 +3881,31 @@ RMS / 最小点距：{11:F6}；拟合迭代：{12}
   <data name="曲线必须包含灰度 0 和 255 两个端点。" xml:space="preserve"><value>曲线必须包含灰度 0 和 255 两个端点。</value></data>
   <data name="灰度必须递增，增益范围为 0.1 到 20。" xml:space="preserve"><value>灰度必须递增，增益范围为 0.1 到 20。</value></data>
   <data name="当前环境不支持灰度增益所需的像素着色器。" xml:space="preserve"><value>当前环境不支持灰度增益所需的像素着色器。</value></data>
+  <data name="暗表管理" xml:space="preserve"><value>暗表管理</value></data>
+  <data name="实采暗谱" xml:space="preserve"><value>实采暗谱</value></data>
+  <data name="自适应暗表" xml:space="preserve"><value>自适应暗表</value></data>
+  <data name="未采集" xml:space="preserve"><value>未采集</value></data>
+  <data name="未建表" xml:space="preserve"><value>未建表</value></data>
+  <data name="平均 AD" xml:space="preserve"><value>平均 AD</value></data>
+  <data name="峰值 AD" xml:space="preserve"><value>峰值 AD</value></data>
+  <data name="清空校零数据…" xml:space="preserve"><value>清空校零数据…</value></data>
+  <data name="{0} ms · 平均 {1} 次 · {2} 个采样点" xml:space="preserve"><value>{0} ms · 平均 {1} 次 · {2} 个采样点</value></data>
+  <data name="{0}–{1} ms · 共 {2} 组" xml:space="preserve"><value>{0}–{1} ms · 共 {2} 组</value></data>
+  <data name="确认清空光谱仪 {0} 的实采暗谱和自适应暗表？主程序与独立 Spectrum 共用这份数据。" xml:space="preserve"><value>确认清空光谱仪 {0} 的实采暗谱和自适应暗表？主程序与独立 Spectrum 共用这份数据。</value></data>
+  <data name="实采" xml:space="preserve"><value>实采</value></data>
+  <data name="自适应" xml:space="preserve"><value>自适应</value></data>
+  <data name="积分 (ms)" xml:space="preserve"><value>积分 (ms)</value></data>
+  <data name="适应窗口" xml:space="preserve"><value>适应窗口</value></data>
+  <data name="暗谱曲线" xml:space="preserve"><value>暗谱曲线</value></data>
+  <data name="积分时间趋势" xml:space="preserve"><value>积分时间趋势</value></data>
+  <data name="像素序号" xml:space="preserve"><value>像素序号</value></data>
+  <data name="叠加实采 {0} ms" xml:space="preserve"><value>叠加实采 {0} ms</value></data>
+  <data name="趋势仅包含自适应暗表的实测档位。" xml:space="preserve"><value>趋势仅包含自适应暗表的实测档位。</value></data>
+  <data name="积分时间 (ms)" xml:space="preserve"><value>积分时间 (ms)</value></data>
+  <data name="读取失败" xml:space="preserve"><value>读取失败</value></data>
+  <data name="清除此光谱仪保存的实采暗谱和自适应暗表，保留勾选状态。" xml:space="preserve"><value>清除此光谱仪保存的实采暗谱和自适应暗表，保留勾选状态。</value></data>
+  <data name="仅当前连接" xml:space="preserve"><value>仅当前连接</value></data>
+  <data name="确认清空当前连接的校零数据？未读取到设备序列号，不会修改校零文件。" xml:space="preserve"><value>确认清空当前连接的校零数据？未读取到设备序列号，不会修改校零文件。</value></data>
   <data name="POI 直径必须大于零。" xml:space="preserve"><value>POI 直径必须大于零。</value></data>
   <data name="POI 直径" xml:space="preserve"><value>POI 直径</value></data>
   <data name="标记圆的显示半径（像素），不影响 POI 测量。" xml:space="preserve"><value>标记圆的显示半径（像素），不影响 POI 测量。</value></data>

@@ -3881,6 +3881,31 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="曲线必须包含灰度 0 和 255 两个端点。" xml:space="preserve"><value>The curve must start at 0 and end at 255.</value></data>
   <data name="灰度必须递增，增益范围为 0.1 到 20。" xml:space="preserve"><value>Gray levels must increase. Gain must be between 0.1 and 20.</value></data>
   <data name="当前环境不支持灰度增益所需的像素着色器。" xml:space="preserve"><value>Grayscale gain requires pixel shader support.</value></data>
+  <data name="暗表管理" xml:space="preserve"><value>Dark Table</value></data>
+  <data name="实采暗谱" xml:space="preserve"><value>Measured dark spectrum</value></data>
+  <data name="自适应暗表" xml:space="preserve"><value>Adaptive dark table</value></data>
+  <data name="未采集" xml:space="preserve"><value>No measurement</value></data>
+  <data name="未建表" xml:space="preserve"><value>No table</value></data>
+  <data name="平均 AD" xml:space="preserve"><value>Mean AD</value></data>
+  <data name="峰值 AD" xml:space="preserve"><value>Peak AD</value></data>
+  <data name="清空校零数据…" xml:space="preserve"><value>Clear dark data…</value></data>
+  <data name="{0} ms · 平均 {1} 次 · {2} 个采样点" xml:space="preserve"><value>{0} ms · {1} averages · {2} samples</value></data>
+  <data name="{0}–{1} ms · 共 {2} 组" xml:space="preserve"><value>{0}–{1} ms · {2} rows</value></data>
+  <data name="确认清空光谱仪 {0} 的实采暗谱和自适应暗表？主程序与独立 Spectrum 共用这份数据。" xml:space="preserve"><value>Clear the measured dark spectrum and adaptive dark table for spectrometer {0}? ColorVision and standalone Spectrum share this data.</value></data>
+  <data name="实采" xml:space="preserve"><value>Measured</value></data>
+  <data name="自适应" xml:space="preserve"><value>Adaptive</value></data>
+  <data name="积分 (ms)" xml:space="preserve"><value>Time (ms)</value></data>
+  <data name="适应窗口" xml:space="preserve"><value>Fit view</value></data>
+  <data name="暗谱曲线" xml:space="preserve"><value>Dark spectrum</value></data>
+  <data name="积分时间趋势" xml:space="preserve"><value>Integration trend</value></data>
+  <data name="像素序号" xml:space="preserve"><value>Pixel index</value></data>
+  <data name="叠加实采 {0} ms" xml:space="preserve"><value>Overlay measured {0} ms</value></data>
+  <data name="趋势仅包含自适应暗表的实测档位。" xml:space="preserve"><value>The trend only includes recorded adaptive table rows.</value></data>
+  <data name="积分时间 (ms)" xml:space="preserve"><value>Integration Time (ms)</value></data>
+  <data name="读取失败" xml:space="preserve"><value>Read failed</value></data>
+  <data name="清除此光谱仪保存的实采暗谱和自适应暗表，保留勾选状态。" xml:space="preserve"><value>Clear the measured dark spectrum and adaptive dark table. Keep the current checkbox settings.</value></data>
+  <data name="仅当前连接" xml:space="preserve"><value>Current connection only</value></data>
+  <data name="确认清空当前连接的校零数据？未读取到设备序列号，不会修改校零文件。" xml:space="preserve"><value>Clear dark data for this connection? No serial number is available, so no calibration file will be changed.</value></data>
   <data name="POI 直径必须大于零。" xml:space="preserve"><value>The POI diameter must be greater than zero.</value></data>
   <data name="POI 直径" xml:space="preserve"><value>POI diameter</value></data>
   <data name="标记圆的显示半径（像素），不影响 POI 测量。" xml:space="preserve"><value>Marker radius in pixels. It does not affect POI measurements.</value></data>

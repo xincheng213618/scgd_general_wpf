@@ -1107,4 +1107,7 @@ File: {0}</value>
   <data name="欠曝" xml:space="preserve"><value>Underexposed</value></data>
   <data name="请检查标记的输入项。" xml:space="preserve"><value>Check the highlighted field.</value></data>
   <data name="Spectrum_InvalidExposureThresholds" xml:space="preserve"><value>Enter thresholds from 0% to 100%. The underexposure threshold must be lower than the overexposure threshold.</value></data>
+  <data name="暗表管理" xml:space="preserve"><value>Dark Table</value></data>
+  <data name="校零数据已清空。" xml:space="preserve"><value>Dark calibration data cleared.</value></data>
+  <data name="校零数据已更改，请重新打开暗表管理。" xml:space="preserve"><value>Dark data has changed. Reopen the dark table.</value></data>
 </root>

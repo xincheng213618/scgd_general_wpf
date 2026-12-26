@@ -1104,4 +1104,7 @@
   <data name="欠曝" xml:space="preserve"><value>欠曝</value></data>
   <data name="请检查标记的输入项。" xml:space="preserve"><value>请检查标记的输入项。</value></data>
   <data name="Spectrum_InvalidExposureThresholds" xml:space="preserve"><value>两个阈值均应在 0% 到 100% 之间，且欠曝阈值须低于过曝阈值。</value></data>
+  <data name="暗表管理" xml:space="preserve"><value>暗表管理</value></data>
+  <data name="校零数据已清空。" xml:space="preserve"><value>校零数据已清空。</value></data>
+  <data name="校零数据已更改，请重新打开暗表管理。" xml:space="preserve"><value>校零数据已更改，请重新打开暗表管理。</value></data>
 </root>
