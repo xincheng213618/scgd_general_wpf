@@ -2126,6 +2126,7 @@ public sealed class LocalSpectrumTests
         public void Close() => CloseCalls++;
         public void SetPort(int port, int timeout) { Moves.Add(port); if (!IgnoreMoves) Port = port; }
         public int ReadPort(int timeout) => Port;
+        public string Diagnostic(string command, int timeout) => throw new NotSupportedException(command);
     }
 
     private sealed class FakeFilterWheel(List<string> calls, ShutterConfig config) : ILocalSpectrumFilterWheelOperation

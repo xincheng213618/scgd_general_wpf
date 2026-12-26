@@ -76,6 +76,13 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
 
     internal async Task<int?> ExecuteAsync(string operation, LocalCfwPortConnection config, int? port = null, bool autoConnect = false, CancellationToken token = default)
     {
+        int? result = await RunExclusiveAsync(() => ExecuteCore(operation, config, port, autoConnect, token), token).ConfigureAwait(false);
+        if (operation != "Open") token.ThrowIfCancellationRequested();
+        return result;
+    }
+
+    private async Task<T> RunExclusiveAsync<T>(Func<T> command, CancellationToken token)
+    {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (cameraCaptureActive) throw new InvalidOperationException("相机正在使用本地滤色轮，请等待采集完成。");
         await gate.WaitAsync(token).ConfigureAwait(false);
@@ -84,11 +91,34 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
             ObjectDisposedException.ThrowIf(disposed, this);
             token.ThrowIfCancellationRequested();
             // Cancellation must never close the serial port while a blocking command still uses it.
-            int? result = await Task.Run(() => ExecuteCore(operation, config, port, autoConnect, token), CancellationToken.None).ConfigureAwait(false);
-            if (operation != "Open") token.ThrowIfCancellationRequested();
-            return result;
+            return await Task.Run(command, CancellationToken.None).ConfigureAwait(false);
         }
         finally { gate.Release(); }
+    }
+
+    internal Task<(string Reply, int? Port)> DiagnoseAsync(string command, LocalCfwPortConnection config) =>
+        RunExclusiveAsync<(string, int?)>(() =>
+        {
+            RequireConnection(config);
+            SetStatus(DeviceStatusType.Busy);
+            try
+            {
+                if (command != "RESET") return (transport.Diagnostic(command, config.Timeout), null);
+
+                // Both wheels can move. Never restore from a pre-reset observation, even if NOW times out.
+                lock (historySync) Array.Clear(confirmedOrder);
+                transport.Diagnostic(command, config.Timeout);
+                int actual = ReadInitialPosition(config, CancellationToken.None, afterReset: true);
+                RecordConfirmation(actual);
+                return (string.Empty, actual);
+            }
+            finally { SetStatus(DeviceStatusType.Opened); }
+        }, CancellationToken.None);
+
+    private void RequireConnection(LocalCfwPortConnection config)
+    {
+        if (quarantined || connection == null) throw new InvalidOperationException("请先连接本地滤色轮。");
+        if (connection != config) throw new InvalidOperationException("滤色轮配置已改变，请关闭连接后重新连接。");
     }
 
     private int? ExecuteCore(string operation, LocalCfwPortConnection config, int? port, bool autoConnect, CancellationToken token)
@@ -100,8 +130,7 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
         if (operation == "SetPort" && (!port.HasValue || port < 0 || port >= config.Ports)) throw new ArgumentOutOfRangeException(nameof(port), "滤色轮孔位超出配置范围。");
         if (operation == "Open") return OpenCore(config, token);
         if (autoConnect && connection == null) OpenCore(config, token);
-        if (connection == null) throw new InvalidOperationException("请先连接本地滤色轮。");
-        if (connection != config) throw new InvalidOperationException("滤色轮配置已改变，请关闭连接后重新连接。");
+        RequireConnection(config);
 
         SetStatus(DeviceStatusType.Busy);
         try
@@ -168,7 +197,7 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
         {
             token.ThrowIfCancellationRequested();
             transport.Open(config);
-            int port = ConfirmOpenPosition(config, token);
+            int port = ReadInitialPosition(config, token);
             lock (historySync)
             {
                 confirmedOrder = new long[config.Ports];
@@ -224,18 +253,21 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
         return position;
     }
 
-    private int ConfirmOpenPosition(LocalCfwPortConnection config, CancellationToken token)
+    private int ReadInitialPosition(LocalCfwPortConnection config, CancellationToken token, bool afterReset = false)
     {
         for (int attempt = 0; ; attempt++)
         {
             token.ThrowIfCancellationRequested();
+            // Give the controller time to reinitialize. Retry NOW only, never replay RESET.
+            if (afterReset) Thread.Sleep(1000);
             int? port = null;
             TimeoutException? timeout = null;
             try { port = transport.ReadPort(config.Timeout); }
             catch (TimeoutException error) { timeout = error; }
 
             token.ThrowIfCancellationRequested();
-            if (port is int actual && actual >= 0 && actual < config.Ports) return actual;
+            if (port is int actual && actual >= 0 && actual < config.Ports
+                && (!afterReset || actual == 0 || attempt >= config.RetryCount)) return actual;
             if (attempt < config.RetryCount) continue;
 
             string detail = timeout != null

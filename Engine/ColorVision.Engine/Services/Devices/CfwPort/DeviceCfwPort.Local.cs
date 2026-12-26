@@ -175,6 +175,37 @@ public partial class DeviceCfwPort : ILocalAutoConnect
         finally { CfwBackend.End(true); }
     }
 
+    internal async Task<(string Reply, int? Port)> RunLocalDiagnosticAsync(string command)
+    {
+        ObjectDisposedException.ThrowIf(localDisposed, this);
+        var service = DService;
+        var config = LocalConnection;
+        var ownsCommand = CapturePortCommandOwnership(service);
+        using var reservation = service.ReserveForCalibration(allowThreadCommands: false);
+        lock (CfwPortBackendState.Sync)
+        {
+            if (!CfwBackend.LocalOwned || CfwBackend.Status != DeviceStatusType.Opened || !ownsCommand())
+                throw new InvalidOperationException("请先连接本地滤色轮。");
+            EnsureOtherCfwBackends(true, config);
+            CfwBackend.EnsureAvailable(true);
+        }
+
+        if (command == "RESET") ClearConfirmedPort();
+        var elapsed = Stopwatch.StartNew();
+        try
+        {
+            var result = await LocalSession.DiagnoseAsync(command, config);
+            if (result.Port is int actual) UpdateConfirmedPort(actual, ownsCommand);
+            MQTTServiceBase.log.Info($"本地滤色轮 {config.PortName} {command} 耗时 {elapsed.ElapsedMilliseconds} ms，{(result.Port is int port ? $"NOW={port}" : result.Reply)}");
+            return result;
+        }
+        catch (Exception error)
+        {
+            MQTTServiceBase.log.Error($"本地滤色轮 {config.PortName} {command} 失败", error);
+            throw;
+        }
+    }
+
     internal MsgRecord RunLocalCfwCommand(MsgSend message)
     {
         message.MsgID ??= Guid.NewGuid().ToString();

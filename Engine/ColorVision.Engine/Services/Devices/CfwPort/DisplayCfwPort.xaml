@@ -34,17 +34,28 @@
         <Border x:Name="DisPlayBorder" Style="{DynamicResource CV.DeviceControl.Body}" Visibility="{Binding ElementName=DisplayHeaderToggle, Path=IsChecked, Converter={StaticResource bool2VisibilityConverter}}">
             <StackPanel>
                 <DockPanel LastChildFill="False">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"
-                                Visibility="{Binding ElementName=DualWheelPositions, Path=IsVisible, Converter={StaticResource bool2VisibilityConverter}}">
-                        <TextBlock x:Name="UnmappedPortText" Margin="0,0,6,0" Visibility="Collapsed" FontWeight="SemiBold"/>
-                        <TextBlock Opacity="0.8" Text="{i18n:EngineLang Key='最近记录'}"
-                                   ToolTip="{i18n:EngineLang Key='本次连接中各轮最近一次读位或切换成功的结果。刷新只能读回一个孔位。'}"/>
-                        <Button x:Name="DualWheelRefresh" Margin="4,0,0,0" Width="24" Height="24" Padding="2"
-                                IsEnabled="{Binding ElementName=PositionActions, Path=IsEnabled}" Click="GetPort_Click"
-                                ToolTip="{i18n:EngineLang Key='本次连接中各轮最近一次读位或切换成功的结果。刷新只能读回一个孔位。'}"
-                                AutomationProperties.Name="{x:Static properties:Resources.FilterWheelReadPosition}">
-                            <TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="13" HorizontalAlignment="Center"/>
-                        </Button>
+                    <StackPanel DockPanel.Dock="Right">
+                        <StackPanel x:Name="DiagnosticActions" HorizontalAlignment="Right" Orientation="Horizontal"
+                                    Visibility="Collapsed" IsEnabled="{Binding ElementName=PositionActions, Path=IsEnabled}">
+                            <Button Content="VRS" Height="24" Padding="6,0" Click="Diagnostic_Click"
+                                    ToolTip="{i18n:EngineLang Key='查询滤色轮固件版本'}" />
+                            <Button Content="MXP" Height="24" Padding="6,0" Margin="4,0,0,0" Click="Diagnostic_Click"
+                                    ToolTip="{i18n:EngineLang Key='查询滤色轮孔位数'}" />
+                            <Button Content="RESET" Height="24" Padding="6,0" Margin="8,0,0,0" Click="Diagnostic_Click"
+                                    ToolTip="{i18n:EngineLang Key='复位滤色轮并读取孔位'}" />
+                        </StackPanel>
+                        <StackPanel HorizontalAlignment="Right" Orientation="Horizontal"
+                                    Visibility="{Binding ElementName=DualWheelPositions, Path=IsVisible, Converter={StaticResource bool2VisibilityConverter}}">
+                            <TextBlock x:Name="UnmappedPortText" Margin="0,0,6,0" Visibility="Collapsed" FontWeight="SemiBold"/>
+                            <TextBlock Opacity="0.8" Text="{i18n:EngineLang Key='最近记录'}"
+                                       ToolTip="{i18n:EngineLang Key='本次连接中各轮最近一次读位或切换成功的结果。刷新只能读回一个孔位。'}"/>
+                            <Button x:Name="DualWheelRefresh" Margin="4,0,0,0" Width="24" Height="24" Padding="2"
+                                    IsEnabled="{Binding ElementName=PositionActions, Path=IsEnabled}" Click="GetPort_Click"
+                                    ToolTip="{i18n:EngineLang Key='本次连接中各轮最近一次读位或切换成功的结果。刷新只能读回一个孔位。'}"
+                                    AutomationProperties.Name="{x:Static properties:Resources.FilterWheelReadPosition}">
+                                <TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="13" HorizontalAlignment="Center"/>
+                            </Button>
+                        </StackPanel>
                     </StackPanel>
                     <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
                         <DockPanel x:Name="TextBlockUnknow" HorizontalAlignment="Left">
@@ -60,7 +71,7 @@
                         <Button x:Name="ButtonOpen" HorizontalAlignment="Left" Height="24" Click="Open_Click" Content="{x:Static properties:Resources.Connect}" />
                         <Button x:Name="ButtonClose" HorizontalAlignment="Left" Height="24" Click="Close_Click" Content="{x:Static properties:Resources.Close}" Visibility="Collapsed" />
                     </StackPanel>
-                    <Button x:Name="ConfigureButton" DockPanel.Dock="Left" Margin="5,0,0,0" Style="{DynamicResource CV.Button.SettingsIcon}"
+                    <Button x:Name="ConfigureButton" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="5,0,0,0" Style="{DynamicResource CV.Button.SettingsIcon}"
                             Command="{Binding EditCommand}" ToolTip="{x:Static properties:Resources.ModifyConfiguration}" AutomationProperties.Name="{x:Static properties:Resources.ModifyConfiguration}" />
                     <TextBlock x:Name="OpeningPositionText" DockPanel.Dock="Left" Margin="8,0,0,0"
                                Text="{i18n:EngineLang Key='正在读取当前孔位…'}" Visibility="Collapsed" />
