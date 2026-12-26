@@ -196,19 +196,10 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                     long version = view.ContentVersion;
                     var fileOpen = view.ImageOpenCompletion;
                     measurement = CreateMeasurement(out var xyz);
-                    // A layer change on the previous frame changes its pixels, not the selected camera result.
-                    string? selected;
-                    do
-                    {
-                        selected = empty ? null : view.UserSelectedLayerId;
-                        string layerId = selected ?? (CvcieDisplayConfig.Current.EnableTrueColor ? "cie-srgb" : "composite");
-                        controller?.Dispose();
-                        controller = CvRawLayerController.CreateCapturedRaw(view, this, xyz, measurement?.RawSource, layerId);
-                        display = await controller.PrepareCaptureDisplayAsync(cancellationToken);
-                        if (cancellationToken.IsCancellationRequested || view.ContentVersion != version
-                            || !ReferenceEquals(view.ImageOpenCompletion, fileOpen)) return false;
-                    }
-                    while (!empty && view.UserSelectedLayerId != selected);
+                    controller = CvRawLayerController.CreateCapturedRaw(view, this, xyz, measurement?.RawSource);
+                    display = await controller.PrepareCaptureTrueColorAsync(cancellationToken);
+                    if (cancellationToken.IsCancellationRequested || view.ContentVersion != version
+                        || !ReferenceEquals(view.ImageOpenCompletion, fileOpen)) return false;
                 }
 
                 display ??= copyBitmap ? new WriteableBitmap(Bitmap) : Bitmap;

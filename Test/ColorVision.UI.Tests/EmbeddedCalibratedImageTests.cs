@@ -1042,7 +1042,7 @@ public sealed class EmbeddedCalibratedImageTests
         }
     }
 
-    private static async Task SelectFileLayer(ImageView view, ImageLayerDescriptor layer)
+    internal static async Task SelectFileLayer(ImageView view, ImageLayerDescriptor layer)
     {
         if (layer.Kind == ImageLayerKind.Channel)
         {

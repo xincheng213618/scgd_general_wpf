@@ -20,7 +20,7 @@ namespace ColorVision.Engine.Media
         public static CvcieDisplayConfig Current => ImageViewPreferences.GetGlobal<CvcieDisplayConfig>();
 
         [Category("CVCIE 显示"), DisplayName("启用真彩显示")]
-        [Description("启用后，首次打开 CVCIE 或带完整 XYZ 的 CVRAW 时默认显示真彩 sRGB；手动切换图层后沿用所选图层，关闭图像后恢复此默认设置。转换失败时记日志并回退原图或 Y 灰度。")]
+        [Description("启用后，支持真彩的 CVCIE 和 CVRAW 默认显示真彩 sRGB。换图时沿用手动选择的原图或真彩，查看 R/G/B、X/Y/Z 单通道只影响当前图。关闭图像后恢复默认设置。转换失败时回退原图或 Y 灰度。")]
         public bool EnableTrueColor { get; set => SetProperty(ref field, value); }
 
         [Category("CVCIE 显示"), DisplayName("真彩亮度映射")]

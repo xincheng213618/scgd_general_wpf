@@ -65,8 +65,8 @@ namespace ColorVision.ImageEditor
         public ImagePresentation Presentation => _presentation;
         public bool EnableEditorImageServices { get; set; } = true;
         public ImageLayerDescriptor? SelectedLayer { get; private set; }
-        private string? _userSelectedLayerId;
-        public string? UserSelectedLayerId => _userSelectedLayerId;
+        /// <summary>Last explicit display preference. Temporary channels only change SelectedLayer.</summary>
+        public string? UserSelectedLayerId { get; private set; }
         public bool AutoFollowImageGroup
         {
             get => _imageGroup.AutoFollow;
@@ -910,7 +910,7 @@ namespace ColorVision.ImageEditor
 
         public void Clear()
         {
-            _userSelectedLayerId = null;
+            UserSelectedLayerId = null;
             long releasedBytes = Math.Max(ImageMemoryReclaimer.GetPixelBytes(_document.Source),
                 ImageMemoryReclaimer.GetPixelBytes(Presentation.DisplaySource));
             _drawing.CancelPendingZoom();
@@ -1229,7 +1229,7 @@ namespace ColorVision.ImageEditor
             }
 
             SelectedLayer = layer;
-            _userSelectedLayerId = layer.Id;
+            if (layer.RememberOnImageChange) UserSelectedLayerId = layer.Id;
             if (_layerController is BitmapImageLayerController)
             {
                 if (_channels.SelectChannel(layer.SourceChannelIndex ?? -1, preferStream: true,

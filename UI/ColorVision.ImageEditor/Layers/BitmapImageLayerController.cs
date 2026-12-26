@@ -40,6 +40,7 @@ namespace ColorVision.ImageEditor.Layers
                     DisplayName = format ?? "Composite",
                     SourceDescription = format,
                     Kind = ImageLayerKind.Composite,
+                    RememberOnImageChange = true,
                 }
             };
 

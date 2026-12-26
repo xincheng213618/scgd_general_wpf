@@ -302,7 +302,11 @@ public partial class ImageView
     private void ResetFileOpenMetadata(string path, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        Config.ClearProperties();
+        // A second open can supersede the first after its selector has already been cleared.
+        bool keepChannel = (SelectedLayer?.SourceChannelIndex != null || (SelectedLayer == null && IsDisplayingPreviousImage))
+            && !EditorContext.ProcessingContext.HasActiveAlgorithmPreview;
+        using (keepChannel ? Presentation.PreserveDisplayForFileOpen() : null)
+            Config.ClearProperties();
         token.ThrowIfCancellationRequested();
         IEditorToolFactory.ApplyImageOpenTools(null);
         token.ThrowIfCancellationRequested();

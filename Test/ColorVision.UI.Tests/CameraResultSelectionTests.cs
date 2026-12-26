@@ -1,3 +1,4 @@
+using ColorVision.Core;
 using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Media;
@@ -25,6 +26,54 @@ namespace ColorVision.UI.Tests;
 public sealed partial class CameraResultSelectionTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
+
+    [Theory]
+    [InlineData(true, null, "red", "cie-srgb")]
+    [InlineData(false, null, "green", "composite")]
+    [InlineData(false, "cie-srgb", "blue", "cie-srgb")]
+    [InlineData(true, "composite", "cie-x", "composite")]
+    [InlineData(true, null, "cie-y", "cie-srgb")]
+    [InlineData(false, "cie-srgb", "cie-z", "cie-srgb")]
+    public Task ChannelInspectionLeavesTheNextCaptureAndFileInThePreviousDisplayMode(
+        bool enableTrueColor, string? manualMode, string channel, string expectedMode) => WpfTestHost.Invoke(async () =>
+    {
+        using var fixture = new ResultViewFixture();
+        var view = fixture.View.ImageView;
+        CvcieDisplayConfig.Current.EnableTrueColor = enableTrueColor;
+        Assert.True(await CreateColorPreview().ShowAsync(view));
+        if (manualMode != null) await Select(manualMode);
+        await Select(channel);
+        Assert.Equal(channel, view.SelectedLayer?.Id);
+
+        Assert.True(await CreateColorPreview(30).ShowAsync(view));
+        Assert.Equal(expectedMode, view.SelectedLayer?.Id);
+        Assert.Equal(30f, await ReadCaptureLuminanceAsync(view));
+
+        await Select(channel);
+        string path = Path.Combine(fixture.DirectoryPath, "next.cvraw");
+        using var raw = RawColorCalibrationTests.CreateRaw(3, 2, 16, 3);
+        Assert.True(CVFileUtil.WriteCIEFile(path, raw));
+        var transform = RawColorTransformV1.Create();
+        transform.InterleavedBgr = 1;
+        transform.Coefficients = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+        CameraFileTestData.WriteCalibration(path, ColorCalibrationSnapshot.Create(transform, 3, 2, 16, raw.Exp, "display"), true);
+        var channelFormat = Assert.IsAssignableFrom<BitmapSource>(view.Presentation.DisplaySource).Format;
+        fixture.SelectResult(1, path);
+        if (view.IsDisplayingPreviousImage)
+            Assert.Equal(channelFormat, Assert.IsAssignableFrom<BitmapSource>(view.Presentation.DisplaySource).Format);
+        await view.ImageOpenCompletion.WaitAsync(Deadline);
+        Assert.Equal(expectedMode, view.SelectedLayer?.Id);
+        Assert.Equal(expectedMode == "cie-srgb" ? PixelFormats.Bgr24 : PixelFormats.Rgb48,
+            Assert.IsAssignableFrom<BitmapSource>(view.Presentation.DisplaySource).Format);
+
+        // Looking at a channel must not turn the current global default into a manual override.
+        CvcieDisplayConfig.Current.EnableTrueColor = !enableTrueColor;
+        Assert.True(await CreateColorPreview().ShowAsync(view));
+        Assert.Equal(manualMode ?? (enableTrueColor ? "composite" : "cie-srgb"), view.SelectedLayer?.Id);
+
+        Task Select(string id) => EmbeddedCalibratedImageTests.SelectFileLayer(view,
+            Assert.Single(view.ComboBoxLayers.Items.Cast<ImageLayerDescriptor>(), layer => layer.Id == id));
+    });
 
     [Fact]
     public Task TrueColorCaptureAndCachedHistoryPublishOnlyTheRequestedPixels() => WpfTestHost.Invoke(async () =>
@@ -56,7 +105,7 @@ public sealed partial class CameraResultSelectionTests
     });
 
     [Fact]
-    public Task ChangingLayerDuringCaptureUsesTheNewFrameAndTheChosenLayer() => WpfTestHost.Invoke(async () =>
+    public Task ChoosingOriginalDuringTrueColorConversionUsesTheNewRawFrame() => WpfTestHost.Invoke(async () =>
     {
         using var fixture = new ResultViewFixture();
         var view = fixture.View.ImageView;

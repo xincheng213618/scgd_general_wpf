@@ -21,6 +21,9 @@ namespace ColorVision.ImageEditor.Layers
 
         public ImageLayerKind Kind { get; init; }
 
+        /// <summary>Whether manually selecting this layer changes the preferred mode for the next image.</summary>
+        public bool RememberOnImageChange { get; init; }
+
         public int? SourceChannelIndex { get; init; }
 
         public static string? GetFileFormatLabel(string? filePath) => Path.GetExtension(filePath)?.ToUpperInvariant() switch
