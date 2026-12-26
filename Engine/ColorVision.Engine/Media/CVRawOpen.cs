@@ -1214,11 +1214,13 @@ namespace ColorVision.Engine.Media
                     CvcieDisplaySource? associatedImage = null;
                     CvcieAssociatedSource? associatedSource = null;
 
-                    Task<WriteableBitmap> PrepareStreamedDisplayAsync(MediaHelper.RawDisplayReader readPixels, CVCIEFile header, PixelFormat format)
-                        => view.Dispatcher.InvokeAsync(async () =>
+                    Task<WriteableBitmap> PrepareRawDisplayAsync(CVCIEFile image, PixelFormat format, MediaHelper.RawDisplayReader? readPixels = null)
+                        => view.Dispatcher.InvokeAsync(() =>
                         {
                             VerifyStagingTarget(initialTarget);
-                            return await MediaHelper.PrepareRawDisplayAsync(readPixels, header.Cols, header.Rows, format, cancellationToken);
+                            return readPixels == null
+                                ? MediaHelper.PreparePackedRawDisplayAsync(image, format, cancellationToken)
+                                : MediaHelper.PrepareRawDisplayAsync(readPixels, image.Cols, image.Rows, format, cancellationToken);
                         }, DispatcherPriority.Normal, cancellationToken).Task.Unwrap();
 
                     if (isCie && viewMetadata != null)
@@ -1232,7 +1234,7 @@ namespace ColorVision.Engine.Media
                                 {
                                     try
                                     {
-                                        displayBitmap = await PrepareStreamedDisplayAsync(raw.Pixels.ReadExactly, source.File, raw.Format);
+                                        displayBitmap = await PrepareRawDisplayAsync(source.File, raw.Format, raw.Pixels.ReadExactly);
                                     }
                                     catch (IOException error)
                                     {
@@ -1266,6 +1268,7 @@ namespace ColorVision.Engine.Media
                         {
                             viewMetadata = ReadCvFileViewMetadata(requestedFilePath, source);
                             if (viewMetadata is { } metadata && metadata.Calibration?.CanReplay != true
+                                && metadata.Calibration is not { Channels: 3, InterleavedBgr: false }
                                 && CvRawLayerController.TryGetStreamedRawFormat(metadata.Header, out PixelFormat format))
                             {
                                 CVCIEFile header = metadata.Header;
@@ -1390,11 +1393,21 @@ namespace ColorVision.Engine.Media
                             log.Warn($"CVRAW 色度图层显示失败，回退原图：{requestedFilePath}", ex);
                         }
                     }
+                    // Keep the reusable RAW input independent of WPF, including when the user edits the display.
+                    bool planarRaw = isRaw && viewMetadata?.Calibration is { Channels: 3, InterleavedBgr: false };
+                    byte[]? bufferedRawReuse = null;
                     if (stagedRaw is { } rawDisplay)
                     {
-                        displayBitmap = await PrepareStreamedDisplayAsync(rawDisplay.ReadPixels, cVCIEFile, rawDisplay.Format);
+                        displayBitmap = await PrepareRawDisplayAsync(cVCIEFile, rawDisplay.Format, rawDisplay.ReadPixels);
                         // Publication callbacks may release the cache synchronously.
                         displaySource!.ReleaseCachedPixelStream();
+                    }
+                    else if (isRaw && !planarRaw && displayBitmap == null && cVCIEFile.Data is { } pixels
+                        && CvRawLayerController.TryGetPackedRawFormat(cVCIEFile, out var rawFormat))
+                    {
+                        if ((cVCIEFile.Cols, cVCIEFile.Rows, rawFormat) == reusableRawLayout)
+                            bufferedRawReuse = pixels;
+                        else displayBitmap = await PrepareRawDisplayAsync(cVCIEFile, rawFormat);
                     }
                     if (displayBitmap == null && cVCIEFile.Channels == 1 && cVCIEFile.Bpp is 32 or 64)
                     {
@@ -1411,10 +1424,12 @@ namespace ColorVision.Engine.Media
                         }
                         else displayBitmap = MediaHelper.RenderFloatChannel(cVCIEFile, cancellationToken, displaySource?.Decoded);
                     }
-                    using OpenCvSharp.Mat? loadedMat = displayBitmap == null && !cachedRawReuse.HasValue && displaySource?.Decoded == null
-                        ? cVCIEFile.ToMat(showErrors: false) : null;
+                    bool reusePackedRaw = cachedRawReuse.HasValue || bufferedRawReuse != null;
+                    using OpenCvSharp.Mat? loadedMat = displayBitmap != null || reusePackedRaw || displaySource?.Decoded != null
+                        ? null : planarRaw ? VExportCIE.CreateSourceMat(cVCIEFile, viewMetadata!.Calibration)
+                        : cVCIEFile.ToMat(showErrors: false);
                     OpenCvSharp.Mat? mat = displayBitmap == null ? displaySource?.Decoded ?? loadedMat : null;
-                    if (displayBitmap == null && !cachedRawReuse.HasValue && (mat == null || mat.Empty()))
+                    if (displayBitmap == null && !reusePackedRaw && (mat == null || mat.Empty()))
                         throw new InvalidDataException("The file contains no displayable image pixels.");
                     cancellationToken.ThrowIfCancellationRequested();
 
@@ -1422,9 +1437,9 @@ namespace ColorVision.Engine.Media
                     {
                         VerifyOpenTarget();
                         WriteableBitmap? editableDisplay = displaySource?.StreamedRaw != null || stagedRaw.HasValue || stagedFloatDisplay
-                            || (isRaw && srgb is { IsFrozen: false }) ? displayBitmap : null;
+                            || (isRaw && displayBitmap is { IsFrozen: false }) ? displayBitmap : null;
                         (ImageSource? Source, long Revision, long ContentVersion)? stagingTarget =
-                            editableDisplay != null || cachedRawReuse.HasValue || (isRaw && (srgb != null || cieChannelBitmap != null)) ? initialTarget : null;
+                            editableDisplay != null || reusePackedRaw || (isRaw && (srgb != null || cieChannelBitmap != null)) ? initialTarget : null;
                         if (displayBitmap is { IsFrozen: true } frozen && EditableBitmapCopy.ShouldCopyInBackground(frozen))
                         {
                             editableDisplay = await EditableBitmapCopy.CreateAsync(frozen, cancellationToken);
@@ -1466,21 +1481,25 @@ namespace ColorVision.Engine.Media
 
                         WriteableBitmap source;
                         bool preservesView = false;
-                        bool cachedPixelsCommitted = false;
-                        if (cachedRawReuse is { } rawReuse)
+                        bool packedPixelsCommitted = false;
+                        if (reusePackedRaw)
                         {
                             source = (WriteableBitmap)initialTarget.Source!;
                             var bounds = new Int32Rect(0, 0, displayWidth, displayHeight);
                             source.Lock();
                             try
                             {
-                                if (!CVFileReadCache.TryUseCachedRange(rawReuse.Snapshot, rawReuse.Offset, rawReuse.Length, pixels =>
+                                void CommitPixels(ReadOnlySpan<byte> packed)
                                 {
                                     VerifyStagingTarget(initialTarget);
-                                    MediaHelper.CopyPackedRawToLockedBitmap(pixels, source);
-                                })) throw new InvalidDataException("The cached RAW pixels are no longer available.");
+                                    MediaHelper.CopyPackedRawToLockedBitmap(packed, source);
+                                }
+                                if (bufferedRawReuse != null) CommitPixels(bufferedRawReuse);
+                                else if (cachedRawReuse is not { } rawReuse ||
+                                    !CVFileReadCache.TryUseCachedRange(rawReuse.Snapshot, rawReuse.Offset, rawReuse.Length, CommitPixels))
+                                    throw new InvalidDataException("The cached RAW pixels are no longer available.");
 
-                                cachedPixelsCommitted = true;
+                                packedPixelsCommitted = true;
                                 // Return the cache reference before unlocking or notifying the view.
                                 displaySource!.ReleaseCachedPixelStream();
                                 source.AddDirtyRect(bounds);
@@ -1518,7 +1537,7 @@ namespace ColorVision.Engine.Media
                             context.Config.SetImageMetadata(ImageViewPropertyKeys.DpiY, source.DpiY, nameof(CVRawOpen), "当前 CVCIE 图像垂直 DPI");
                             // Publish the reused source before revision callbacks observe the update.
                             context.ProcessingContext.Presentation.Publish(source, context.FunctionImage);
-                            if (cachedPixelsCommitted) VerifyStagingTarget(initialTarget, checkCancellation: false);
+                            if (packedPixelsCommitted) VerifyStagingTarget(initialTarget, checkCancellation: false);
                             else VerifyOpenTarget();
                             var profileSources = context.ProcessingContext.ProfileMeasurementSources;
                             context.CommitSourcePixels(source);
@@ -1534,14 +1553,14 @@ namespace ColorVision.Engine.Media
                         }
                         VerifyPublishedSource();
                         view.AttachImageContentCapability(this);
-                        VerifyOpenTarget(checkCancellation: !cachedPixelsCommitted);
+                        VerifyOpenTarget(checkCancellation: !packedPixelsCommitted);
                         if (controller?.DefaultLayer?.SourceChannelIndex != null)
                             view.ApplySelectedSourceChannel();
                         published = true;
 
                         void VerifyPublishedSource()
                         {
-                            VerifyOpenTarget(checkCancellation: !cachedPixelsCommitted);
+                            VerifyOpenTarget(checkCancellation: !packedPixelsCommitted);
                             if (!view.IsCurrentImageRevision(revision + 1) || view.ContentVersion != contentVersion + 1
                                 || !ReferenceEquals(view.ViewBitmapSource, source))
                                 throw new OperationCanceledException("The target image changed during source publication.", cancellationToken);

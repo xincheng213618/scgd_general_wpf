@@ -194,8 +194,41 @@ namespace ColorVision.ImageEditor
         }
 
         public ImageView(AlgorithmRuntime algorithmRuntime)
+            : this(algorithmRuntime, isFileViewer: false) { }
+
+        /// <summary>Standalone file viewers can wait until first use to load optional component data.</summary>
+        public bool IsFileViewer { get; }
+
+        /// <summary>Open directly into the canvas. The normal toolbars follow the first file's presentation.</summary>
+        public static ImageView CreateForFile(string filePath)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+            var view = new ImageView(ImageAlgorithmPlatform.Runtime, isFileViewer: true);
+            try
+            {
+                if (!view.TryOpenImage(filePath))
+                    throw new NotSupportedException(string.Format(Properties.Resources.ImageView_UnsupportedImageFormat, Path.GetExtension(filePath)));
+                _ = view.ShowFileToolbarsAsync();
+                return view;
+            }
+            catch
+            {
+                view.Dispose();
+                throw;
+            }
+        }
+
+        private async Task ShowFileToolbarsAsync()
+        {
+            await ImageOpenCompletion.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            // Let rendering run first, but install commands before the next input or template query.
+            _ = Dispatcher.InvokeAsync(() => IEditorToolFactory.EnsureFileTools(), DispatcherPriority.Loaded);
+        }
+
+        private ImageView(AlgorithmRuntime algorithmRuntime, bool isFileViewer)
         {
             _algorithmRuntime = algorithmRuntime ?? throw new ArgumentNullException(nameof(algorithmRuntime));
+            IsFileViewer = isFileViewer;
             _document = new ImageDocument(Dispatcher);
             _document.CapabilityRetired += retirementVersion =>
             {

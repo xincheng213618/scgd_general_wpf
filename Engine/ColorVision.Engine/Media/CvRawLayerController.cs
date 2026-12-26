@@ -144,6 +144,11 @@ namespace ColorVision.Engine.Media
             => (((long)width * bitsPerPixel + 31) / 32) * 4 * height;
 
         internal static bool TryGetStreamedRawFormat(CVCIEFile image, out PixelFormat format)
+            => TryGetPackedRawFormat(image, out format)
+                && image.Cols <= MediaHelper.RawDisplayStagingBytes / (format.BitsPerPixel / 8)
+                && EditableBitmapCopy.ShouldCopyInBackground(image.Cols, image.Rows, format.BitsPerPixel);
+
+        internal static bool TryGetPackedRawFormat(CVCIEFile image, out PixelFormat format)
         {
             format = (image.Channels, image.Bpp) switch
             {
@@ -155,10 +160,8 @@ namespace ColorVision.Engine.Media
             };
             if (format == default || image.Rows <= 0 || image.Cols <= 0) return false;
             int bytesPerPixel = format.BitsPerPixel / 8;
-            return image.Cols <= MediaHelper.RawDisplayStagingBytes / bytesPerPixel
-                && (long)image.Rows * image.Cols <= Array.MaxLength / bytesPerPixel
-                && GetDisplayBitmapBytes(image.Cols, image.Rows, format.BitsPerPixel) <= int.MaxValue
-                && EditableBitmapCopy.ShouldCopyInBackground(image.Cols, image.Rows, format.BitsPerPixel);
+            return (long)image.Rows * image.Cols <= Array.MaxLength / bytesPerPixel
+                && GetDisplayBitmapBytes(image.Cols, image.Rows, format.BitsPerPixel) <= int.MaxValue;
         }
 
         internal static CvcieDisplaySource LoadSourceForDisplay(string filePath, out bool usesLuminance, out WriteableBitmap? bitmap,

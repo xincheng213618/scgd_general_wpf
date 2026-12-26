@@ -8,6 +8,7 @@ using System;
 using System.ComponentModel;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Threading.Tasks;
 using System.Windows;
 
 namespace ColorVision.Engine.Impl.SolutionImpl
@@ -25,25 +26,41 @@ namespace ColorVision.Engine.Impl.SolutionImpl
                 Application application = Application.Current
                     ?? throw new InvalidOperationException("The WPF application is not initialized.");
                 Window? owner = application.GetActiveWindow();
-                imageView = new();
+                imageView = ImageView.CreateForFile(filePath);
                 Window window = new() { Title = filePath, Content = imageView };
                 if (owner != null && !ReferenceEquals(owner, window))
                     window.Owner = owner;
 
-                imageView.OpenImage(filePath);
-                imageView.ImageShow.ImageInitialized += (s, e) =>
+                imageView.ImageShow.ImageInitialized += (s, e) => UpdateTitle();
+                UpdateTitle();
+                void UpdateTitle()
                 {
-                    window.Title = $"{imageView.Config.FilePath} - {imageView.ImageShow.Source.Width}x{imageView.ImageShow.Source.Height} {imageView.Config.GetProperties<int>("Channel")}";
-                };
+                    if (imageView.ImageShow.Source is { } source)
+                        window.Title = $"{imageView.Config.FilePath} - {source.Width}x{source.Height} {imageView.Config.GetProperties<int>("Channel")}";
+                }
                 window.Closed += (_, _) => imageView.Dispose();
                 window.ApplyCaption();
                 window.Show();
+                _ = ObserveFirstOpenAsync(window, imageView, filePath);
                 return new FileOpenRouteResult(true, true);
             }
             catch (Exception ex)
             {
                 imageView?.Dispose();
                 return new FileOpenRouteResult(true, false, $"打开图像文件失败：{ex.Message}");
+            }
+        }
+
+        private static async Task ObserveFirstOpenAsync(Window window, ImageView view, string path)
+        {
+            Task opening = view.ImageOpenCompletion;
+            try { await opening; }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                // A failed first decode leaves the viewer available to open a different image.
+                if (window.IsLoaded && ReferenceEquals(opening, view.ImageOpenCompletion))
+                    window.Title = $"{EngineLocalization.Get("打开图像文件失败")} · {error.Message} — {path}";
             }
         }
     }

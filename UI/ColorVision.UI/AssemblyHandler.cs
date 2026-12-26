@@ -49,7 +49,9 @@ namespace ColorVision.UI
         };
 
         private volatile Assembly[]? _assemblies;
-        private readonly HashSet<Assembly> _registeredAssemblies = new();
+        // Writers publish under _assembliesLock. AssemblyLoad can run inside GetTypes on another
+        // thread while discovery holds that lock, so the diagnostic callback needs a lock-free read.
+        private volatile Assembly[] _registeredAssemblies = [];
         private ConcurrentDictionary<Assembly, IReadOnlyList<Type>> _assemblyTypeCache = new();
         private ConcurrentDictionary<Assembly, IReadOnlyList<Type>> _partialTypeCache = new();
         private long _discoveryVersion;
@@ -94,11 +96,7 @@ namespace ColorVision.UI
         {
             try
             {
-                lock (_assembliesLock)
-                {
-                    if (_registeredAssemblies.Contains(assembly))
-                        return;
-                }
+                if (_registeredAssemblies.Contains(assembly)) return;
 
                 string? name = assembly.GetName().Name;
                 if (!IsCustomAssembly(name, assembly) || !TryGetAssemblyLocation(assembly, out string? location))
@@ -132,7 +130,7 @@ namespace ColorVision.UI
                 if (_catalogOwnsRegistration)
                     throw new InvalidOperationException("This discovery service already has a host catalog.");
                 _catalogOwnsRegistration = true;
-                _registeredAssemblies.Clear();
+                _registeredAssemblies = [];
                 invalidate = _assemblies != null;
                 if (invalidate)
                 {
@@ -175,7 +173,7 @@ namespace ColorVision.UI
                     _assemblies = _assemblies.Append(assembly).ToArray();
                     changed = true;
                 }
-                _registeredAssemblies.Add(assembly);
+                _registeredAssemblies = [.. _registeredAssemblies, assembly];
                 Volatile.Write(ref _implementationTypeCache, new());
                 if (changed) Interlocked.Increment(ref _discoveryVersion);
             }

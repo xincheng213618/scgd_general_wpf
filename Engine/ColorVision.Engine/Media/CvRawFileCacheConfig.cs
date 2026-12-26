@@ -43,6 +43,12 @@ namespace ColorVision.Engine.Media
             }
         }
 
+        public void Apply()
+        {
+            CVFileReadCache.MaximumEntries = MaximumEntries;
+            CVFileReadCache.IsEnabled = IsEnabled;
+        }
+
         public static void SaveCurrent()
         {
             ConfigService.Instance.Save<CvRawFileCacheConfig>();
@@ -53,8 +59,7 @@ namespace ColorVision.Engine.Media
     {
         public override Task InitializeAsync()
         {
-            CVFileReadCache.MaximumEntries = CvRawFileCacheConfig.Current.MaximumEntries;
-            CVFileReadCache.IsEnabled = CvRawFileCacheConfig.Current.IsEnabled;
+            CvRawFileCacheConfig.Current.Apply();
             return Task.CompletedTask;
         }
     }

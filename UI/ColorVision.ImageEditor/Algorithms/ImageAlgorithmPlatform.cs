@@ -1,5 +1,7 @@
 using ColorVision.Algorithms;
+using log4net;
 using System;
+using System.Threading.Tasks;
 
 namespace ColorVision.ImageEditor.Algorithms
 {
@@ -8,6 +10,17 @@ namespace ColorVision.ImageEditor.Algorithms
         private static readonly Lazy<AlgorithmRuntime> RuntimeInstance = new(CreateRuntime);
 
         public static AlgorithmRuntime Runtime => RuntimeInstance.Value;
+
+        /// <summary>Overlap catalog construction with host startup without creating editor controls.</summary>
+        public static Task PrepareAsync() => Task.Run(() =>
+        {
+            try { _ = Runtime; }
+            catch (Exception ex)
+            {
+                // The same Lazy still reports the original failure when an editor requests the runtime.
+                LogManager.GetLogger(typeof(ImageAlgorithmPlatform)).Warn("Could not prepare the default image algorithm runtime.", ex);
+            }
+        });
 
         public static AlgorithmCatalog Catalog => (AlgorithmCatalog)Runtime.Catalog;
 

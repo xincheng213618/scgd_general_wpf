@@ -11,6 +11,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace ColorVision.Engine.Media
 {
@@ -45,16 +46,33 @@ namespace ColorVision.Engine.Media
             bool populating = false;
             bool saving = false;
 
-            imageView.Dispatcher.BeginInvoke(() =>
+            imageView.Dispatcher.BeginInvoke(async () =>
             {
-                if (!GetIsTemplateSelectorEnabled(imageView) || imageView.EditorContext.ProcessingContext.IsDisposed)
+                if (!CanAttach()) return;
+                if (imageView.IsFileViewer)
                 {
-                    return;
+                    await imageView.ImageOpenCompletion.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+                    await Dispatcher.Yield(DispatcherPriority.Background);
+                    if (!CanAttach()) return;
                 }
 
                 EnsurePoiTemplateUi();
-                LoadTemplates(++loadVersion);
+                if (imageView.IsFileViewer)
+                {
+                    // Just viewing an image, running an algorithm or exporting CSV needs no template store.
+                    UpdateSelection(redraw: false);
+                    poiTemplateComboBox!.DropDownOpened += LoadOnFirstUse;
+                    poiTemplateComboBox.GotKeyboardFocus += LoadOnFirstUse;
+                }
+                else LoadTemplates(++loadVersion);
             });
+
+            bool CanAttach() => GetIsTemplateSelectorEnabled(imageView) && !imageView.EditorContext.ProcessingContext.IsDisposed;
+
+            void LoadOnFirstUse(object? sender, EventArgs args)
+            {
+                if (!populating && CanAttach()) LoadTemplates(++loadVersion);
+            }
 
             void EnsurePoiTemplateUi()
             {
@@ -76,6 +94,7 @@ namespace ColorVision.Engine.Media
                     HorizontalAlignment = HorizontalAlignment.Left,
                     DisplayMemberPath = "Key",
                     SelectedValuePath = "Value",
+                    ItemsSource = new CompositeCollection { new TemplateModel<PoiParam>("Empty", new PoiParam { Id = -1 }) },
                     IsSynchronizedWithCurrentItem = false,
                     Style = Application.Current.TryFindResource("ComboBox.Small") as Style
                 };
@@ -186,12 +205,11 @@ namespace ColorVision.Engine.Media
                     populating = true;
                     var template = new TemplatePoi(storage);
                     template.Load();
+                    poiTemplateComboBox.DropDownOpened -= LoadOnFirstUse;
+                    poiTemplateComboBox.GotKeyboardFocus -= LoadOnFirstUse;
                     // Keep Empty per view. CollectionContainer follows the shared list via WPF weak events.
-                    poiTemplateComboBox.ItemsSource ??= new CompositeCollection
-                    {
-                        new TemplateModel<PoiParam>("Empty", new PoiParam { Id = -1 }),
-                        new CollectionContainer { Collection = TemplatePoi.Params }
-                    };
+                    if (poiTemplateComboBox.ItemsSource is CompositeCollection { Count: 1 } items)
+                        items.Add(new CollectionContainer { Collection = TemplatePoi.Params });
                     poiTemplateComboBox.SelectedValue = TemplatePoi.Params.FirstOrDefault(x => x.Id == selectedId)?.Value;
                     poiTemplateComboBox.ToolTip = storage.IsLocal ? LocalizedText.Format($"本地模板 · {storage.Location}") : LocalizedText.Get("MySQL 模板");
                     populating = false;

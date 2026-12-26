@@ -265,9 +265,18 @@ public partial class ImageView
         try
         {
             ReleaseImageContent(opener, request);
-            ResetFileOpenMetadata(path, token);
-
-            ImageFileMetadata file = await Task.Run(() => opener.ReadFileMetadata(path), token);
+            // On a standalone first open, probing during the UI reset lets decoding start
+            // before Window.Show performs its first layout. Never wait for disk on the UI thread.
+            Task<ImageFileMetadata> ProbeAsync() => Task.Run(() => opener.ReadFileMetadata(path), token);
+            Task<ImageFileMetadata>? probe = IsFileViewer && !IsLoaded ? ProbeAsync() : null;
+            try { ResetFileOpenMetadata(path, token); }
+            catch
+            {
+                if (probe != null)
+                    await ((Task)probe).ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+                throw;
+            }
+            ImageFileMetadata file = await (probe ?? ProbeAsync());
             BitmapOpenRequests.VerifyTarget(EditorContext, path, token);
             Config.SetImageMetadata(ImageViewPropertyKeys.FileSize, file.Length, nameof(ImageView), Properties.Resources.ImageView_MetadataDesc_FileSize);
             IEditorToolFactory.ApplyImageOpenTools(opener);

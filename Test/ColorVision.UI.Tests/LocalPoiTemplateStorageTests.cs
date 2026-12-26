@@ -9,6 +9,7 @@ using SqlSugar;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -319,6 +320,54 @@ public sealed class LocalPoiTemplateStorageTests
         new PoiImageViewComponent(storage).Execute(view);
         await view.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
         return view.ToolBarAl.Items.OfType<ComboBox>().Single(x => x.Name == "PoiTemplateSelector");
+    }
+
+    [Fact]
+    public async Task StandaloneViewerCanAnalyzeBeforeTheTemplateStoreIsOpened()
+    {
+        string database = NewPath();
+        var storage = Offline(database);
+        string file = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.cvraw");
+        using var raw = RawColorCalibrationTests.CreateRaw(9, 7, 8, 3);
+        Assert.True(FileIO.CVFileUtil.WriteCIEFile(file, raw));
+        try
+        {
+            await WpfTestHost.Invoke(async () =>
+            {
+                var themes = Application.Current.Resources.MergedDictionaries;
+                var theme = new ResourceDictionary { Source = new Uri("/ColorVision.Themes;component/Themes/Theme.xaml", UriKind.Relative) };
+                var previous = TemplatePoi.Params;
+                themes.Add(theme);
+                TemplatePoi.Params = [];
+                try
+                {
+                    using var view = ImageView.CreateForFile(file);
+                    PoiImageViewComponent.SetIsTemplateSelectorEnabled(view, false);
+                    await view.ImageOpenCompletion;
+                    var selector = await AttachPoiSelectorAsync(view, storage);
+                    Assert.True(view.ImageShow.HasImage);
+                    Assert.NotNull(view.IEditorToolFactory.GetIEditorTool("AnalysisWorkbench"));
+                    Assert.Equal(-1, Assert.IsType<PoiParam>(selector.SelectedValue).Id);
+                    Assert.False(File.Exists(database));
+
+                    var template = Sample();
+                    storage.Save(template);
+                    selector.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, null, selector)
+                    {
+                        RoutedEvent = Keyboard.GotKeyboardFocusEvent
+                    });
+                    Assert.Equal(2, selector.Items.Count);
+                    Assert.Equal(template.Id, Assert.Single(TemplatePoi.Params).Id);
+                    Assert.Equal(-1, Assert.IsType<PoiParam>(selector.SelectedValue).Id);
+                }
+                finally
+                {
+                    TemplatePoi.Params = previous;
+                    themes.Remove(theme);
+                }
+            }).WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally { File.Delete(file); }
     }
 
     [Fact]

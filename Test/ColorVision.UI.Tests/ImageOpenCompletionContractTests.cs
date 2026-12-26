@@ -67,6 +67,34 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
     [Theory]
     [InlineData(".cvraw")]
     [InlineData(".cvcie")]
+    public async Task StandaloneViewerRecoversFromFailedFirstOpenWithWorkingTools(string extension)
+    {
+        string missing = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}{extension}");
+        string replacement = Path.ChangeExtension(missing, ".png");
+        try
+        {
+            await WpfTestHost.Invoke(async () =>
+            {
+                EnsureImageViewTestResources();
+                WriteEncodedImage(replacement);
+                using ImageView view = ImageView.CreateForFile(missing);
+                PoiImageViewComponent.SetIsTemplateSelectorEnabled(view, false);
+                await Assert.ThrowsAsync<FileNotFoundException>(() => view.ImageOpenCompletion);
+                Assert.NotNull(view.IEditorToolFactory.GetIEditorTool("AnalysisWorkbench"));
+
+                Assert.True(view.TryOpenImage(replacement));
+                await view.ImageOpenCompletion;
+                Assert.Equal(replacement, view.Config.FilePath);
+                Assert.Equal(2, Assert.IsType<WriteableBitmap>(view.ViewBitmapSource).PixelWidth);
+                Assert.Single(view.IEditorToolFactory.IEditorTools, tool => tool.GuidId == "AnalysisWorkbench");
+            }).WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally { File.Delete(replacement); }
+    }
+
+    [Theory]
+    [InlineData(".cvraw")]
+    [InlineData(".cvcie")]
     public async Task AlreadyCancelledCvOpenPreservesCurrentContentAndReportsCancellation(string extension)
     {
         ImageView? view = null;
