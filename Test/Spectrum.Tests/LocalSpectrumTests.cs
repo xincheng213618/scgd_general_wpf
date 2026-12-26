@@ -1266,7 +1266,7 @@ public sealed class LocalSpectrumTests
         Assert.Equal(0, native.CaptureCalls);
         native.DarkCount = 2;
         bool reset = fault is "wrong-device" or "truncated";
-        if (reset) session.ResetDark(files.Config);
+        if (reset) session.ResetDark(files.Config, session.GetDarkTable(files.Config));
         else session.Dark(new(), files.Config);
         session.Capture(new(), files.Config);
         Assert.Equal(reset ? 0 : 11, native.LastCaptureDark[0]);
@@ -1283,8 +1283,9 @@ public sealed class LocalSpectrumTests
         session.Dark(new(), files.Config);
         native.DarkValue = 80;
         session.InitAutoDark(files.Config);
+        var snapshot = session.GetDarkTable(files.Config);
         using (File.Open(files.DarkPath, FileMode.Open, FileAccess.Read, FileShare.Read))
-            Assert.Throws<InvalidOperationException>(() => session.ResetDark(files.Config));
+            Assert.Throws<InvalidOperationException>(() => session.ResetDark(files.Config, snapshot));
         session.Close();
         session.Open(files.Config);
         session.Capture(new() { IntegralTime = 99 }, files.Config);
@@ -1294,12 +1295,74 @@ public sealed class LocalSpectrumTests
     }
 
     [Fact]
+    public void DarkTableShowsPersistedTimesAndProtectsANewerCalibration()
+    {
+        using var files = new CalibrationFiles();
+        var config = files.Config;
+        config.SelfAdaptionInitDark.BeginIntegralTime = 10;
+        config.SelfAdaptionInitDark.StepTime = 15;
+        config.SelfAdaptionInitDark.StepCount = 2;
+        var native = new FakeNative { DarkSampleValue = time => time };
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore);
+        session.Open(config);
+        session.Dark(new() { IntegralTime = 37.2f, NumberOfAverage = 5 }, config);
+        session.InitAutoDark(config);
+        session.Close();
+        config.SelfAdaptionInitDark.StepTime = 100;
+        session.Open(config);
+        var snapshot = session.GetDarkTable(config);
+        Assert.Equal(37.2f, snapshot.Measured!.IntegralTime);
+        Assert.Equal(5, snapshot.Measured.NumberOfAverage);
+        var rows = snapshot.Table!.GetRows().ToArray();
+        Assert.Equal([10f, 25f, 40f], rows.Select(row => row.IntegrationTimeMs));
+        Assert.Equal([25f, 25f], rows[1].Samples.ToArray());
+
+        session.Dark(new() { IntegralTime = 37.2f, NumberOfAverage = 5 }, config);
+        Assert.Throws<InvalidOperationException>(() => session.ResetDark(config, snapshot));
+        var updated = session.GetDarkTable(config);
+        session.InitAutoDark(config);
+        Assert.Throws<InvalidOperationException>(() => session.ResetDark(config, updated));
+        Assert.NotNull(files.DarkStore.LoadMeasured(config.SN));
+        Assert.Equal(210f, files.DarkStore.Load(config.SN)!.MaximumIntegrationTimeMs);
+    }
+
+    [Fact]
+    public void DarkTableCurvesKeepPixelSamplesSeparateFromAdaptiveTimeSeries() => WpfTestHost.Invoke(() =>
+    {
+        SpectrumAdaptiveDarkTable.Capture(10, 20, 1, 1, (float time, int average, float[] buffer, out int count) =>
+        {
+            count = 2;
+            buffer[0] = time - 2;
+            buffer[1] = time + 2;
+            return 1;
+        }, out var table);
+        var measured = new SpectrumMeasuredDark(0, 20, 5, new float[] { 100, 150 });
+        var window = new ColorVision.ImageEditor.Draw.SpectrumDarkTableWindow("TEST",
+            (measured.IntegralTime, measured.NumberOfAverage, measured.Samples), table!.GetRows(), false, false);
+        try
+        {
+            var plot = Assert.IsType<ScottPlot.WPF.WpfPlot>(window.FindName("Chart")).Plot;
+            var measuredPoints = Assert.Single(plot.GetPlottables<ScottPlot.Plottables.Scatter>()).Data.GetScatterPoints();
+            Assert.Equal([(0d, 100d), (1d, 150d)], measuredPoints.Select(p => (p.X, p.Y)));
+            Assert.IsType<System.Windows.Controls.DataGrid>(window.FindName("Rows")).SelectedIndex = 2;
+            var selected = Assert.Single(plot.GetPlottables<ScottPlot.Plottables.Scatter>()).Data.GetScatterPoints();
+            Assert.Equal([28d, 32d], selected.Select(p => p.Y));
+
+            Assert.IsType<System.Windows.Controls.RadioButton>(window.FindName("TrendMode")).IsChecked = true;
+            var trends = plot.GetPlottables<ScottPlot.Plottables.Scatter>().Select(line => line.Data.GetScatterPoints()).ToArray();
+            Assert.Equal([(10d, 10d), (30d, 30d)], trends[0].Select(p => (p.X, p.Y)));
+            Assert.Equal([(10d, 12d), (30d, 32d)], trends[1].Select(p => (p.X, p.Y)));
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void ResetDarkClearsManualAndAdaptiveDataWithoutReconnectingOrChangingCalibration()
     {
         using var files = new CalibrationFiles();
         var native = new FakeNative { DarkValue = 123 };
         using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore);
-        Assert.Throws<InvalidOperationException>(() => session.ResetDark(files.Config));
+        Assert.Throws<InvalidOperationException>(() => session.GetDarkTable(files.Config));
         session.Open(files.Config);
         session.Dark(new(), files.Config);
         session.Capture(new(), files.Config);
@@ -1309,7 +1372,11 @@ public sealed class LocalSpectrumTests
         string wave = files.Config.WavelengthFile, magnitude = files.Config.MaguideFile;
         int darkCalls = native.DarkCalls;
 
-        session.ResetDark(files.Config);
+        var snapshot = session.GetDarkTable(files.Config);
+        session.ResetDark(files.Config, snapshot);
+        var cleared = session.GetDarkTable(files.Config);
+        Assert.Null(cleared.Measured);
+        Assert.Null(cleared.Table);
         session.Capture(new(), files.Config);
         Assert.All(native.LastCaptureDark, value => Assert.Equal(0, value));
         Assert.Contains("尚未建立自适应暗表", Assert.Throws<InvalidOperationException>(
@@ -1322,6 +1389,7 @@ public sealed class LocalSpectrumTests
         Assert.Equal(magnitude, files.Config.MaguideFile);
 
         session.Close();
+        Assert.Throws<InvalidOperationException>(() => session.ResetDark(files.Config, snapshot));
         session.Open(files.Config);
         session.Capture(new(), files.Config);
         Assert.All(native.LastCaptureDark, value => Assert.Equal(0, value));

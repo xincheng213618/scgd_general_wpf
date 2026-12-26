@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 
 namespace cvColorVision;
@@ -28,6 +29,13 @@ public sealed class SpectrumAdaptiveDarkTable
     internal int StoredSampleCount => samples[0].Length;
     internal float GetTime(int row) => times[row];
     internal ReadOnlySpan<float> GetSamples(int row) => samples[row];
+
+    /// <summary>Recorded integration times and valid detector samples in capture order, without interpolation.</summary>
+    public IEnumerable<(float IntegrationTimeMs, ReadOnlyMemory<float> Samples)> GetRows()
+    {
+        for (int i = 0; i < times.Length; i++)
+            yield return (times[i], samples[i]);
+    }
 
     public static int Capture(float beginIntegralTime, int stepTime, int stepCount, int numberOfAverage,
         CaptureSamples capture, out SpectrumAdaptiveDarkTable? table, CancellationToken cancellationToken = default,

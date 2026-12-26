@@ -198,6 +198,7 @@ internal sealed class LocalSpectrumSession : IDisposable
     private sealed record DarkSpectrum(float[] Samples, int? Count, float IntegralTime, int NumberOfAverage)
     {
         public static DarkSpectrum Empty() => new(new float[10000], null, 0, 0);
+        public SpectrumMeasuredDark AsMeasured(int deviceType) => new(deviceType, IntegralTime, NumberOfAverage, Samples.AsMemory(0, Count!.Value));
     }
     private DarkSpectrum measuredDark = DarkSpectrum.Empty();
     private string? darkLoadFailure;
@@ -558,9 +559,7 @@ internal sealed class LocalSpectrumSession : IDisposable
         var config = openedConfig!;
         try
         {
-            var measured = new SpectrumMeasuredDark((int)config.SpectrometerType, captured.IntegralTime, captured.NumberOfAverage,
-                captured.Samples.AsMemory(0, captured.Count!.Value));
-            DarkStore.SaveMeasured(config.SN.Trim(), measured, cancellationToken);
+            DarkStore.SaveMeasured(config.SN.Trim(), captured.AsMeasured((int)config.SpectrometerType), cancellationToken);
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -571,11 +570,29 @@ internal sealed class LocalSpectrumSession : IDisposable
         Log.Info($"本地光谱仪 {config.SN} 保存实采暗谱，积分时间={captured.IntegralTime} ms，平均={captured.NumberOfAverage}，点数={captured.Count}");
     }
 
-    public void ResetDark(ConfigSpectrum config)
+    internal sealed record DarkTableSnapshot(string SerialNumber, SpectrumMeasuredDark? Measured,
+        SpectrumAdaptiveDarkTable? Table, bool LoadFailed, bool TableLoadFailed);
+
+    internal DarkTableSnapshot GetDarkTable(ConfigSpectrum config)
+    {
+        if (!Monitor.TryEnter(gate))
+            throw new InvalidOperationException(EngineLocalization.Get("本地光谱仪正在操作，请完成或停止当前采集后再试。"));
+        try
+        {
+            EnsureOpen(config);
+            return new(openedConfig!.SN.Trim(), measuredDark.Count.HasValue ? measuredDark.AsMeasured((int)openedConfig.SpectrometerType) : null,
+                adaptiveDarkTable, darkLoadFailure != null, adaptiveDarkLoadFailed);
+        }
+        finally { Monitor.Exit(gate); }
+    }
+
+    public void ResetDark(ConfigSpectrum config, DarkTableSnapshot expected)
     {
         lock (gate)
         {
-            EnsureOpen(config);
+            // Calibration replaces the sample buffer or table. Do not clear a newer calibration after confirmation.
+            if (GetDarkTable(config) != expected)
+                throw new InvalidOperationException(EngineLocalization.Get("校零数据已更改，请重新打开暗表管理。"));
             try { DarkStore.Clear(openedConfig!.SN.Trim()); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
             {

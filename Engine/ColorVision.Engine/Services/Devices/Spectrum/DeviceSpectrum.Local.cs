@@ -4,6 +4,7 @@ using ColorVision.Engine.Messages;
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using ColorVision.Engine.Services.Devices.Spectrum.Local;
 using ColorVision.Engine.Services.Devices.Spectrum.Views;
+using ColorVision.ImageEditor.Draw;
 using Newtonsoft.Json;
 using System;
 using System.ComponentModel;
@@ -47,6 +48,9 @@ public partial class DeviceSpectrum : ILocalAutoConnect
     [Browsable(false)]
     public RelayCommand CalculateIntegrationTimeCommand { get; private set; } = null!;
 
+    [Browsable(false)]
+    public RelayCommand ManageDarkTableCommand { get; private set; } = null!;
+
     private void InitializeLocalSpectrum()
     {
         SpectrumBackend = new SpectrumBackendState(DisplayConfig.UseLocalSpectrum);
@@ -55,6 +59,7 @@ public partial class DeviceSpectrum : ILocalAutoConnect
         OpenLocalSpectrumManagerCommand = new RelayCommand(_ => OpenLocalSpectrumWindow());
         CalculateIntegrationTimeCommand = new RelayCommand(async _ => await CalculateIntegrationTimeAsync(),
             _ => !localDisposed && SpectrumBackend.IsLocalIdle);
+        ManageDarkTableCommand = new RelayCommand(async _ => await ManageDarkTableAsync(), _ => !localDisposed && SpectrumBackend.IsLocalIdle);
         LocalSpectrumFlowExecution.Register();
     }
 
@@ -67,6 +72,37 @@ public partial class DeviceSpectrum : ILocalAutoConnect
         DService?.RefreshBackendStatus();
         OnPropertyChanged(nameof(IsLocalSpectrumBackend));
         CalculateIntegrationTimeCommand.RaiseCanExecuteChanged();
+    }
+
+    private async Task ManageDarkTableAsync()
+    {
+        if (localDisposed || !SpectrumBackend.IsLocalIdle) return;
+        try
+        {
+            var snapshot = LocalSession.GetDarkTable(Config);
+            var window = new SpectrumDarkTableWindow(snapshot.SerialNumber,
+                snapshot.Measured is { } m ? (m.IntegralTime, m.NumberOfAverage, m.Samples) : null,
+                snapshot.Table?.GetRows(), snapshot.LoadFailed, snapshot.TableLoadFailed) { Owner = Application.Current.GetActiveWindow() };
+            if (window.ShowDialog() != true || localDisposed) return;
+
+            var config = SnapshotLocalConfiguration();
+            var record = RunLocalSpectrumWork("ResetDark", () =>
+            {
+                LocalSession.ResetDark(config, snapshot);
+                return null;
+            });
+            var state = await ScheduledDeviceJobHelper.GetTerminalCompletion(record);
+            if (localDisposed) return;
+            bool cleared = state == MsgRecordState.Success;
+            string message = cleared ? EngineLocalization.Get("校零数据已清空。") : record.MsgReturn?.Message ?? EngineLocalization.Get("操作失败");
+            MessageBox.Show(Application.Current.GetActiveWindow(), message, window.Title, MessageBoxButton.OK,
+                cleared ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+        catch (Exception ex)
+        {
+            log.Error(ex);
+            if (!localDisposed) MessageBox.Show(Application.Current.GetActiveWindow(), ex.Message, EngineLocalization.Get("暗表管理"), MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private async Task CalculateIntegrationTimeAsync()
@@ -279,14 +315,13 @@ public partial class DeviceSpectrum : ILocalAutoConnect
                 return new LocalSpectrumCommandResult(result, model);
             }, () => string.Equals(Code, deviceCode, StringComparison.Ordinal));
         }
-        if (eventName is not ("Open" or "InitDark" or "ResetDark" or "InitAutoDark" or "ShutterConnect" or "ShutterDisconnect" or "ShutterDoOpen" or "ShutterDoClose"))
+        if (eventName is not ("Open" or "InitDark" or "InitAutoDark" or "ShutterConnect" or "ShutterDisconnect" or "ShutterDoOpen" or "ShutterDoClose"))
             return StartLocalRecord(eventName, () => Task.FromException<object?>(new NotSupportedException($"本地光谱仪暂不支持 {eventName} 操作。")));
         return RunLocalSpectrumWork(eventName, () =>
         {
             EnsureLocalSpectrumConnected(optics, licenseSource);
             if (eventName == "Open") return null;
             if (eventName == "InitDark") LocalSession.Dark(parameters, config, optics, SpectrumBackend.LocalCancellationToken);
-            else if (eventName == "ResetDark") LocalSession.ResetDark(config);
             else if (eventName == "InitAutoDark") LocalSession.InitAutoDark(config, optics, SpectrumBackend.LocalCancellationToken);
             else if (eventName is "ShutterConnect" or "ShutterDisconnect" or "ShutterDoOpen" or "ShutterDoClose") LocalSession.ControlShutter(eventName, config, opticalScope: optics);
             return null;

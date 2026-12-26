@@ -1135,6 +1135,43 @@ namespace Spectrum
             }
         }
 
+        private async void ManageDarkTable_Click(object sender, RoutedEventArgs e)
+        {
+            if (Manager.IsBusy || continuousMeasurementTask is { IsCompleted: false })
+            {
+                MessageBox.Show(this, SpectrumResources.OperationInProgressPleaseWait);
+                return;
+            }
+
+            var token = windowLifetimeCancellation.Token;
+            SetOperationButtonsEnabled(false);
+            try
+            {
+                var snapshot = await Manager.GetDarkTableAsync(token);
+                if (!IsWindowActive(token)) return;
+                var dark = snapshot.Measured;
+                var window = new SpectrumDarkTableWindow(snapshot.SerialNumber,
+                    dark.SampleCount > 0 && dark.IntegralTime is float time && dark.Average is int average
+                        ? (time, average, dark.Values.AsMemory(0, dark.SampleCount)) : null,
+                    snapshot.Table?.GetRows(), snapshot.MeasuredLoadFailed, snapshot.TableLoadFailed) { Owner = this };
+                if (window.ShowDialog() != true || !IsWindowActive(token)) return;
+                await Manager.ClearDarkTableAsync(snapshot, token);
+                if (IsWindowActive(token))
+                    MessageBox.Show(this, LocalizedText.Get("校零数据已清空。"), window.Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                log.Error("暗表管理失败", ex);
+                if (IsWindowActive(token))
+                    MessageBox.Show(this, ex.Message, LocalizedText.Get("暗表管理"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            finally
+            {
+                if (IsWindowActive(token)) SetOperationButtonsEnabled(true);
+            }
+        }
+
         private bool CanStartDarkCalibration()
         {
             if (Manager.IsDeviceBusy || continuousMeasurementTask is { IsCompleted: false })

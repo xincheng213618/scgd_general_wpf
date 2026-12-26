@@ -3,8 +3,8 @@ knowledge_id: "plugins.spectrum"
 knowledge_type: "topic"
 status: "current"
 summary: "Spectrum 连接与测量、标定回退、滤轮孔位、EQE 和暗谱来源、蓝光比新旧口径、跨库校正保护、混合 CSV 及 ZIP 和 cvxp 发布。"
-aliases: ["SpectrumMeasurementRequest","SpectrumCalibrationState","SpectrumMeasurementIdentity","SpectrumMeasurementSession","BlueRatioVersion","蓝光比","HoleMapping","孔位映射","编辑滤光轮配置","Spectrum 如何校准和发布","光谱测量结果不一致","Spectrum","Spectrum.bat","SpectrometerManager","SpectrumMeasurementResult","ViewResultManagerConfig","ViewResultSpectrum","SpectrumMeasurementProfile","光谱仪软件","连接光谱仪","单次测试","IsCalibrationReady","设备序列号未知，无法保存标定配置"]
-code_paths: ["Plugins/Spectrum","UI/ColorVision.ImageEditor/Draw/Plot/SpectrumPlotSeries.cs","Scripts/Spectrum.bat","Scripts/build_spectrum.py"]
+aliases: ["暗表管理","SpectrumMeasurementRequest","SpectrumCalibrationState","SpectrumMeasurementIdentity","SpectrumMeasurementSession","BlueRatioVersion","蓝光比","HoleMapping","孔位映射","编辑滤光轮配置","Spectrum 如何校准和发布","光谱测量结果不一致","Spectrum","Spectrum.bat","SpectrometerManager","SpectrumMeasurementResult","ViewResultManagerConfig","ViewResultSpectrum","SpectrumMeasurementProfile","光谱仪软件","连接光谱仪","单次测试","IsCalibrationReady","设备序列号未知，无法保存标定配置"]
+code_paths: ["Plugins/Spectrum","UI/ColorVision.ImageEditor/Draw/Plot/SpectrumPlotSeries.cs","UI/ColorVision.ImageEditor/Draw/Plot/SpectrumDarkTableWindow.xaml","UI/ColorVision.ImageEditor/Draw/Plot/SpectrumDarkTableWindow.xaml.cs","Scripts/Spectrum.bat","Scripts/build_spectrum.py"]
 related: ["plugins.index","plugins.capabilities","plugins.spectrum-socket","ui.documents","operations.main-window","ui.themes"]
 ---
 
@@ -103,6 +103,8 @@ Windows build 22000 或更高版本固定尝试将菜单与原生最小化、最
 | EQE | 已启用 EQE；确认本次电压、电流来自手工配置还是源表采集，且与被测样品一致 |
 
 独立版与主程序本地光谱仪共用 `%LOCALAPPDATA%\ColorVision\Spectrometer\<SN>.dat`，切换后重新连接即可加载。单次校零和测量成功的自动校零更新实采暗谱。自适应校零在遮光前检查步进、平均次数和首末积分时间，光路恢复且整表保存成功后才更新暗表。两项分别保存，查表结果不会写回实采暗谱。无法读取设备 SN 时，单次校零仅在本次连接中有效，自适应校零无法建表。
+
+连接空闲时，打开 **测量参数 → 暗表管理**。两端共用 `SpectrumDarkTableWindow`，可查看本次连接加载的实采暗谱、各档暗谱和积分时间趋势。选中暗表行后，点数相同可叠加实采暗谱。查看不会切换光路或采集。左下角 **清空校零数据** 经确认同时清空两项共享数据，勾选状态不变。没有 SN 时只清空当前连接。连接或校零数据已更新时须重新打开窗口。
 
 勾选 **使用自适应暗表** 时必须使用暗表。缺表、加载失败、采样点数不符或实际积分时间越界时停止测量并提示。未勾选时也优先查表，无法使用时回退到有效的实采暗谱。界面、Socket 和定时任务遵循相同的[扣暗规则](../../engine-components/spectrum-device.md#快门与校零)。执行校零不会改变勾选状态。
 

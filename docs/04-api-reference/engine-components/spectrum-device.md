@@ -3,8 +3,8 @@ knowledge_id: "engine.spectrum-device"
 knowledge_type: "topic"
 status: "current"
 summary: "主程序物理光谱仪配置、本地 SDK 连接与采集窗口、本地节点及原光谱节点转发；区分本地执行、服务执行和历史结果存储。"
-aliases: ["光谱仪搜不到", "光谱仪连接方式", "光谱单次采集", "SpectrumColorMeasurement", "CaptureColorMeasurementAsync", "ConfigSpectrum", "InfoSpectrum", "GetSpectrSerialNumberAsync", "SpectrumDeviceDiscovery", "CMvSpectra", "Gaolitong", "光谱仪配置分类", "物理光谱仪管理", "PhySpectrumManager", "SpectrumLicenseUpdateService", "光谱仪联网更新许可证", "ND位置记忆", "本地ND标定切换", "光闸", "遮光", "通光", "光谱采集全黑", "快门方向检测", "使用滤色轮校零"]
-code_paths: ["Engine/ColorVision.Engine/Services/Devices/Spectrum", "UI/ColorVision.ImageEditor/Draw/Plot/SpectrumPlotSeries.cs", "Engine/ColorVision.Engine/Services/Devices/CfwPort", "Engine/ColorVision.Engine/Services/PhySpectrums", "Engine/ColorVision.Engine/Services/PhyCameras/Licenses/LicenseManagerWindow.xaml.cs"]
+aliases: ["暗表管理", "光谱仪搜不到", "光谱仪连接方式", "光谱单次采集", "SpectrumColorMeasurement", "CaptureColorMeasurementAsync", "ConfigSpectrum", "InfoSpectrum", "GetSpectrSerialNumberAsync", "SpectrumDeviceDiscovery", "CMvSpectra", "Gaolitong", "光谱仪配置分类", "物理光谱仪管理", "PhySpectrumManager", "SpectrumLicenseUpdateService", "光谱仪联网更新许可证", "ND位置记忆", "本地ND标定切换", "光闸", "遮光", "通光", "光谱采集全黑", "快门方向检测", "使用滤色轮校零"]
+code_paths: ["Engine/ColorVision.Engine/Services/Devices/Spectrum", "UI/ColorVision.ImageEditor/Draw/Plot/SpectrumPlotSeries.cs", "UI/ColorVision.ImageEditor/Draw/Plot/SpectrumDarkTableWindow.xaml", "UI/ColorVision.ImageEditor/Draw/Plot/SpectrumDarkTableWindow.xaml.cs", "Engine/ColorVision.Engine/Services/Devices/CfwPort", "Engine/ColorVision.Engine/Services/PhySpectrums", "Engine/ColorVision.Engine/Services/PhyCameras/Licenses/LicenseManagerWindow.xaml.cs"]
 related: ["engine.devices", "engine.native-bindings", "ui.property-grid", "plugins.spectrum"]
 ---
 
@@ -32,7 +32,7 @@ IP 前的**曝光状态**列按列表显示精度提示信号水平。默认 IP 
 
 本地连接空闲时，确认通光后点积分时间右侧的 **A**，按当前光路计算一次并回填同步换算前的时间。该操作不切 ND、不校零、不正式采集或写记录。齿轮打开**采集参数**。本地和服务面板的**自动积分**勾选框仍控制测量时自曝。平均次数默认和最小值均为 1。
 
-本地窗口支持单次和连续采集、手动和自适应校零、重置校零、校正组和结果导出。关窗保留连接。卡片和窗口仅连续采集时显示停止按钮，断开也可停止单次操作。窗口和流程共用 `CM_Emission_GetAutoTimeCancelable`，在 SDK 调用间检查停止请求。当前采样返回后才释放设备，期间不接受新连接或测量。停止后不再校零或开始正式采集，已完成的结果仍保存展示。
+本地窗口支持单次和连续采集、手动和自适应校零、暗表管理、校正组和结果导出。关窗保留连接。仅连续采集显示停止按钮，断开也可停止单次操作。窗口和流程共用 `CM_Emission_GetAutoTimeCancelable`，在 SDK 调用间检查停止请求。当前采样返回前不释放设备、不接受新连接或测量。停止后跳过后续校零和采集，已完成的结果仍保存展示。
 
 连接后核对实际 SN，拒绝误连。修改连接类型、SN 或串口须关闭重开。导入的许可证写入应用 `license` 目录，SDK 也可用已有 LIC 文件，客户端按配置库记录判断到期。相对校正路径以应用目录解析，采集前验证波长和幅度文件。校正组修改下次采集生效，无需重启服务。
 
@@ -122,11 +122,11 @@ ND 采集按确认的 ND 孔位和标定分组的 `NDHoleIndex` 加载波长、�
 
 仅自动积分时沿用当前光路，测量前点 **通光**。手动校零和自适应校零初始化采暗后恢复通光，读暗表不动快门。发送前清旧回执，兼容分段与大小写。回执超时及到位等待各用配置延时，非正值取 1000 ms。反向回执、超时或通信异常均停止采集。遮光或校零失败仍尝试恢复通光，恢复失败提示检查光路。
 
-本地单次、连续、EQE 和流程测量都按实际积分时间选暗谱，逐点扣一次后计算亮度或光通量。SDK 将负值置零，遮光不足会导致偏小。校零、测量和重置均保留勾选状态。
+本地单次、连续、EQE 和流程测量按实际积分时间选暗谱，逐点扣一次后计算亮度或光通量。SDK 将负值置零，遮光不足会导致偏小。校零、测量和清空均保留勾选状态。
 
-**单次校零** 和 **自动校零** 更新同一条实采暗谱。单次校零须采暗并恢复光路，自动校零还须完成测量。失败或取消保留旧值。即使本次扣暗使用暗表，也只保存真正采到的暗谱。旧流程同时勾选自动校零和自适应时，仍不额外采暗。
+**单次校零** 和 **自动校零** 共用一条实采暗谱。采暗并恢复光路后更新，自动校零还须完成测量。失败或取消保留旧值。查表不覆盖实采暗谱。旧流程同时勾选自动校零和自适应时不额外采暗。
 
-遮光后点 **自适应校零** 按钮，按多个积分时间建表。步数、间隔和平均次数均至少为 1，首末积分时间须在原生支持范围内并覆盖实际测量时长。采齐含首末点的整张表、恢复光路并保存成功后才替换旧表。普通校零不会建表。
+遮光后点 **自适应校零** 建表。步数、间隔和平均次数至少为 1，积分范围须在原生支持范围内并覆盖实际测量时长。采齐首末点及中间各档、恢复光路并保存成功才替换旧表。普通校零不建表。
 
 勾选 **自适应暗校正**（设备卡上的 **自适应校零**）时，测量只能使用自适应暗表。未建表、文件损坏、采样点数不符或实际积分时间越界时停止并提示，已有实采暗谱也不会回退。越界提示给出自动积分和同步换算后的实际时长及暗表上下限，可调整积分时间或扩大建表范围后重新校零。
 
@@ -138,7 +138,7 @@ ND 采集按确认的 ND 孔位和标定分组的 `NDHoleIndex` 加载波长、�
 
 本地光谱仪与[独立 Spectrum](../plugins/standard-plugins/spectrum.md) 共用 `%LOCALAPPDATA%\ColorVision\Spectrometer\<SN>.dat`。同一 Windows 用户下，一端校零成功后，另一端重新连接同一设备即可加载。实采暗谱还须匹配设备类型。保存一项会保留另一项。程序只读取该目录下的 `CVDARK` 文件。服务的 `cfg\dark.nh` 独立。
 
-设备空闲时点 **重置** 会同时清空共享文件中的实采暗谱和暗表，保留连接、勾选状态、光路、历史结果和标定文件。勾选自动校零时下次测量仍会采暗，勾选自适应时须重新建表。
+本地连接空闲时，从设备卡或本地窗口打开 **暗表管理**，查看实采积分、平均次数和暗表范围。选行查看逐像素 AD，点数相同可叠加实采暗谱。**积分时间趋势** 只绘制暗表各档的平均和峰值 AD。左下角 **清空校零数据** 经确认清空实采暗谱和暗表，保留连接、光路、历史和标定。自动校零下次仍会采暗，自适应须重新建表。
 
 本地采集的平滑算法在 **修改配置 → 采集参数** 设置：`GetDataConfig.SmoothingMethod` 默认为 `Mean=0`（均值滤波），`SavitzkyGolay=1` 使用优化后的二阶 SG。缺少此字段的旧配置仍为均值，原有 `FilterBW` 数值原样保留；均值宽度小于等于 2 时沿用 5 点、偶数窗口和零填充保持原样。SG 使用原始采样索引的缓存卷积核，宽度必须为 3～2047 的奇数且不超过实际点数，非法值拒绝采集。它沿用零填充，可能出现负旁瓣和边缘过冲，目前只有合成数据验证。算法选择在每次本地普通、同步频率或 EQE 采集前应用于同一原生句柄，切回均值不会沿用 SG。远程服务不使用此选项。
 

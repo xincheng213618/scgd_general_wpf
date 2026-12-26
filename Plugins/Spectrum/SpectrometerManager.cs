@@ -773,6 +773,31 @@ namespace Spectrum
 
         private SpectrumAdaptiveDarkStore AdaptiveDarkStore => adaptiveDarkStore ??= new();
 
+        private string? GetDarkTableSerialNumber()
+        {
+            if (!IsConnected || Handle == IntPtr.Zero) throw new InvalidOperationException(SpectrumResources.未连接);
+            if (IsMeasurementActive) throw new InvalidOperationException(SpectrumResources.OperationInProgressPleaseWait);
+            return IsKnownSerialNumber(SerialNumber) ? SerialNumber : null;
+        }
+
+        internal async Task<SpectrumMeasurementSession.DarkTableSnapshot> GetDarkTableAsync(CancellationToken cancellationToken)
+        {
+            var operation = await TryRunExclusiveAsync(
+                _ => Task.FromResult(Session.GetDarkTable(GetDarkTableSerialNumber())), cancellationToken).ConfigureAwait(false);
+            return operation.Result ?? throw new InvalidOperationException(SpectrumResources.OperationInProgressPleaseWait);
+        }
+
+        internal async Task ClearDarkTableAsync(SpectrumMeasurementSession.DarkTableSnapshot expected, CancellationToken cancellationToken)
+        {
+            var operation = await TryRunExclusiveAsync(token => Task.Run(() =>
+            {
+                Session.ClearDarkTable(GetDarkTableSerialNumber(), expected, AdaptiveDarkStore);
+                log.Info($"已清空光谱仪 {SerialNumber} 的实采暗谱和自适应暗表。");
+                return true;
+            }, token), cancellationToken).ConfigureAwait(false);
+            if (!operation.Entered) throw new InvalidOperationException(SpectrumResources.OperationInProgressPleaseWait);
+        }
+
         private void RestoreDarkForSerialNumber()
         {
             string serialNumber = SerialNumber;

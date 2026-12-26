@@ -90,7 +90,6 @@ public partial class LocalSpectrumWindow : Window
             Message.Text = state == MsgRecordState.Success
                 ? LocalizedText.Get(command switch
                 {
-                    "ResetDark" => "校零数据已重置，请重新采集。",
                     "ShutterDoClose" => "遮光指令已完成。",
                     "ShutterDoOpen" => "通光指令已完成。",
                     _ => "操作完成"

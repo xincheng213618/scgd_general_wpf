@@ -141,7 +141,7 @@
                                     </Style>
                                 </TextBlock.Style>
                             </TextBlock>
-                            <DockPanel>
+                            <WrapPanel>
                                 <Button x:Name="btn_oneInitDark" Margin="2" Click="Button_Click_Init_Dark" Content="{x:Static properties:Resources.SingleZeroCalibration}" />
                                 <!--  半透明遮罩层  -->
                                 <Rectangle x:Name="Overlay" Fill="#7F000000" Visibility="Collapsed" />
@@ -156,10 +156,9 @@
                                         ContentTemplate="{x:Null}" Command="{Binding SelfAdaptionInitDarkSettingCommand}" ToolTip="{x:Static properties:Resources.AdaptiveZeroCalibration}">
                                     <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}"/>
                                 </Button>
-                                <Button x:Name="btn_resetDark" Margin="2" HorizontalAlignment="Left" Click="Button_Click_Reset_Dark" Content="{display:EngineLang Key='重置'}"
-                                        ToolTip="{display:EngineLang Key='清除此光谱仪保存的实采暗谱和自适应暗表，保留勾选状态。'}"
+                                <Button Margin="2" Command="{Binding ManageDarkTableCommand}" Content="{display:EngineLang Key='暗表管理'}"
                                         Visibility="{Binding IsLocalSpectrumBackend, Converter={StaticResource bool2VisibilityConverter}}" />
-                            </DockPanel>
+                            </WrapPanel>
                         </StackPanel>
                         <StackPanel Margin="0,0,0,5" Orientation="Horizontal" Visibility="{Binding Config.IsShutterEnable, Converter={StaticResource bool2VisibilityConverter}}">
                             <Button Click="BlockLight_Click" Content="{display:EngineLang Key='遮光'}" ToolTip="{display:EngineLang Key='按光闸配置遮光。此按钮只切换光路，不执行校零。'}" />

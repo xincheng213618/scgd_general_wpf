@@ -7,6 +7,56 @@ namespace Spectrum.Tests;
 public sealed class SpectrumAdaptiveDarkStoreTests
 {
     [Fact]
+    public void PluginDarkTableUsesMeasuredSamplesAndClearsBothSourcesOnlyAfterSaving()
+    {
+        using var files = new StoreFiles();
+        var store = files.Open();
+        const string serial = "test-device";
+        var session = new SpectrumMeasurementSession
+        {
+            MeasuredDark = new([8, 12, 0, 0], 2, "Zero", 37.2f, 5),
+            AdaptiveDarkTable = CaptureTable(4),
+            Dark = new([19, -19], 2, "Adaptive", 15, 1)
+        };
+        store.SaveMeasured(serial, new(0, 37.2f, 5, new float[] { 8, 12 }));
+        store.Save(serial, session.AdaptiveDarkTable);
+        var snapshot = session.GetDarkTable(serial);
+        Assert.Equal(37.2f, snapshot.Measured.IntegralTime);
+        Assert.Equal(5, snapshot.Measured.Average);
+        Assert.Equal(2, snapshot.Measured.SampleCount);
+        Assert.Equal([10f, 20f], snapshot.Table!.GetRows().Select(row => row.IntegrationTimeMs));
+        using (File.Open(files.StoredPath(serial), FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.ThrowsAny<IOException>(() => session.ClearDarkTable(serial, snapshot, store));
+        Assert.Equal(snapshot, session.GetDarkTable(serial));
+        Assert.Equal(15, session.Dark.IntegralTime);
+
+        session.ClearDarkTable(serial, snapshot, store);
+        Assert.Null(store.LoadMeasured(serial));
+        Assert.Null(store.Load(serial));
+        Assert.Null(session.AdaptiveDarkTable);
+        Assert.Null(session.MeasuredDark.KnownDarkCount);
+        Assert.Null(session.Dark.KnownDarkCount);
+        Assert.All(session.Dark.Values, value => Assert.Equal(0, value));
+    }
+
+    [Fact]
+    public void PluginClearRejectsReconnectedOrRecalibratedDevicesAndKeepsAnonymousDataOffDisk()
+    {
+        using var files = new StoreFiles();
+        var store = files.Open();
+        var session = new SpectrumMeasurementSession { MeasuredDark = new([3], 1, "Zero", 10, 1) };
+        var snapshot = session.GetDarkTable(null);
+        var reconnected = new SpectrumMeasurementSession { MeasuredDark = session.MeasuredDark };
+        Assert.Throws<InvalidOperationException>(() => reconnected.ClearDarkTable(null, snapshot, store));
+        session.MeasuredDark = new([4], 1, "Zero", 10, 1);
+        Assert.Throws<InvalidOperationException>(() => session.ClearDarkTable(null, snapshot, store));
+        Assert.Equal(4, session.MeasuredDark.Values[0]);
+        session.ClearDarkTable(null, session.GetDarkTable(null), store);
+        Assert.Null(session.MeasuredDark.KnownDarkCount);
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(files.StoredPath("Unknown"))!));
+    }
+
+    [Fact]
     public void MeasuredAndAdaptiveUpdates_PreserveTheOtherCalibrationForTheSameSerial()
     {
         using var files = new StoreFiles();

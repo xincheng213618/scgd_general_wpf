@@ -1,0 +1,74 @@
+<Window x:Class="ColorVision.ImageEditor.Draw.SpectrumDarkTableWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:display="clr-namespace:ColorVision.ImageEditor"
+        xmlns:plot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
+        Title="{display:DisplayText Key='暗表管理'}" WindowStartupLocation="CenterOwner"
+        Width="1020" Height="600" MinWidth="870" MinHeight="450" ShowInTaskbar="False"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}">
+    <DockPanel Margin="18,16">
+        <Border DockPanel.Dock="Top" Background="{DynamicResource SecondaryRegionBrush}" CornerRadius="6"
+                Padding="16,12" Margin="0,0,0,16">
+            <UniformGrid Columns="2">
+                <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="{display:DisplayText Key='实采暗谱'}" Foreground="{DynamicResource SecondaryTextBrush}" />
+                    <TextBlock x:Name="Measured" FontSize="15" FontWeight="SemiBold" Margin="0,4,0,0" TextWrapping="Wrap" />
+                </StackPanel>
+                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,0,0,0" Padding="18,0,0,0">
+                    <StackPanel>
+                        <TextBlock Text="{display:DisplayText Key='自适应暗表'}" Foreground="{DynamicResource SecondaryTextBrush}" />
+                        <TextBlock x:Name="Adaptive" FontSize="15" FontWeight="SemiBold" Margin="0,4,0,0" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+        </Border>
+        <DockPanel DockPanel.Dock="Bottom" LastChildFill="False">
+            <Button x:Name="ClearButton" Content="{display:DisplayText Key='清空校零数据…'}" Padding="12,5"
+                    ToolTip="{display:DisplayText Key='清除此光谱仪保存的实采暗谱和自适应暗表，保留勾选状态。'}"
+                    Click="Clear_Click" />
+            <Button DockPanel.Dock="Right" Content="{display:DisplayText Key='关闭'}" IsCancel="True" MinWidth="86" Padding="12,5" />
+        </DockPanel>
+        <Grid x:Name="ContentArea" Margin="0,0,0,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="345" MinWidth="310" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" MinWidth="460" />
+            </Grid.ColumnDefinitions>
+            <DataGrid x:Name="Rows" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
+                      Style="{DynamicResource DataGrid.Small}" RowHeight="29" ColumnHeaderHeight="32"
+                      CanUserAddRows="False" CanUserResizeRows="False" CanUserReorderColumns="False" CanUserSortColumns="False"
+                      GridLinesVisibility="None" SelectionMode="Single" SelectionChanged="RowChanged">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="{display:DisplayText Key='来源'}" Binding="{Binding Source}" Width="*" />
+                    <DataGridTextColumn Header="{display:DisplayText Key='积分 (ms)'}" Binding="{Binding Time}" Width="1.18*" />
+                    <DataGridTextColumn Header="{display:DisplayText Key='平均 AD'}" Binding="{Binding Mean, StringFormat={}{0:0.##}}" Width="*" />
+                    <DataGridTextColumn Header="{display:DisplayText Key='峰值 AD'}" Binding="{Binding Peak, StringFormat={}{0:0.##}}" Width="*" />
+                </DataGrid.Columns>
+            </DataGrid>
+            <GridSplitter x:Name="Splitter" Grid.Column="1" Width="6" HorizontalAlignment="Center" Background="Transparent" />
+            <DockPanel x:Name="PlotPanel" Grid.Column="2">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                    <Button DockPanel.Dock="Right" Padding="10,4" Click="Fit_Click" Content="{display:DisplayText Key='适应窗口'}" />
+                    <WrapPanel x:Name="Modes" VerticalAlignment="Center">
+                        <RadioButton x:Name="SpectrumMode" Content="{display:DisplayText Key='暗谱曲线'}" IsChecked="True" VerticalAlignment="Center" />
+                        <RadioButton x:Name="TrendMode" Content="{display:DisplayText Key='积分时间趋势'}" Margin="16,0,0,0" VerticalAlignment="Center" />
+                    </WrapPanel>
+                </DockPanel>
+                <TextBlock x:Name="Readout" DockPanel.Dock="Bottom" Margin="4,8,0,0" MinHeight="19" TextWrapping="Wrap"
+                           Foreground="{DynamicResource SecondaryTextBrush}" />
+                <WrapPanel DockPanel.Dock="Top" Margin="3,0,0,9" VerticalAlignment="Center">
+                    <Rectangle x:Name="PrimaryKey" Width="16" Height="3" RadiusX="1" RadiusY="1" Margin="0,0,6,0" />
+                    <TextBlock x:Name="PrimaryLabel" VerticalAlignment="Center" Margin="0,0,16,0" FontWeight="SemiBold" />
+                    <StackPanel x:Name="SecondaryLegend" Orientation="Horizontal">
+                        <Rectangle x:Name="SecondaryKey" Width="16" Height="3" RadiusX="1" RadiusY="1" Margin="0,0,6,0" />
+                        <TextBlock x:Name="PeakLabel" Text="{display:DisplayText Key='峰值 AD'}" VerticalAlignment="Center"/>
+                        <CheckBox x:Name="Overlay" VerticalAlignment="Center" Click="Overlay_Click"/>
+                    </StackPanel>
+                </WrapPanel>
+                <Border CornerRadius="4" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                    <plot:WpfPlot x:Name="Chart" MouseMove="PlotMove" MouseLeave="PlotLeave"/>
+                </Border>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</Window>
