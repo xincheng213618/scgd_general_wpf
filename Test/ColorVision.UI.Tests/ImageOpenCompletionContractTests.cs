@@ -1,9 +1,11 @@
+using ColorVision.Core;
 using ColorVision.FileIO;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Tif;
 using ColorVision.ImageEditor.Abstractions;
 using ColorVision.ImageEditor.Layers;
 using ColorVision.Engine.Media;
+using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.POI;
 using ColorVision.ImageEditor.Draw.Special;
 using System.IO;
@@ -61,6 +63,64 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
         {
             if (view != null) WpfTestHost.Invoke(view.Dispose);
             File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StandaloneRawAdoptsTheDisplayedRevisionEvenIfTheFileChangesBeforeEditorStartup(bool calibrated)
+    {
+        int width = calibrated ? 9 : 2049, height = calibrated ? 7 : 1370;
+        string path = Path.Combine(Path.GetTempPath(), $"viewer-{Guid.NewGuid():N}.cvraw");
+        bool cached = CVFileReadCache.IsEnabled;
+        IConfigService previous = ConfigService.Instance;
+        try
+        {
+            TestEnvironment.SetConfig(new ConfigHandler());
+            CVFileReadCache.IsEnabled = false;
+            using var raw = RawColorCalibrationTests.CreateRaw(width, height, 8, 3);
+            raw.Data[0] = 75;
+            Assert.True(CVFileUtil.WriteCIEFile(path, raw));
+            if (calibrated)
+            {
+                var transform = RawColorTransformV1.Create();
+                transform.InterleavedBgr = 1;
+                var snapshot = ColorCalibrationSnapshot.Create(transform, width, height, 8, raw.Exp, "viewer");
+                CameraFileTestData.WriteCalibration(path, snapshot, canReplay: true);
+            }
+            long originalLength = new FileInfo(path).Length;
+            await WpfTestHost.Invoke(async () =>
+            {
+                EnsureImageViewTestResources();
+                CvcieDisplayConfig.Current.EnableTrueColor = false;
+                using var first = await CVRawOpen.PrepareFirstRawAsync(path, CancellationToken.None);
+                Assert.NotNull(first);
+                raw.Data[0] = 140;
+                File.Delete(path);
+                Assert.True(CVFileUtil.WriteCIEFile(path, raw));
+                using ImageView view = ImageView.CreateForFile(path, first.Attach);
+                PoiImageViewComponent.SetIsTemplateSelectorEnabled(view, false);
+                await view.ImageOpenCompletion;
+                Assert.Same(first.Display, view.ViewBitmapSource);
+                Assert.Equal(originalLength, view.Config.GetProperties<long>(ImageViewPropertyKeys.FileSize));
+                Assert.Equal(calibrated, view.Config.GetProperties<bool>("HasCieMeasurements"));
+                using var original = view.AcquireImageFrame();
+                Assert.Equal(75, Marshal.ReadByte(original!.Image.pData));
+
+                Assert.True(view.RestoreOriginalImage());
+                await view.ImageOpenCompletion;
+                Assert.False(view.Config.GetProperties<bool>("HasCieMeasurements"));
+                using var replacement = view.AcquireImageFrame();
+                Assert.Equal(140, Marshal.ReadByte(replacement!.Image.pData));
+                Assert.Equal(75, Marshal.ReadByte(original.Image.pData));
+            }).WaitAsync(TimeSpan.FromSeconds(15));
+        }
+        finally
+        {
+            File.Delete(path);
+            CVFileReadCache.IsEnabled = cached;
+            TestEnvironment.SetConfig(previous);
         }
     }
 

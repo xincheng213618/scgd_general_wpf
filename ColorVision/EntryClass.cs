@@ -11,6 +11,9 @@ using System.CodeDom.Compiler;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Interop;
+using System.Windows.Media;
 
 [assembly: XmlConfigurator(ConfigFile = "log4net.config", Watch = true)]
 namespace ColorVision
@@ -38,17 +41,41 @@ namespace ColorVision
             args = WindowsApplicationRestartRegistration.CaptureAndRemoveRecoveryArguments(args);
             args = OperationsApplicationRestartController.WaitForEarlierProcessAndRemoveHandoffArguments(args);
             bool automaticRecoveryRegistered = WindowsApplicationRestartRegistration.TryRegister();
-            ProgramTimer.Start();
-            ArgumentParser.GetInstance().CommandLineArgs = args;
+            bool directImage = StartupFileOpenPolicy.IsDirectImage(args);
+            ProgramTimer.Start(collectStartupLog: !directImage);
+            bool redirectLog = Environment.CurrentDirectory.Contains("C:\\Program Files");
+            Task? viewerLog = null;
+            if (directImage)
+                viewerLog = Task.Run(() => InitializeLogging(args, automaticRecoveryRegistered, redirectLog));
+            else
+                InitializeLogging(args, automaticRecoveryRegistered, redirectLog);
+
+            // A single shell input is equivalent to a positional file. Keep all other argument lists intact.
+            string[] commandLine = directImage ? [args[^1]] : args;
+            ArgumentParser.GetInstance().CommandLineArgs = commandLine;
+            System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+            var rendering = new StartupRenderingMode(commandLine, AppContext.BaseDirectory);
+            if (directImage)
+                RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
+            else
+                rendering.Apply();
+
+            App app = new App { Rendering = rendering, ViewerLog = viewerLog };
+            if (directImage)
+                StartupRenderingMode.WarmUpViewer(app.Dispatcher);
+            app.InitializeComponent();
+            app.Run();
+        }
+
+        private static void InitializeLogging(string[] args, bool automaticRecoveryRegistered, bool redirectLog)
+        {
             log.Debug("args" + string.Join(", ", args));
             if (!automaticRecoveryRegistered)
                 log.Warn("Windows application failure restart could not be registered.");
             else if (WindowsApplicationRestartRegistration.RestartedAfterFailure)
                 log.Warn("ColorVision was restarted by Windows after an earlier application failure.");
 
-            System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
-
-            if (Environment.CurrentDirectory.Contains("C:\\Program Files"))
+            if (redirectLog)
             {
                 var fileAppender = (log4net.Appender.FileAppender)LogManager.GetRepository().GetAppenders().FirstOrDefault(a => a is log4net.Appender.FileAppender);
                 if (fileAppender != null)
@@ -57,12 +84,6 @@ namespace ColorVision
                     fileAppender.ActivateOptions();
                 }
             }
-
-            var rendering = new StartupRenderingMode(args, AppContext.BaseDirectory);
-            rendering.Apply();
-            App app = new App { Rendering = rendering };
-            app.InitializeComponent();
-            app.Run();
         }
 
     }

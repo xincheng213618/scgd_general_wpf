@@ -2,10 +2,10 @@
 using ColorVision.Common.MVVM;
 using ColorVision.Copilot.Mcp;
 using ColorVision.Core;
+using ColorVision.Engine.Impl.SolutionImpl;
 using ColorVision.Engine.Media;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Operations;
-using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.Recovery;
 using ColorVision.Themes;
@@ -71,6 +71,7 @@ namespace ColorVision
         internal Update.InterruptedApplicationUpdate? InterruptedUpdate { get; private set; }
         internal Startup.StartupSession StartupSession { get; } = new();
         internal StartupRenderingMode Rendering { get; private init; }
+        private Task? ViewerLog { get; init; }
 
         public App()
         {
@@ -182,17 +183,15 @@ namespace ColorVision
             long modulesMs = startupPhaseStopwatch.ElapsedMilliseconds;
             ConfigHandler configHandler = ConfigHandler.GetInstance();
             configHandler.IsAutoSave = false;
+            // The file viewer can overlap log setup with startup checks and loading the configuration.
+            ViewerLog?.GetAwaiter().GetResult();
             LogConfig.Instance.SetLog();
             long configurationMs = startupPhaseStopwatch.ElapsedMilliseconds;
-            // First-run config creation can itself discover modules. Only overlap the two CPU-only
-            // catalogs with the theme, never with a foreground scan of the same assemblies.
-            Task? imageTypes = null;
             if (exportFile == null && StartupFileOpenPolicy.ShouldOpenBeforeMainWindow(inputFile))
             {
-                imageTypes = AssemblyHandler.Instance.PreloadBuiltInTypesAsync(_moduleCatalog, CancellationToken.None);
-                _ = ImageAlgorithmPlatform.PrepareAsync();
-                // This route never runs the main window's initializers. Honor the user's cache budget before the first read.
-                CvRawFileCacheConfig.Current.Apply();
+                Thread.CurrentThread.CurrentUICulture = new System.Globalization.CultureInfo(LanguageConfig.Instance.UICulture);
+                _ = OpenStartupImageAsync(inputFile, configHandler);
+                return;
             }
             ThemeConfig.Instance.Apply(this);
             Thread.CurrentThread.CurrentUICulture = new System.Globalization.CultureInfo(LanguageConfig.Instance.UICulture);
@@ -224,33 +223,6 @@ namespace ColorVision
                 if (quiet || !exportResult.Succeeded)
                     Environment.Exit(exportResult.Succeeded ? 0 : 1);
                 return;
-            }
-
-            if (imageTypes != null)
-            {
-                // Initialize WPF's render channel on its owning thread while discovery is still running.
-                int tier = System.Windows.Media.RenderCapability.Tier >> 16;
-                if (traceStartup) log.Info($"Standalone image viewer WPF rendering tier={tier}.");
-                imageTypes.GetAwaiter().GetResult();
-                FileOpenRouteResult openResult = File.Exists(inputFile)
-                    ? FileProcessorFactory.GetInstance().TryOpenFileAction(inputFile)
-                    : new FileOpenRouteResult(true, false, $"文件不存在：{inputFile}");
-                if (openResult.Handled)
-                {
-                    ConfigHandler.GetInstance().IsAutoSave = true;
-                    if (openResult.Succeeded && MainWindow?.Content is ImageView viewer)
-                        _ = ReportFirstImageAsync(viewer);
-                    else ProgramTimer.StopAndReport();
-                    StartupRegistryChecker.CompleteForRecoveryRestart();
-                    if (!openResult.Succeeded)
-                    {
-                        MessageBox.Show(string.IsNullOrWhiteSpace(openResult.ErrorMessage)
-                            ? ColorVision.Properties.Resources.UnsupportedFileFormat
-                            : openResult.ErrorMessage);
-                        Environment.Exit(-1);
-                    }
-                    return;
-                }
             }
 
             string executablePath = Environment.ProcessPath
@@ -397,15 +369,34 @@ namespace ColorVision
             startWindow.Show();
         }
 
-        private static async Task ReportFirstImageAsync(ImageView viewer)
+        private async Task OpenStartupImageAsync(string path, ConfigHandler configHandler)
         {
-            // Showing the window only accepts the request. Include the first layout with pixels.
-            Task opening = viewer.ImageOpenCompletion;
-            await opening.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
-            if (!opening.IsCompletedSuccessfully) return;
-            await Dispatcher.Yield(DispatcherPriority.Loaded);
-            if (viewer.IsLoaded && ReferenceEquals(opening, viewer.ImageOpenCompletion) && viewer.ImageShow.HasImage)
-                ProgramTimer.StopAndReport();
+            try
+            {
+                // This route never runs the main window's initializers.
+                configHandler.IsAutoSave = true;
+                StartupRegistryChecker.CompleteForRecoveryRestart();
+                if (!File.Exists(path)) throw new FileNotFoundException($"文件不存在：{path}");
+                CvRawFileCacheConfig.Current.Apply();
+                // The two CPU-only catalogs can run alongside the file read and creation of the first window.
+                var types = AssemblyHandler.Instance.PreloadBuiltInTypesAsync(_moduleCatalog!, CancellationToken.None);
+                var algorithms = ImageAlgorithmPlatform.PrepareAsync();
+                await CVRawStandaloneFileProcessor.OpenAtStartupAsync(path, PrepareEditorAsync, ProgramTimer.StopAndReport);
+
+                async Task PrepareEditorAsync()
+                {
+                    ThemeConfig.Instance.Apply(this);
+                    await Task.WhenAll(types, algorithms);
+                    // Overlap graphics device startup with editor construction, after the RAW preview has rendered.
+                    if (MainWindow?.IsVisible == true && !Dispatcher.HasShutdownStarted) Rendering.Apply();
+                }
+            }
+            catch (Exception error)
+            {
+                log.Error("Standalone image viewer failed to start.", error);
+                MessageBox.Show(error.Message);
+                Environment.Exit(-1);
+            }
         }
 
         private async Task PrepareStartupModulesAsync(bool shouldLoadPlugins, IReadOnlyList<string> skipOncePluginKeys,

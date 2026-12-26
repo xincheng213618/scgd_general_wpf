@@ -49,7 +49,7 @@ related: ["delivery.prerequisites","platform.runtime","ui.configuration","ui.wiz
 2. 恢复选择后先显示启动页并准备宿主和插件；`WizardCompletionKey` 尚未完成或恢复操作要求重新配置时，接着显示[设置向导](../04-api-reference/ui-components/wizards.md)。按其步骤应用、关闭和完成契约核对测试环境；下一步可能产生安装等副作用，向导不是连接现场设备的授权。
 3. 常规启动页执行已发现的 `IInitializer`；初始化完成再打开主窗口，单项失败记录并继续，外层启动异常显示错误。主窗口首帧后完成必要初始化，再独立检查更新；首帧、必要功能就绪和离线/降级状态分别判断。完整启动分支及插件恢复契约见[运行时链路](../03-architecture/overview/runtime.md)。
 
-`StartupFileOpenPolicy` 只让 `.cvraw` / `.cvcie` 在进入主窗口前独立打开。程序读取配置后，并行准备内置模块、图像算法和 WPF 显示环境。独立窗口优先显示原图，再补齐工具栏。初次解码失败时，标题栏显示原因，仍可打开其他文件。独立打开会使用应用设置，普通 PNG、JPEG、TIFF 仍走常规启动。
+双击 `.cvraw` 或 `.cvcie` 可直接看图，普通 PNG、JPEG、TIFF 仍走常规启动。支持直接显示的 RAW 会先显示原图，滚轮可立即缩放。工具栏出现后，可在同一窗口进行分析和导出。真彩、分平面和 CVCIE 图像会等相应解码完成再显示。初次解码失败时，标题栏显示原因，仍可打开其他文件。
 
 ## 远程白屏时使用软件渲染兼容模式
 

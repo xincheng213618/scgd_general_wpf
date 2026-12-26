@@ -200,12 +200,17 @@ namespace ColorVision.ImageEditor
         public bool IsFileViewer { get; }
 
         /// <summary>Open directly into the canvas. The normal toolbars follow the first file's presentation.</summary>
-        public static ImageView CreateForFile(string filePath)
+        public static ImageView CreateForFile(string filePath) => CreateForFile(filePath, null);
+
+        /// <summary>Supply an already prepared first frame to this view's opener before starting the normal open.</summary>
+        public static ImageView CreateForFile(string filePath, Action<IImageOpen>? prepareOpener)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
             var view = new ImageView(ImageAlgorithmPlatform.Runtime, isFileViewer: true);
             try
             {
+                if (prepareOpener != null && view.FindImageOpener(filePath) is { } opener)
+                    prepareOpener(opener);
                 if (!view.TryOpenImage(filePath))
                     throw new NotSupportedException(string.Format(Properties.Resources.ImageView_UnsupportedImageFormat, Path.GetExtension(filePath)));
                 _ = view.ShowFileToolbarsAsync();

@@ -41,7 +41,9 @@ namespace ColorVision.Engine.Media
     public record class CalibratedImageCapability(EditorContext EditorContext) : IAsyncImageOpen, IImageOpenContentLifetime, IIEditorToolContextMenu, IImageContentCapability, IImageLuminanceSource
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(CVRawOpen));
-        public long? GetCachedFileLength(string filePath) => CVFileReadCache.GetCachedLength(filePath);
+        private FirstRawFrame? _initialFrame;
+        public long? GetCachedFileLength(string filePath) => _initialFrame is { } frame && frame.File.FilePath == filePath
+            ? frame.Length : CVFileReadCache.GetCachedLength(filePath);
         private LocalCameraPreview? _capturedRaw;
         private readonly object _bufferSync = new();
         private CvRawPixelBuffer _rawPixels = new();
@@ -454,8 +456,89 @@ namespace ColorVision.Engine.Media
             imageView.Config.Cleared += _bufferCleanup;
         }
 
-        private sealed record CvFileViewMetadata(CVCIEFile Header, int HeaderEnd, ColorVisionTiffParameters Parameters, ColorCalibrationSnapshot? Calibration,
+        internal sealed record CvFileViewMetadata(CVCIEFile Header, int HeaderEnd, ColorVisionTiffParameters Parameters, ColorCalibrationSnapshot? Calibration,
             CvcieAssociatedSource? AssociatedSource = null, IReadOnlyList<ImageProfileSourceOption>? ProfileSources = null);
+
+        internal sealed record FirstRawFrame(CvRawPixelBuffer Pixels, CVCIEFile File, CvFileViewMetadata Metadata, long Length, WriteableBitmap Display) : IDisposable
+        {
+            private CVRawOpen? _opener;
+
+            internal void Attach(IImageOpen opener)
+            {
+                if (opener is not CVRawOpen raw) return;
+                _opener = raw;
+                raw._initialFrame = this;
+            }
+
+            public void Dispose()
+            {
+                // If the metadata probe was cancelled, the opener never took ownership of the frame.
+                if (_opener != null && !ReferenceEquals(_opener._initialFrame, this)) return;
+                if (_opener != null) _opener._initialFrame = null;
+                File.Dispose();
+                Pixels.Clear();
+            }
+        }
+
+        // Read one consistent snapshot. The editor takes over both the editable display and its independent measurement data.
+        internal static Task<FirstRawFrame?> PrepareFirstRawAsync(string path, CancellationToken token)
+        {
+            if (!string.Equals(Path.GetExtension(path), ".cvraw", StringComparison.OrdinalIgnoreCase))
+                return Task.FromResult<FirstRawFrame?>(null);
+
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            return Task.Run<FirstRawFrame?>(async () =>
+            {
+                // Resolve the editor preference on the reader, in parallel with Window.Show().
+                if (CvcieDisplayConfig.Current.EnableTrueColor) return null;
+                CvFileViewMetadata? metadata;
+                PixelFormat format;
+                CVCIEFile file;
+                long length;
+                var pixels = new CvRawPixelBuffer();
+                using (Stream source = CVFileReadCache.OpenRead(path))
+                {
+                    length = source.Length;
+                    metadata = ReadCvFileViewMetadata(path, source);
+                    if (metadata == null || metadata.Calibration is { Channels: 3, InterleavedBgr: false }
+                        || !CvRawLayerController.TryGetPackedRawFormat(metadata.Header, out format)) return null;
+                    token.ThrowIfCancellationRequested();
+                    if (GetStreamedRange(source, metadata) is { } range)
+                    {
+                        var header = metadata.Header;
+                        var reader = CreateRawReader(source, range.Offset);
+                        var bitmap = await dispatcher.InvokeAsync(() => MediaHelper.PrepareRawDisplayAsync(reader,
+                            header.Cols, header.Rows, format, token), DispatcherPriority.Normal, token).Task.Unwrap();
+                        return new FirstRawFrame(pixels, header, metadata, length, bitmap);
+                    }
+                    file = pixels.Read(source, path);
+                }
+                var display = await dispatcher.InvokeAsync(() => MediaHelper.PreparePackedRawDisplayAsync(file, format, token),
+                    DispatcherPriority.Normal, token).Task.Unwrap();
+                return new FirstRawFrame(pixels, file, metadata, length, display);
+            }, token);
+        }
+
+        private static (long Offset, int Length, PixelFormat Format)? GetStreamedRange(Stream source, CvFileViewMetadata metadata)
+        {
+            if (metadata.Calibration is { CanReplay: true } or { Channels: 3, InterleavedBgr: false }
+                || !CvRawLayerController.TryGetStreamedRawFormat(metadata.Header, out var format)) return null;
+            int length = checked(metadata.Header.Cols * metadata.Header.Rows * (format.BitsPerPixel / 8));
+            return CvcieDiskPixels.TryGetPayloadOffset(source, metadata.Header, metadata.HeaderEnd, out long declared) is long start
+                && declared == length ? (start, length, format) : null;
+        }
+
+        private static MediaHelper.RawDisplayReader CreateRawReader(Stream snapshot, long start)
+        {
+            if (snapshot is FileStream disk) return new CvcieDiskPixels(disk.SafeFileHandle, start).ReadExactly;
+            return (destination, offset, token) =>
+            {
+                // One display writer reads the borrowed snapshot, including after cache replacement.
+                token.ThrowIfCancellationRequested();
+                snapshot.Position = checked(start + offset);
+                snapshot.ReadExactly(destination);
+            };
+        }
 
         private static CvFileViewMetadata? ReadCvFileViewMetadata(string filePath, Stream? verifiedFile = null)
         {
@@ -1144,6 +1227,10 @@ namespace ColorVision.Engine.Media
             long requestId = Interlocked.Increment(ref _latestOpenRequest);
             bool isRaw = string.Equals(Path.GetExtension(filePath), ".cvraw", StringComparison.OrdinalIgnoreCase);
             bool isCie = string.Equals(Path.GetExtension(filePath), ".cvcie", StringComparison.OrdinalIgnoreCase);
+            var first = _initialFrame;
+            _initialFrame = null;
+            if (first?.File.FilePath != requestedFilePath || !isRaw) first = null;
+            if (first != null) _rawPixels = first.Pixels;
             CvRawPixelBuffer rawPixels = _rawPixels;
             // Config.ClearProperties normally does this first. Also protect callers that invoke the opener directly.
             ReplaceMeasurementBuffer(null);
@@ -1263,45 +1350,30 @@ namespace ColorVision.Engine.Media
                     (Stream Snapshot, long Offset, int Length)? cachedRawReuse = null;
                     CvcieDisplaySource LoadRaw()
                     {
+                        if (first != null)
+                        {
+                            viewMetadata = first.Metadata;
+                            displayBitmap = first.Display;
+                            return new(first.File);
+                        }
                         Stream? source = CVFileReadCache.OpenRead(requestedFilePath);
                         try
                         {
                             viewMetadata = ReadCvFileViewMetadata(requestedFilePath, source);
-                            if (viewMetadata is { } metadata && metadata.Calibration?.CanReplay != true
-                                && metadata.Calibration is not { Channels: 3, InterleavedBgr: false }
-                                && CvRawLayerController.TryGetStreamedRawFormat(metadata.Header, out PixelFormat format))
+                            if (viewMetadata != null && GetStreamedRange(source, viewMetadata) is { } range)
                             {
-                                CVCIEFile header = metadata.Header;
-                                int pixelBytes = checked(header.Cols * header.Rows * (format.BitsPerPixel / 8));
-                                if (CvcieDiskPixels.TryGetPayloadOffset(source, header, metadata.HeaderEnd, out long declared) is long payloadStart
-                                    && declared == pixelBytes)
-                                {
-                                    bool reusesBitmap = (header.Cols, header.Rows, format) == reusableRawLayout;
-                                    // A visible bitmap can only be filled from a verified contiguous snapshot with no further I/O.
-                                    if (reusesBitmap && !CVFileReadCache.TryUseCachedRange(source, payloadStart, pixelBytes, static _ => { }))
-                                        return new(rawPixels.Read(source, requestedFilePath));
+                                var header = viewMetadata.Header;
+                                bool reusesBitmap = (header.Cols, header.Rows, range.Format) == reusableRawLayout;
+                                // A visible bitmap can only be filled from a verified contiguous snapshot with no further I/O.
+                                if (reusesBitmap && !CVFileReadCache.TryUseCachedRange(source, range.Offset, range.Length, static _ => { }))
+                                    return new(rawPixels.Read(source, requestedFilePath));
 
-                                    Stream snapshot = source;
-                                    if (reusesBitmap) cachedRawReuse = (snapshot, payloadStart, pixelBytes);
-                                    else
-                                    {
-                                        MediaHelper.RawDisplayReader readPixels = snapshot is FileStream disk
-                                            ? new CvcieDiskPixels(disk.SafeFileHandle, payloadStart).ReadExactly : ReadCachedBlock;
-                                        stagedRaw = (readPixels, format);
-                                    }
-                                    var streamed = new CvcieDisplaySource(header);
-                                    streamed.TakePixelStream(snapshot);
-                                    source = null;
-                                    return streamed;
-
-                                    void ReadCachedBlock(Span<byte> destination, long offset, CancellationToken token)
-                                    {
-                                        // One display writer reads the borrowed snapshot, including after cache replacement.
-                                        token.ThrowIfCancellationRequested();
-                                        snapshot.Position = checked(payloadStart + offset);
-                                        snapshot.ReadExactly(destination);
-                                    }
-                                }
+                                if (reusesBitmap) cachedRawReuse = (source, range.Offset, range.Length);
+                                else stagedRaw = (CreateRawReader(source, range.Offset), range.Format);
+                                var streamed = new CvcieDisplaySource(header);
+                                streamed.TakePixelStream(source);
+                                source = null;
+                                return streamed;
                             }
 
                             return new(rawPixels.Read(source, requestedFilePath));
