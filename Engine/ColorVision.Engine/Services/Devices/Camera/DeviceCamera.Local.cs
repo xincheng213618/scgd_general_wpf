@@ -91,7 +91,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     if (previewQueued) return;
                     previewQueued = true;
                 }
-                Application.Current.Dispatcher.BeginInvoke(() =>
+                Application.Current.Dispatcher.BeginInvoke(async () =>
                 {
                     PendingLocalPreview? pending;
                     lock (previewSync)
@@ -102,7 +102,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     }
                     if (IsDisposed || !_view.IsVisible || pending is not { } update || !ReferenceEquals(ExistingView, update.View)) return;
                     if (update.IsCurrent?.Invoke() == false) return;
-                    try { update.View.ShowLocalResult(update.Model, update.Preview, update.Force, update.FocusFrame, update.FocusRoiSession); }
+                    try { await update.View.ShowLocalResultAsync(update.Model, update.Preview, update.Force, update.FocusFrame, update.FocusRoiSession); }
                     catch (Exception ex) { MQTTServiceBase.log.Error("本地相机预览显示失败。", ex); }
                 });
             }

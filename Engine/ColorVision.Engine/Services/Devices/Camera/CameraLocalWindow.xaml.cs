@@ -712,7 +712,9 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 };
                 LocalCaptureDisplayResult display = await Task.Run(() => CaptureAndPrepareDisplay(request));
 
-                ShowCapturedFrame(display.Preview, display.RawData);
+                if (!await display.Preview.ShowAsync(ImageView, copyBitmap: false)) return;
+                srcrawArray = display.RawData;
+                rawArray = display.Preview.CieData;
 
                 CaptureStatusText.Text = EngineLocalization.Format($"取图 {display.CaptureTimeMs} ms · 校正 {display.CalibrationTimeMs} ms · 保存 {display.SaveTimeMs} ms · 总计 {display.TotalTimeMs} ms");
             }
@@ -763,13 +765,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             };
         }
 
-        internal void ShowCapturedFrame(LocalCameraPreview preview, byte[] rawData)
-        {
-            srcrawArray = rawData;
-            rawArray = preview.CieData;
-            preview.Show(ImageView, copyBitmap: false);
-        }
-
         private string BuildAutoExposureConfiguration() =>
             _sourceNode == null ? LocalAutoExposureTemplate.BuildManualConfiguration(Device.DisplayConfig)
                 : LocalCameraAutoExposure.BuildDeviceConfiguration(Device.DisplayConfig, _sourceNode.AutoExposureJson);
@@ -809,10 +804,10 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     using LocalFlowFrame frame = LocalCameraAutoExposure.MeasureFrame(Device, handle, parameters, configuration);
                     return LocalCameraPreview.Create(frame);
                 }));
+                // The preview owns its bitmap; the native/flow frame is already released.
+                if (!await preview.ShowAsync(ImageView)) return;
                 rawArray = Array.Empty<byte>();
                 srcrawArray = Array.Empty<byte>();
-                // The preview owns its bitmap; the native/flow frame is already released.
-                preview.Show(ImageView);
             }
             catch (Exception ex) { MessageBox1.Show(Application.Current.GetActiveWindow(), ex.Message, "ColorVision"); }
             finally { _isCapturing = false; UpdateConnectionState(Device.CameraBackend.LocalOwned); }

@@ -140,6 +140,29 @@ namespace ColorVision.Engine.Media
             return new CvRawLayerController(imageView, capture.RawFilePath, false, layers, displayedLayerId, xyz, capture.Bitmap, rawColor);
         }
 
+        // A capture has its own frozen RAW source. Prepare the selected layer before replacing the previous frame.
+        internal async Task<WriteableBitmap?> PrepareCaptureDisplayAsync(CancellationToken token)
+        {
+            if (DefaultLayer is not { Kind: ImageLayerKind.Derived } layer) return null;
+            var config = CvcieDisplayConfig.Current;
+            var mode = config.BrightnessMode;
+            double white = config.ReferenceWhiteLuminance;
+            try
+            {
+                var (source, display, _) = await PrepareLayerAsync(() => LoadLayerAsync(layer, mode, white, token), token);
+                token.ThrowIfCancellationRequested();
+                StoreCache(layer.Id, source, mode, white);
+                return display;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Log.Warn($"采集图层 {layer.Id} 显示失败，回退原图：{_filePath}", ex);
+                DefaultLayer = _lastSuccessfulLayer = Layers[0];
+                return null;
+            }
+        }
+
         internal static long GetDisplayBitmapBytes(int width, int height, int bitsPerPixel)
             => (((long)width * bitsPerPixel + 31) / 32) * 4 * height;
 

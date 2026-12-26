@@ -4,9 +4,12 @@ using ColorVision.Engine.Media;
 using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Camera;
+using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Camera.Views;
+using ColorVision.Engine.Services.POI;
 using ColorVision.FileIO;
 using ColorVision.ImageEditor;
+using ColorVision.ImageEditor.Layers;
 using ColorVision.Themes;
 using SqlSugar;
 using System.IO;
@@ -22,6 +25,113 @@ namespace ColorVision.UI.Tests;
 public sealed partial class CameraResultSelectionTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
+
+    [Fact]
+    public Task TrueColorCaptureAndCachedHistoryPublishOnlyTheRequestedPixels() => WpfTestHost.Invoke(async () =>
+    {
+        using var fixture = new ResultViewFixture();
+        var view = fixture.View.ImageView;
+        CvcieDisplayConfig.Current.EnableTrueColor = true;
+        var preview = CreateColorPreview();
+        var formats = new List<PixelFormat>();
+        view.ImageSourceLoaded += (_, args) => formats.Add(((BitmapSource)args.Source).Format);
+
+        await fixture.View.ShowLocalResultAsync(new MeasureResultImgModel { Id = 1 }, preview, forceDisplay: true, focusFrame: false);
+        Assert.Equal(PixelFormats.Bgr24, Assert.Single(formats));
+        var capture = Assert.Single(fixture.View.ViewResults);
+        fixture.SelectResult(2, fixture.ValidImage);
+        await view.ImageOpenCompletion;
+
+        formats.Clear();
+        TaskCompletionSource displayed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        view.ImageSourceLoaded += (_, _) => displayed.TrySetResult();
+        fixture.List.SelectedItem = capture;
+        await displayed.Task.WaitAsync(Deadline);
+        Assert.Equal(PixelFormats.Bgr24, Assert.Single(formats));
+        Assert.Equal("cie-srgb", view.SelectedLayer?.Id);
+        Assert.True(view.Config.GetProperties<bool>("HasCieMeasurements"));
+        Assert.Equal(CVType.Raw, view.Config.GetProperties<CVType>("FileExtType"));
+        Assert.Equal(16, view.Config.GetProperties<int>("CVRawSourceBpp"));
+        Assert.Equal(21.26729f, await ReadCaptureLuminanceAsync(view), 4);
+    });
+
+    [Fact]
+    public Task ChangingLayerDuringCaptureUsesTheNewFrameAndTheChosenLayer() => WpfTestHost.Invoke(async () =>
+    {
+        using var fixture = new ResultViewFixture();
+        var view = fixture.View.ImageView;
+        CvcieDisplayConfig.Current.EnableTrueColor = true;
+        Assert.True(await CreateColorPreview().ShowAsync(view));
+
+        TaskCompletionSource raw = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        view.ImageSourceLoaded += (_, args) =>
+        {
+            if (((BitmapSource)args.Source).Format == PixelFormats.Rgb48) raw.TrySetResult();
+        };
+        Task<bool> next = CreateColorPreview(30).ShowAsync(view);
+        view.ComboBoxLayers.SelectedItem = Assert.Single(view.ComboBoxLayers.Items.Cast<ImageLayerDescriptor>(), layer => layer.Id == "composite");
+        Assert.True(await next.WaitAsync(Deadline));
+        await raw.Task.WaitAsync(Deadline);
+        Assert.Equal("composite", view.SelectedLayer?.Id);
+        Assert.Equal(30f, await ReadCaptureLuminanceAsync(view));
+    });
+
+    [Fact]
+    public Task SelectingHistoryDuringTrueColorConversionKeepsTheSelectedImage() => WpfTestHost.Invoke(async () =>
+    {
+        using var fixture = new ResultViewFixture();
+        var view = fixture.View.ImageView;
+        CvcieDisplayConfig.Current.EnableTrueColor = true;
+        fixture.SelectResult(1, fixture.ValidImage);
+        await view.ImageOpenCompletion;
+        var history = fixture.List.SelectedItem;
+
+        Task capture = fixture.View.ShowLocalResultAsync(new MeasureResultImgModel { Id = 2 }, CreateColorPreview(), forceDisplay: true, focusFrame: false);
+        fixture.List.SelectedItem = history;
+        await Task.WhenAll(capture, view.ImageOpenCompletion).WaitAsync(Deadline);
+
+        Assert.Same(history, fixture.List.SelectedItem);
+        Assert.Equal(PixelFormats.Gray8, Assert.IsAssignableFrom<BitmapSource>(view.ViewBitmapSource).Format);
+        Assert.Equal(fixture.ValidImage, view.Config.GetProperties<string>(ImageViewPropertyKeys.FilePath));
+    });
+
+    [Fact]
+    public Task InvalidTrueColorCaptureFallsBackToTheCurrentRaw() => WpfTestHost.Invoke(async () =>
+    {
+        using var fixture = new ResultViewFixture();
+        var view = fixture.View.ImageView;
+        CvcieDisplayConfig.Current.EnableTrueColor = true;
+        Assert.True(await CreateColorPreview().ShowAsync(view));
+        Assert.Equal("cie-srgb", view.SelectedLayer?.Id);
+
+        Assert.True(await CreateColorPreview(float.NaN).ShowAsync(view));
+        Assert.Equal("composite", view.SelectedLayer?.Id);
+        var bitmap = Assert.IsAssignableFrom<BitmapSource>(view.ViewBitmapSource);
+        Assert.Equal(PixelFormats.Rgb48, bitmap.Format);
+        ushort[] pixels = new ushort[3];
+        bitmap.CopyPixels(pixels, 6, 0);
+        Assert.Equal(new ushort[] { 100, 0, 0 }, pixels);
+    });
+
+    private static async Task<float> ReadCaptureLuminanceAsync(ImageView view)
+    {
+        var opener = Assert.IsType<CVRawOpen>(view.ImageContentCapability);
+        var probe = Assert.IsType<CvcieProbeResult>(await opener.CalculateProbeAsync(new(0, 0, 1, 1, PoiMeasurementShape.Point), default));
+        return probe.Measurement.Y;
+    }
+
+    private static LocalCameraPreview CreateColorPreview(float luminance = 21.26729f)
+    {
+        using var frame = LocalFlowFrame.Allocate(new LocalFrameMetadata
+        {
+            Width = 1, Height = 1, Channels = 3, SourceBpp = 16, CieBpp = 32,
+            Exposure = [1, 1, 1], PrimaryBufferKind = LocalFrameBufferKind.CvCie,
+        }, 6, 3 * sizeof(float));
+        using var lease = frame.Acquire();
+        Marshal.Copy(new short[] { 0, 0, 100 }, 0, lease.RawPointer, 3);
+        Marshal.Copy(new float[] { 41.24564f, luminance, 1.93339f }, 0, lease.CiePointer, 3);
+        return LocalCameraPreview.Create(frame);
+    }
 
     [Fact]
     public Task CameraHistoryReturnsOnlyTheNewestFiftyRows()

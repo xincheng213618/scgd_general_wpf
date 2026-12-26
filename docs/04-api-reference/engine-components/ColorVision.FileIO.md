@@ -151,6 +151,8 @@ Engine 的 `CVRawOpen` / `CvRawLayerController` 为带完整 XYZ 的 CVCIE 和�
 
 全局设置位于“图像设置 → 文件打开 → CVCIE”，由 `CvcieDisplayConfig` 和 `CvcieDisplaySettingProvider` 管理。`EnableTrueColor` 默认关闭，使用 ImageView 全局偏好保存。在未手动选择图层时，打开支持真彩的 CVCIE/CVRAW 或接入相机内存预览会按该默认设置决定是否切换真彩；用户手动切换图层后，同一视图后续换图或刷新会沿用所选图层（目标图缺少该图层时临时回退原图），关闭图像（`Clear`）后重置并恢复默认设置。使用真彩时读取当前亮度参数。 [设置保存语义](../../02-developer-guide/core-concepts/image-editor-settings-plan.md)
 
+相机拍摄和切回最近一次内存预览共用 `LocalCameraPreview.ShowAsync`。需要真彩或 X/Y/Z 图层时，先从内存快照准备显示位图，再一次发布画面、测量能力和采集参数。切换记录或新拍摄替换预览时取消前一次转换。原始像素仍用于切回原图及导出。
+
 `CvcieSrgbRenderer` 将三平面 32 位 float 或 64 位 double XYZ 按 D65 转为线性 sRGB，经共享亮度缩放和分段编码输出 8 位 BGR。源 XYZ 和 POI 数值保持原样。默认 `Auto` 按整图最大正分量缩放，适合观察单幅图片。跨图比较可固定 `ReferenceWhiteLuminance`，单位与 Y 相同，应用初始值为 65535。显示时裁剪负值、色域外和超出显示范围的分量。非有限像素、长度错误、无效参数或转换溢出拒绝真彩。
 
 真彩失败写日志。CVRAW 回退原图，CVCIE 回退尺寸匹配的关联原图、同名 CVRAW 或有效 Y。单通道文件用第 0 平面显示 Y。X/Y/Z 读取单一平面，浮点灰度独立按 MinMax 映射。读图与切换都拒绝过期结果。所需文件变化时保留当前显示，重新打开才能读新文件。显示缓存只用于复用位图，原始测量与关联图显示各自绑定本次打开的来源。 [编辑器上下文](../ui-components/image-editor-context.md) · [打开图像与完成信号](../ui-components/ColorVision.ImageEditor.md#打开图像与完成信号)

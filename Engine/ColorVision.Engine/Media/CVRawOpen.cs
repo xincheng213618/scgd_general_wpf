@@ -697,11 +697,13 @@ namespace ColorVision.Engine.Media
             }
         }
 
-        internal bool TryAttachCapturedRaw(ImageView imageView, LocalCameraPreview capture, string? userSelectedLayerId)
+        internal bool TryAttachCapturedRaw(ImageView imageView, LocalCameraPreview capture, PoiMeasurementBuffer? measurementBuffer,
+            CvRawLayerController controller)
         {
             var display = imageView.ViewBitmapSource as WriteableBitmap;
             WriteableBitmap frozenComposite = capture.Bitmap;
-            if (!frozenComposite.IsFrozen || display == null || frozenComposite.Format != display.Format
+            if (!frozenComposite.IsFrozen || display == null
+                || (controller.DefaultLayer?.Kind != ImageEditor.Layers.ImageLayerKind.Derived && frozenComposite.Format != display.Format)
                 || frozenComposite.PixelWidth != display.PixelWidth || frozenComposite.PixelHeight != display.PixelHeight)
                 throw new ArgumentException("The frozen composite must match the published capture bitmap.", nameof(capture));
 
@@ -717,16 +719,6 @@ namespace ColorVision.Engine.Media
             imageView.ReleaseImageContent();
             if (!OwnsDisplay(contentVersion + 1)) return false;
 
-            var metadata = capture.Metadata;
-            CVCIEFile? xyz = capture.CieData.Length == 0 ? null : new CVCIEFile
-            {
-                Cols = metadata.Width, Rows = metadata.Height, Bpp = metadata.CieBpp,
-                Channels = capture.CieData.Length / checked(metadata.Width * metadata.Height * (metadata.CieBpp / 8)),
-                FileExtType = CVType.CIE, Data = capture.CieData,
-            };
-            PoiMeasurementBuffer? measurementBuffer = xyz != null
-                ? new PoiMeasurementBuffer(xyz.Data, xyz.Cols, xyz.Rows, xyz.Bpp, xyz.Channels)
-                : capture.CreateReplayMeasurement();
             ReplaceMeasurementBuffer(measurementBuffer);
 
             if (measurementBuffer != null)
@@ -744,22 +736,10 @@ namespace ColorVision.Engine.Media
             long attachedVersion = contentVersion + (measurementBuffer != null ? 2 : 1);
             if (!OwnsDisplay(attachedVersion)) return false;
 
-            string requestedLayerId = userSelectedLayerId ?? (CvcieDisplayConfig.Current.EnableTrueColor ? "cie-srgb" : "composite");
-            bool selectRawChannel = metadata.Channels >= 3 && requestedLayerId is "red" or "green" or "blue";
-            CvRawLayerController controller = CvRawLayerController.CreateCapturedRaw(imageView, capture, xyz,
-                measurementBuffer?.RawSource, selectRawChannel ? requestedLayerId : "composite");
             imageView.SetLayerController(controller);
             if (!OwnsDisplay(attachedVersion)) return false;
 
-            if (selectRawChannel)
-            {
-                imageView.ApplySelectedSourceChannel();
-            }
-            else if (requestedLayerId != "composite"
-                && controller.Layers.FirstOrDefault(layer => layer.Id == requestedLayerId) is { Kind: ColorVision.ImageEditor.Layers.ImageLayerKind.Derived } derived)
-            {
-                _ = controller.SelectLayerAsync(derived, syncControllerSelection: true);
-            }
+            if (controller.DefaultLayer?.SourceChannelIndex != null) imageView.ApplySelectedSourceChannel();
 
             return imageView.ContentVersion == attachedVersion
                 && ReferenceEquals(imageView.EditorContext.IImageOpen, this)

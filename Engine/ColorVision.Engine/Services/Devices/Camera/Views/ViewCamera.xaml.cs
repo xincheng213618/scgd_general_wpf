@@ -45,7 +45,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
         private DeviceCamera? localPreviewOwner;
         private bool updatingLocalSelection;
         private ViewResultImage? capturePreservingViewport;
-        private long _previewSelectionVersion;
+        private CancellationTokenSource _previewSelection = new();
         private long _historyRevision;
         private bool _isInitialized;
         internal bool IsContentInitialized => _isInitialized;
@@ -193,7 +193,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
         {
             if (IsDisposed || updatingLocalSelection || !ReferenceEquals(e.Source, listView1)) return;
             displayedFocusRoiSession = null;
-            long version = BeginPreviewSelection();
+            CancellationToken selection = BeginPreviewSelection();
             FocusChart.ClearFrameFocus();
 
             if (listView1.SelectedItem is not ViewResultImage result)
@@ -204,14 +204,14 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
 
             if (GetCachedResultPreview(result) is { } preview)
             {
-                preview.Show(ImageView);
+                await ShowCachedPreviewAsync(ImageView, preview, selection);
                 return;
             }
 
-            await OpenHistoryImageAsync(result, version, preserveViewport: ReferenceEquals(result, capturePreservingViewport));
+            await OpenHistoryImageAsync(result, selection, preserveViewport: ReferenceEquals(result, capturePreservingViewport));
         }
 
-        private async Task OpenHistoryImageAsync(ViewResultImage result, long version, bool preserveViewport)
+        private async Task OpenHistoryImageAsync(ViewResultImage result, CancellationToken selection, bool preserveViewport)
         {
             string path = result.FileUrl;
             Task open = ImageView.ImageOpenCompletion;
@@ -231,24 +231,33 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             }
             catch (Exception error)
             {
-                if (!OwnsHistoryPreview(result, version) || !ReferenceEquals(ImageView.ImageOpenCompletion, open)
+                if (!OwnsHistoryPreview(result, selection) || !ReferenceEquals(ImageView.ImageOpenCompletion, open)
                     || !ImageView.IsCurrentImageRevision(imageRevision)) return;
 
                 log.Warn($"相机结果图像打开失败：resultId={result.Id}, deviceCode={result.DeviceCode}, file={path}", error);
                 ImageView.Clear();
-                if (!OwnsHistoryPreview(result, version)) return;
+                if (!OwnsHistoryPreview(result, selection)) return;
                 HistoryImageError.Text = string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("Camera_ResultImageOpenFailed"), result.Id);
                 HistoryImageError.Visibility = Visibility.Visible;
             }
         }
 
-        private long BeginPreviewSelection()
+        private CancellationToken BeginPreviewSelection()
         {
+            _previewSelection.Cancel();
+            _previewSelection.Dispose();
+            _previewSelection = new CancellationTokenSource();
             HistoryImageError.Visibility = Visibility.Collapsed;
-            return ++_previewSelectionVersion;
+            return _previewSelection.Token;
         }
 
-        private bool OwnsHistoryPreview(ViewResultImage result, long version) => !IsDisposed && version == _previewSelectionVersion
+        private static async Task ShowCachedPreviewAsync(ImageView view, LocalCameraPreview preview, CancellationToken selection = default)
+        {
+            try { await preview.ShowAsync(view, cancellationToken: selection); }
+            catch (Exception ex) { log.Error("本地相机预览显示失败。", ex); }
+        }
+
+        private bool OwnsHistoryPreview(ViewResultImage result, CancellationToken selection) => !IsDisposed && !selection.IsCancellationRequested
             && !Device.DisplayConfig.IsLocalVideoOpen && ReferenceEquals(listView1.SelectedItem, result);
 
         private void ResultPublished(ResultMessage message)
@@ -330,7 +339,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             }
         }
 
-        internal void ShowLocalResult(MeasureResultImgModel? model, LocalCameraPreview preview, bool forceDisplay, bool focusFrame,
+        internal async Task ShowLocalResultAsync(MeasureResultImgModel? model, LocalCameraPreview preview, bool forceDisplay, bool focusFrame,
             Guid? focusRoiSession = null)
         {
             if (IsDisposed || !Device.ViewRegistration.IsVisible) return;
@@ -359,14 +368,14 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             finally { updatingLocalSelection = false; }
             if (showPreview)
             {
-                BeginPreviewSelection();
+                CancellationToken selection = BeginPreviewSelection();
                 if (!focusFrame) FocusChart.ClearFrameFocus();
                 // A resumed video may already have displayed and fitted the restored full frame.
                 bool fitToView = focusRoiSession.HasValue
                     ? focusRoiSession != displayedFocusRoiSession
                     : displayedFocusRoiSession.HasValue && ImageView.ViewBitmapSource is BitmapSource previous
                         && (previous.PixelWidth != preview.Bitmap.PixelWidth || previous.PixelHeight != preview.Bitmap.PixelHeight);
-                if (preview.Show(ImageView, fitToView: fitToView))
+                if (await preview.ShowAsync(ImageView, fitToView: fitToView, cancellationToken: selection) && !selection.IsCancellationRequested)
                 {
                     displayedFocusRoiSession = focusRoiSession;
                     if (preview.MotorScore is { } score) FocusChart.ShowMotorScore(score);
@@ -419,7 +428,11 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             {
                 Window? owner = Window.GetWindow(this);
                 if (GetCachedResultPreview(result) is { } preview)
-                    ImageViewWindow.Show(view => preview.Show(view), owner);
+                {
+                    Task display = Task.CompletedTask;
+                    ImageViewWindow.Show(view => display = ShowCachedPreviewAsync(view, preview), owner);
+                    await display;
+                }
                 else
                     await ImageViewWindow.OpenFileAsync(result.FileUrl, owner);
             }, _ => GetCachedResultPreview(result) != null || ImageViewWindow.CanOpenFile(result.FileUrl));
@@ -449,9 +462,9 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             Dispatcher.VerifyAccess();
             DeviceCamera owner = Device;
             long resultsRevision = _historyRevision;
-            long selectionRevision = _previewSelectionVersion;
+            var selection = _previewSelection;
             bool OwnsHistory() => canApply() && CanApplyResult(owner, serviceOnly: true)
-                && resultsRevision == _historyRevision && selectionRevision == _previewSelectionVersion;
+                && resultsRevision == _historyRevision && !selection.IsCancellationRequested;
             return async () =>
             {
                 if (!OwnsHistory() || !endpoint.IsCurrent) return;
@@ -520,6 +533,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
 
         private void DisposeCore()
         {
+            _previewSelection.Cancel();
+            _previewSelection.Dispose();
             FocusChart?.Reset();
             _viewResults.CollectionChanged -= ViewResults_CollectionChanged;
             Loaded -= View_Loaded;

@@ -18,7 +18,7 @@ namespace ColorVision.UI.Tests;
 public sealed class CalibratedRawDisplayTests
 {
     [Fact]
-    public void CaptureLabelFollowsMeasurementPlanesEvenWhenTheRgbLayoutDoesNotChange() => WpfTestHost.Invoke(() =>
+    public Task CaptureLabelFollowsMeasurementPlanesEvenWhenTheRgbLayoutDoesNotChange() => WpfTestHost.Invoke(async () =>
     {
         using var view = CreateView();
         foreach (var (planes, expected) in new[] { (3, "RAW+"), (0, "RAW"), (1, "RAW+") })
@@ -28,7 +28,7 @@ public sealed class CalibratedRawDisplayTests
                 Width = 3, Height = 2, Channels = 3, SourceBpp = 8, CieBpp = 32, Exposure = [1, 1, 1],
                 PrimaryBufferKind = planes == 0 ? LocalFrameBufferKind.CvRaw : LocalFrameBufferKind.CvCie,
             }, 18, 6 * planes * sizeof(float));
-            Assert.True(LocalCameraPreview.Create(frame).Show(view));
+            Assert.True(await LocalCameraPreview.Create(frame).ShowAsync(view));
             var source = Assert.Single(view.ComboBoxLayers.Items.Cast<ImageLayerDescriptor>(), layer => layer.Id == "composite");
             Assert.Equal(expected, source.DisplayName);
         }
