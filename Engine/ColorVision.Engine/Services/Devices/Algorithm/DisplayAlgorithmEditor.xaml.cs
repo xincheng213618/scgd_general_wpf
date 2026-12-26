@@ -1,3 +1,4 @@
+using ColorVision.Engine.Templates.Jsons.KB;
 using ColorVision.ImageEditor;
 using log4net;
 using System;
@@ -27,8 +28,9 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
         public FrameworkElement View => this;
         public bool IsCurrent => !_disposed && (_isCurrent?.Invoke(_imageFilePath) ?? true)
             && (_currentDevice == null || (!_currentDevice.IsDisposed && _currentDevice.DService == _service));
+        private bool WaitingForService => _meta.Type != typeof(AlgorithmKB) && _service?.DeviceStatus == DeviceStatusType.Unknown;
         public bool CanRun => IsCurrent && _algorithm != null && _service != null
-            && _service.DeviceStatus is not (DeviceStatusType.Unknown or DeviceStatusType.Unauthorized);
+            && !WaitingForService && _service.DeviceStatus != DeviceStatusType.Unauthorized;
         public event EventHandler? CanRunChanged;
 
         public DisplayAlgorithmEditor(
@@ -115,7 +117,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
                 return;
             }
 
-            if (_currentDevice.DService.DeviceStatus == DeviceStatusType.Unknown)
+            if (WaitingForService)
             {
                 ShowStatus(CreateStatusText(Properties.Resources.UnknownStatus));
                 return;

@@ -50,6 +50,8 @@ related: ["algorithms.index","algorithms.template-management","ui.discovery","ui
 
 设备面板恢复上次选中的可用算法。选择图像和模板后点击 **计算**。设备面板的主模板和附加模板下拉框从上到下排列，省略左侧标签。悬停可查看模板用途，每行的齿轮打开对应的模板编辑器。算法分析台的 **服务** 页和历史调试窗口保留模板标签及完整参数。未选择的模板在工作台显示提示，选中后显示模板名称。
 
+算法分析台的 **服务** 页和历史调试窗口共用 [KB 单文件本地计算](../../projects/project-kb.md#kb-算法本地执行)。选择键盘检测模板后，设备服务状态为“未知”时也可运行。所选设备决定结果写入的数据库和历史视图。
+
 `DisplayAlgorithmTemplateSelection` 保存模板与条目来源，提供 `SelectedIndex`、`SelectedValue`、`SelectedName`、`IsSelectionValid`、`TryGetValue<T>`。它的 `EditCommand` 将 `SelectedIndex + editorIndexOffset` 传给 `Template.CreateManagerWindow`；主 POI 和流程进入专用浏览窗口，其他模板仍使用 `TemplateEditorWindow`；空项或特殊条目来源需检查索引偏移，不能照搬另一个算法的选中索引。
 
 新增手动算法的模板编辑能力时优先复用这个选择对象和配置宿主；只有确有独立菜单需求时才新增具体菜单类。参数属性编辑契约见 [PropertyGrid](../../ui-components/property-grid.md)。

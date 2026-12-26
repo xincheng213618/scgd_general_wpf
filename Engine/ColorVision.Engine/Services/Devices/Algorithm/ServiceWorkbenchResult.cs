@@ -2,6 +2,7 @@ using ColorVision.Database;
 using ColorVision.Engine.Messages;
 using ColorVision.Engine.Templates.Jsons;
 using ColorVision.Engine.Templates.Jsons.MTF2;
+using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using ColorVision.ImageEditor;
 using log4net;
 using Newtonsoft.Json;
@@ -59,6 +60,21 @@ internal sealed record ServiceWorkbenchResult(string Text, bool Warning = false,
                 if (master.ResultCode is not (null or 0))
                     return new ServiceWorkbenchResult(title + Environment.NewLine + (master.Result ?? Get("服务算法计算失败。")), true);
 
+                if (master.ImgFileType == ViewResultAlgType.KB_Raw)
+                {
+                    var keys = db.Queryable<PoiPointResultModel>().Where(row => row.Pid == id).OrderBy(row => row.Id).Take(51).ToList();
+                    var text = new StringBuilder(title).AppendLine().AppendLine(Get("按键与光晕灰阶"));
+                    if (keys.Count > 50) text.AppendLine(Get("仅显示前 100 项，完整结果请在算法历史中查看。"));
+                    List<AnalysisWorkbenchMetric> readings = [];
+                    foreach (var key in keys.Take(50))
+                    {
+                        token.ThrowIfCancellationRequested();
+                        var pair = JArray.Parse(key.Value!);
+                        readings.Add(new($"{key.PoiName} · {Get("按键")}", Gray(pair[0])));
+                        readings.Add(new($"{key.PoiName} · {Get("光晕")}", Gray(pair[1])));
+                    }
+                    return FormatMetrics(text, readings, false);
+                }
                 var detail = db.Queryable<DetailCommonModel>().First(row => row.PId == id);
                 token.ThrowIfCancellationRequested();
                 return Describe(master, title, detail);
@@ -71,6 +87,8 @@ internal sealed record ServiceWorkbenchResult(string Text, bool Warning = false,
             return unavailable;
         }
     }
+
+    private static double? Gray(JToken? reading) => reading?.Value<long>("PixNumber") > 0 ? reading.Value<double?>("Y") : null;
 
     private static ServiceWorkbenchResult Describe(AlgResultMasterModel master, string title, DetailCommonModel? detail)
     {
@@ -105,6 +123,11 @@ internal sealed record ServiceWorkbenchResult(string Text, bool Warning = false,
             }
         }
 
+        return FormatMetrics(text, metrics, mtf);
+    }
+
+    private static ServiceWorkbenchResult FormatMetrics(StringBuilder text, List<AnalysisWorkbenchMetric> metrics, bool mtf)
+    {
         if (metrics.Count == 0)
         {
             text.Append(mtf ? Get("未能读取 MTF 测量值，请检查结果文件。") : Get("完整结果请在算法历史中查看。"));

@@ -1,4 +1,5 @@
 using ColorVision.Engine.Messages;
+using ColorVision.Engine.Templates.Jsons.KB;
 using ColorVision.Themes.Controls;
 using log4net;
 using System;
@@ -29,18 +30,27 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             return record;
         }
 
-        private void CalculateButton_Click(object sender, RoutedEventArgs e) => Calculate(_algorithm, CalculateButton);
+        private async void CalculateButton_Click(object sender, RoutedEventArgs e)
+        {
+            var record = Calculate(_algorithm, CalculateButton);
+            if (_algorithm is AlgorithmKB && record?.WorkerCompletion is { } completion
+                && await completion == MsgRecordState.Fail && IsLoaded)
+                MessageBox1.Show(Window.GetWindow(this), record.MsgReturn.Message, "ColorVision");
+        }
 
-        internal static void Calculate(IDisplayAlgorithm algorithm, Button button)
+        internal static MsgRecord? Calculate(IDisplayAlgorithm algorithm, Button button)
         {
             try
             {
-                if (Submit(algorithm) is { } record) ServicesHelper.SendCommand(button, record);
+                var record = Submit(algorithm);
+                if (record != null) ServicesHelper.SendCommand(button, record);
+                return record;
             }
             catch (Exception ex)
             {
                 log.Error($"Could not execute display algorithm {algorithm.GetType().FullName}.", ex);
                 MessageBox1.Show(Window.GetWindow(button), ex.Message, "ColorVision");
+                return null;
             }
         }
     }
