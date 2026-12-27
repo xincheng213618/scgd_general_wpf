@@ -243,8 +243,8 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
             bool OwnsWheel() => !disposed && ReferenceEquals(wheel, Device) && ownsCommand();
             string title = $"{wheel.LocalConnection.PortName} · {command}";
             var owner = Application.Current.GetActiveWindow();
-            if (command == "RESET" && MessageBox.Show(owner, EngineLocalization.Get("复位会让滤色轮重新定位，可能改变当前光路。确认发送 RESET？"),
-                title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            if (command == "RESET" && MessageBox.Show(owner, EngineLocalization.Get("确定重新校准滤色轮到 0 位吗？"),
+                title, MessageBoxButton.YesNo, MessageBoxImage.None, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             if (!OwnsWheel() || !PositionActions.IsEnabled) return;
 
             var notify = command == "RESET" ? CaptureSpectrumUpdate(OwnsWheel, false) : null;
@@ -257,8 +257,9 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
                 if (port is int actual)
                 {
                     notify?.Invoke(actual);
-                    reply = EngineLocalization.Format($"已发送 RESET。NOW 读回孔位 {actual}（{HoleName(actual)}）。");
-                    if (actual != 0) reply += "\n" + EngineLocalization.Get("未读到初始孔位 0，请检查滤轮是否支持复位并确认实际位置。");
+                    reply = actual == 0
+                        ? EngineLocalization.Format($"滤色轮已重新校准到 0 位（{HoleName(actual)}）。")
+                        : EngineLocalization.Format($"当前读到 {actual} 位（{HoleName(actual)}），请确认滤色轮是否已校准到 0 位。");
                 }
                 else
                 {

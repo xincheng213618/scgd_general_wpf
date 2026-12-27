@@ -42,7 +42,7 @@
                             <Button Content="MXP" Height="24" Padding="6,0" Margin="4,0,0,0" Click="Diagnostic_Click"
                                     ToolTip="{i18n:EngineLang Key='查询滤色轮孔位数'}" />
                             <Button Content="RESET" Height="24" Padding="6,0" Margin="8,0,0,0" Click="Diagnostic_Click"
-                                    ToolTip="{i18n:EngineLang Key='复位滤色轮并读取孔位'}" />
+                                    ToolTip="{i18n:EngineLang Key='重新校准滤色轮到 0 位'}" />
                         </StackPanel>
                         <StackPanel HorizontalAlignment="Right" Orientation="Horizontal"
                                     Visibility="{Binding ElementName=DualWheelPositions, Path=IsVisible, Converter={StaticResource bool2VisibilityConverter}}">
