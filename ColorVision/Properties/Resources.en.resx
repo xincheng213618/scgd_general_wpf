@@ -803,8 +803,18 @@
   <data name="CameraDriverWizardHeader" xml:space="preserve">
     <value>Camera driver</value>
   </data>
+  <data name="CameraDriverWizardHikName" xml:space="preserve"><value>Hikrobot (MVS)</value></data>
+  <data name="CameraDriverWizardHikHint" xml:space="preserve"><value>Downloads MVS 5.1.0 (776 MB). Stop capture, select GigE, USB 3.0 or the matching frame grabber driver in the installer, then restart ColorVision.</value></data>
+  <data name="CameraDriverWizardHikInstalled" xml:space="preserve"><value>Hikrobot MVS runtime and interface drivers detected.</value></data>
+  <data name="CameraDriverWizardHikIncomplete" xml:space="preserve"><value>The MVS runtime or interface drivers are incomplete. Install the components for your interface.</value></data>
+  <data name="CameraDriverWizardHikMissing" xml:space="preserve"><value>Hikrobot MVS drivers not detected.</value></data>
+  <data name="CameraDriverWizardHikDetails" xml:space="preserve"><value>x64 runtime   {0}      GigE   {1}      USB 3.0   {2}
+Frame grabbers   {3}</value></data>
+  <data name="CameraDriverWizardDetected" xml:space="preserve"><value>Detected</value></data>
+  <data name="CameraDriverWizardNotDetected" xml:space="preserve"><value>Not detected</value></data>
+  <data name="CameraDriverWizardHikResult" xml:space="preserve"><value>MVS components detected. Check your interface driver, restart ColorVision and test capture.</value></data>
   <data name="CameraDriverWizardIntro" xml:space="preserve">
-    <value>This driver is needed for a ColorVision (QHY) camera connected to this PC by USB. Open driver management to check, download, install or reinstall it. For remote use, select Next to skip.</value>
+    <value>If you connect a camera to this PC, install the matching driver. For remote use, select Next to skip.</value>
   </data>
   <data name="CameraDriverWizardChecking" xml:space="preserve">
     <value>Checking the camera driver installation.</value>
@@ -813,7 +823,7 @@
     <value>Driver installation status is unavailable. Check again.</value>
   </data>
   <data name="CameraDriverWizardInstalledFormat" xml:space="preserve">
-    <value>Camera driver detected, version {0}. You can reinstall it if the camera is not recognized.</value>
+    <value>USB driver detected, version {0}.</value>
   </data>
   <data name="CameraDriverWizardMissing" xml:space="preserve">
     <value>A complete ColorVision camera driver installation was not detected.</value>
@@ -837,7 +847,7 @@
     <value>Download and reinstall</value>
   </data>
   <data name="CameraDriverWizardInstallHint" xml:space="preserve">
-    <value>Disconnect the camera USB cable before installing or reinstalling. The complete driver installer, version 240301, will be downloaded. Reconnect afterwards and verify capture in the application.</value>
+    <value>Downloads USB driver 240301. Disconnect the camera USB cable before installation. Reconnect and test capture afterwards.</value>
   </data>
   <data name="CameraDriverWizardDownloadPage" xml:space="preserve">
     <value>View driver downloads</value>

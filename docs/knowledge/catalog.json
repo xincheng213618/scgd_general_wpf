@@ -11540,7 +11540,8 @@
         "ColorVision/Wizards/RecommendedSoftwareWizardStep.cs",
         "ColorVision/Wizards/CameraDriverWizardStep.cs",
         "ColorVision/ToolPlugins/CameraDriver",
-        "Engine/ColorVision.Engine/Services/Devices/Camera/CameraDriverInstallationService.cs"
+        "Engine/ColorVision.Engine/Services/Devices/Camera/CameraDriverInstallationService.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/HikMvsInstallationStatus.cs"
       ],
       "related": [
         "ui.desktop",

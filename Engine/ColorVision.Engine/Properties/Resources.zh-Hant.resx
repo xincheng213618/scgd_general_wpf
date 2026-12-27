@@ -6752,7 +6752,7 @@
   <data name="HikTest_NotFound" xml:space="preserve"><value>未找到該序號的相機，請重新整理並選擇裝置。</value></data>
   <data name="HikTest_Bayer16Required" xml:space="preserve"><value>無法確定所需的 Bayer16 或非封裝 Bayer12 格式。請在 MVS 中確認像素格式後關閉相機。</value></data>
   <data name="HikTest_Cancelled" xml:space="preserve"><value>測試已停止，相機已關閉。</value></data>
-  <data name="HikTest_SdkRequired" xml:space="preserve"><value>請安裝海康 x64 MVS 執行階段及與相機或擷取卡匹配的驅動程式，然後重新啟動程式。</value></data>
+  <data name="HikTest_SdkRequired" xml:space="preserve"><value>請在「常用工具 → 相機驅動程式」中檢查並安裝海康 MVS x64 執行階段與對應的介面驅動程式，再重新啟動 ColorVision。</value></data>
   <data name="HikTest_Running" xml:space="preserve"><value>正在操作相機…</value></data>
   <data name="HikTest_Stopping" xml:space="preserve"><value>正在停止；等待取圖返回並關閉相機…</value></data>
   <data name="HikTest_Copied" xml:space="preserve"><value>報告已複製。</value></data>

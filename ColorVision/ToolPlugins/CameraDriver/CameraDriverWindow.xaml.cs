@@ -62,7 +62,11 @@ namespace ColorVision.ToolPlugins.CameraDriver
 
         private async void Window_Loaded(object sender, RoutedEventArgs e) => await _model.RefreshAsync(_lifetime.Token);
         private async void Refresh_Click(object sender, RoutedEventArgs e) => await _model.RefreshAsync(_lifetime.Token);
-        private async void Install_Click(object sender, RoutedEventArgs e) => await _model.InstallAsync(_lifetime.Token);
+        private async void Install_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { DataContext: CameraDriverRow driver })
+                await _model.InstallAsync(driver, _lifetime.Token);
+        }
         private void Close_Click(object sender, RoutedEventArgs e) => Close();
         private void Window_Closed(object? sender, EventArgs e) { _lifetime.Cancel(); _lifetime.Dispose(); }
 

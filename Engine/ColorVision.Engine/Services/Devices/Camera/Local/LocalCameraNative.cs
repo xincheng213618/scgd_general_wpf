@@ -79,6 +79,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         {
             var summary = cvCameraCSLib.SearchCameraIds(new[] { device.Config.CameraModel });
             var model = summary.Models.Single();
+            if (summary.Cameras.Count == 0 && MissingHikDriver())
+                throw new InvalidOperationException($"{EngineLocalization.Get("HikTest_SdkRequired")}{Environment.NewLine}{model.ErrorMessage}".TrimEnd());
             if (!model.Success)
                 throw new InvalidOperationException($"{EngineLocalization.Get("Camera_LocalDiscoveryFailed")}{Environment.NewLine}{model.ErrorMessage}");
             return summary.Cameras.Select(camera => camera.CameraId).ToArray();
@@ -87,8 +89,29 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         public IntPtr Initialize()
         {
             IntPtr manager = cvCameraCSLib.CM_CreatCameraManagerV1(device.Config.CameraModel, device.Config.CameraMode, null);
-            if (manager == IntPtr.Zero) throw new InvalidOperationException($"创建本地相机管理器失败：{device.Code}");
+            if (manager == IntPtr.Zero)
+            {
+                string hint = MissingHikDriver() ? Environment.NewLine + EngineLocalization.Get("HikTest_SdkRequired") : string.Empty;
+                throw new InvalidOperationException($"创建本地相机管理器失败：{device.Code}{hint}");
+            }
             return manager;
+        }
+
+        // Advice only on failed native discovery. An installation check must never gate a working SDK.
+        private bool MissingHikDriver()
+        {
+            var model = device.Config.CameraModel;
+            if (model is not (CameraModel.HK_USB or CameraModel.HK_CARD)) return false;
+            try
+            {
+                var status = HikMvsInstallationStatus.Query();
+                return model == CameraModel.HK_CARD ? status.FrameGrabbers.Count == 0 : !status.GigE && !status.Usb3;
+            }
+            catch (Exception ex)
+            {
+                MQTTServiceBase.log.Warn("无法检查海康 MVS 安装状态。", ex);
+                return false;
+            }
         }
 
         public bool IsOpen(IntPtr handle) => cvCameraCSLib.CM_IsOpen(handle);

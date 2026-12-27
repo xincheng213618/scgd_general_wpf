@@ -809,8 +809,18 @@
   <data name="CameraDriverWizardHeader" xml:space="preserve">
     <value>相机驱动</value>
   </data>
+  <data name="CameraDriverWizardHikName" xml:space="preserve"><value>海康机器人（MVS）</value></data>
+  <data name="CameraDriverWizardHikHint" xml:space="preserve"><value>下载 MVS 5.1.0（约 776 MB）。请先停止采集，在安装器中按接口选择 GigE、USB 3.0 或对应采集卡驱动，完成后重启 ColorVision。</value></data>
+  <data name="CameraDriverWizardHikInstalled" xml:space="preserve"><value>已检测到海康 MVS 运行库和接口驱动。</value></data>
+  <data name="CameraDriverWizardHikIncomplete" xml:space="preserve"><value>MVS 运行库或接口驱动不完整，请按所用接口补装。</value></data>
+  <data name="CameraDriverWizardHikMissing" xml:space="preserve"><value>未检测到海康 MVS 驱动。</value></data>
+  <data name="CameraDriverWizardHikDetails" xml:space="preserve"><value>x64 运行库　{0}      GigE　{1}      USB 3.0　{2}
+采集卡　{3}</value></data>
+  <data name="CameraDriverWizardDetected" xml:space="preserve"><value>已检测到</value></data>
+  <data name="CameraDriverWizardNotDetected" xml:space="preserve"><value>未检测到</value></data>
+  <data name="CameraDriverWizardHikResult" xml:space="preserve"><value>检测到 MVS 组件。请核对所用接口的驱动状态，重启 ColorVision 后验证采集。</value></data>
   <data name="CameraDriverWizardIntro" xml:space="preserve">
-    <value>本机通过 USB 连接 ColorVision（QHY）相机时需要此驱动。打开驱动管理可检测、下载安装或重新安装；仅远程使用时可直接点击“下一步”跳过。</value>
+    <value>本机连接相机时，请按型号安装对应驱动。仅远程使用时，可点“下一步”跳过。</value>
   </data>
   <data name="CameraDriverWizardChecking" xml:space="preserve">
     <value>正在检测相机驱动安装状态。</value>
@@ -819,7 +829,7 @@
     <value>暂时无法确认驱动安装状态，请重新检测。</value>
   </data>
   <data name="CameraDriverWizardInstalledFormat" xml:space="preserve">
-    <value>已检测到相机驱动，版本 {0}。如相机无法识别，仍可重新安装。</value>
+    <value>已检测到 USB 驱动，版本 {0}。</value>
   </data>
   <data name="CameraDriverWizardMissing" xml:space="preserve">
     <value>未检测到完整的 ColorVision 相机驱动。</value>
@@ -843,7 +853,7 @@
     <value>下载并重新安装</value>
   </data>
   <data name="CameraDriverWizardInstallHint" xml:space="preserve">
-    <value>安装或重新安装前，请先断开相机 USB。将下载 240301 版完整驱动安装包；安装完成后接回相机，并在主程序中验证采集。</value>
+    <value>下载 240301 版 USB 驱动。安装前请断开相机 USB，完成后接回相机并验证采集。</value>
   </data>
   <data name="CameraDriverWizardDownloadPage" xml:space="preserve">
     <value>查看驱动下载目录</value>

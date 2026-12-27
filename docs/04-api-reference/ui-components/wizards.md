@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "配置向导的步骤发现、初始化时序、前进应用和完成标记；关闭不回滚，完成标记不证明组件健康或重启成功。"
 aliases: ["设置向导", "首次启动向导", "向导步骤", "向导初始化", "向导完成", "WizardWindow", "WizardManager", "WizardWindowConfig", "WizardCompletionKey", "IWizardStep", "WizardStepBase", "IWizardInitializer", "RunsBeforeInitializers", "RequestSkipWizard"]
-code_paths: ["UI/ColorVision.UI.Desktop/Wizards/WizardWindow.xaml", "UI/ColorVision.UI.Desktop/Wizards/WizardWindow.xaml.cs", "UI/ColorVision.UI.Desktop/Wizards/WizardManager.cs", "UI/ColorVision.UI.Desktop/Wizards/WizardWindowConfig.cs", "UI/ColorVision.Common/Interfaces/IWizardStep.cs", "UI/ColorVision.Common/Interfaces/Window/WindowConfig.cs", "UI/ColorVision.UI/AssemblyHandler.cs", "ColorVision/App.xaml.cs", "ColorVision/StartWindow.xaml.cs", "ColorVision/Wizards/ApplicationUpdateWizardStep.cs", "ColorVision/Wizards/RecommendedSoftwareWizardStep.cs", "ColorVision/Wizards/CameraDriverWizardStep.cs", "ColorVision/ToolPlugins/CameraDriver", "Engine/ColorVision.Engine/Services/Devices/Camera/CameraDriverInstallationService.cs"]
+code_paths: ["UI/ColorVision.UI.Desktop/Wizards/WizardWindow.xaml", "UI/ColorVision.UI.Desktop/Wizards/WizardWindow.xaml.cs", "UI/ColorVision.UI.Desktop/Wizards/WizardManager.cs", "UI/ColorVision.UI.Desktop/Wizards/WizardWindowConfig.cs", "UI/ColorVision.Common/Interfaces/IWizardStep.cs", "UI/ColorVision.Common/Interfaces/Window/WindowConfig.cs", "UI/ColorVision.UI/AssemblyHandler.cs", "ColorVision/App.xaml.cs", "ColorVision/StartWindow.xaml.cs", "ColorVision/Wizards/ApplicationUpdateWizardStep.cs", "ColorVision/Wizards/RecommendedSoftwareWizardStep.cs", "ColorVision/Wizards/CameraDriverWizardStep.cs", "ColorVision/ToolPlugins/CameraDriver", "Engine/ColorVision.Engine/Services/Devices/Camera/CameraDriverInstallationService.cs","Engine/ColorVision.Engine/Services/Devices/Camera/HikMvsInstallationStatus.cs"]
 related: ["ui.desktop", "operations.first-run", "platform.runtime", "ui.configuration", "ui.discovery"]
 ---
 
@@ -55,13 +55,14 @@ related: ["ui.desktop", "operations.first-run", "platform.runtime", "ui.configur
 
 显式更新前先将 `WizardCompletionKey=false` 并保存配置，因此即便从运行中的维护入口重新打开向导，更新后下次正常启动也会再次显示安装向导，从版本检查开始继续安装服务和后续配置；不把更新当作完成配置。保存失败时恢复原内存标记并阻止更新。更新交接期间禁用步骤操作和前进，防止尚在下载时完成向导覆盖该标记；下载或启动失败后恢复操作，可重试或跳过。更新制品、实际应用替换及重启仍由既有更新链路负责，保存向导标记不证明更新成功。
 
-`CameraDriverWizardStep` 是推荐软件之后、initializer 之前的可选相机驱动步骤。进入时异步检查 Windows 已登记的 ColorVision 相机 INF 及系统目录内 FW/IO 两个驱动文件的版本，不要求相机已经连接；卸载注册表项只作为残留安装线索，不能单独证明安装完成。检查范围是此驱动家族的安装信息，不验证签名、当前设备绑定、固件启动或采集，也不因检测到旧版驱动就自动升级。
+`CameraDriverWizardStep` 位于推荐软件之后、initializer 之前。进入时分别检测 ColorVision（QHY）和海康机器人（MVS），不连接设备，不自动下载或升级。任一家已安装即可满足可选步骤。点击“驱动安装与修复”或“常用工具 → 相机驱动”打开 `CameraDriverWindow`，按品牌选择安装或重装，可手动重新检测。
 
-“驱动安装与修复”打开 `ColorVision/ToolPlugins/CameraDriver/CameraDriverWindow`，常用工具中也有“相机驱动”入口。窗口显示系统登记、FW 与 IO 驱动版本，提供重新检测以及“下载并安装／下载并重新安装”；检测到已安装仍允许显式重装，以便处理设备无法识别的情况，不主动卸载或删除系统驱动。
+- **QHY USB** 检查 Windows 登记的 ColorVision 相机 INF 和系统目录内的 FW/IO 两个驱动文件版本。卸载注册表项只作为残留线索。安装 `ColorVisionDriver240301win10.exe` 前先断开相机 USB，外层安装器禁止自动重启，日志保存在 `LocalApplicationData/ColorVision/Logs/DriverInstallation/`。
+- **海康 MVS** 检查公共文件目录下 `MVS/Runtime/Win64_x64` 的原生 `MvCameraControl.dll`、传输组件和对应的 Windows 驱动文件或驱动程序存储区。仅有托管接口库不算已安装。至少一个接口完整时显示已检测到，并列出 GigE、USB 3.0 及匹配的 CML、CXP、GEV、XoF 采集卡组件。显示的是原生运行库版本，可能与安装包版本不同。使用 `MVS_STD_5.1.0_260909.exe` 原厂交互界面选择所需接口，完成后重启 ColorVision。
 
-安装和重装均通过现有 `IDownloadService` 打开下载管理器，使用工具包缓存与配置的下载认证，从软件下载服务器 `Tool/ColorVisionDriver/ColorVisionDriver240301win10.exe` 下载完整 EXE；`/browse/Tool/ColorVisionDriver` 是浏览页，文件使用 `/download/Tool/ColorVisionDriver/ColorVisionDriver240301win10.exe` 地址。主程序不捆绑该 EXE。当前选择固定为 240301 版，下载后检查文件路径与已核对的 SHA-256；以后更新制品时同步核对 URL、文件名、哈希及驱动身份，不从目录中自动执行任意 EXE。
+安装包不随主程序分发。两项均通过 `IDownloadService` 使用工具包缓存和已配置的下载认证，从 `/download/Tool/ColorVisionDriver/` 获取所选文件。浏览入口为 `/browse/Tool/ColorVisionDriver`。核对下载路径和固定 SHA-256 后才以管理员权限启动，不从目录中自动执行任意 EXE。更换制品时同步核对文件名、哈希和驱动身份。
 
-用户应先断开相机 USB，再点击下载并安装/重装。下载完成且窗口仍打开时，以管理员权限启动原厂完整安装包，保留交互窗口，禁止外层安装器自动重启；安装日志写到当前用户的 `LocalApplicationData/ColorVision/Logs/DriverInstallation/`。进程退出后重新检测，退出码为零但安装文件不完整仍显示失败，3010 提示重启，取消管理员授权不记为安装成功。操作期间阻止窗口内重复下载/安装；关闭窗口会取消后续自动安装，但不会杀掉已经启动的系统安装器，也不会删除或停止下载管理器中的任务。
+窗口内一次仅允许一个安装任务。关闭窗口会取消后续自动安装，不终止已启动的安装程序或下载管理器任务。取消提权不记为成功，安装器退出后重新检测对应品牌，退出码为零仍需检测到有效组件。3010 或 1641 提示重启。驱动文件存在不代表设备已绑定、网络可达或采集正常。
 
 该步骤的“下一步”明确表示跳过可选安装，只将本次步骤标为已处理，不启动安装器；远程客户端和暂不接相机的部署可因此继续 initializer。即使显示驱动已安装，也应在主程序内连接相机并验证采集。
 

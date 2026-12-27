@@ -5803,7 +5803,7 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="HikTest_NotFound" xml:space="preserve"><value>Camera serial not found. Refresh and select a device.</value></data>
   <data name="HikTest_Bayer16Required" xml:space="preserve"><value>The required Bayer16 or unpacked Bayer12 format could not be determined. Check the pixel format in MVS, then close the camera.</value></data>
   <data name="HikTest_Cancelled" xml:space="preserve"><value>Test stopped; camera closed.</value></data>
-  <data name="HikTest_SdkRequired" xml:space="preserve"><value>Install the Hikrobot x64 MVS runtime and the matching camera or frame-grabber driver, then restart the application.</value></data>
+  <data name="HikTest_SdkRequired" xml:space="preserve"><value>Open Common Tools → Camera Driver to check and install the Hikrobot MVS x64 runtime and the matching interface driver, then restart ColorVision.</value></data>
   <data name="HikTest_Running" xml:space="preserve"><value>Working with camera…</value></data>
   <data name="HikTest_Stopping" xml:space="preserve"><value>Stopping; waiting for capture and camera cleanup…</value></data>
   <data name="HikTest_Copied" xml:space="preserve"><value>Report copied.</value></data>

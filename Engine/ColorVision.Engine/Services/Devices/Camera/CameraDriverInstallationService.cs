@@ -29,9 +29,13 @@ namespace ColorVision.Engine.Services.Devices.Camera
     public sealed class CameraDriverInstallationService : ICameraDriverInstallationService
     {
         public const string InstallerFileName = "ColorVisionDriver240301win10.exe";
+        public const string HikMvsInstallerFileName = "MVS_STD_5.1.0_260909.exe";
         public const string DownloadPage = "http://xc213618.ddns.me:9998/browse/Tool/ColorVisionDriver";
-        public const string DownloadUrl = "http://xc213618.ddns.me:9998/download/Tool/ColorVisionDriver/" + InstallerFileName;
+        private const string DownloadRoot = "http://xc213618.ddns.me:9998/download/Tool/ColorVisionDriver/";
+        public const string DownloadUrl = DownloadRoot + InstallerFileName;
+        public const string HikMvsDownloadUrl = DownloadRoot + HikMvsInstallerFileName;
         internal const string InstallerSha256 = "5E210170715DD32E86554735D43A3EDBD36628405ADFE36E1DDA9126C62F9340";
+        private const string HikMvsInstallerSha256 = "77AA2296AB18910CA07B7F4527EE5631C13E07929C8872647AD846FFB5554B00";
         private const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{065F095D-2E56-4990-A834-B8E383C37588}_is1";
 
         public Task<CameraDriverInstallationStatus> QueryAsync(CancellationToken cancellationToken)
@@ -102,7 +106,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 && version > new Version(0, 0) ? version : null;
         }
 
-        private static Version? ReadFileVersion(string path)
+        internal static Version? ReadFileVersion(string path)
         {
             try
             {
@@ -124,25 +128,37 @@ namespace ColorVision.Engine.Services.Devices.Camera
             return false;
         }
 
-        public async Task<int> InstallAsync(string installerPath, CancellationToken cancellationToken)
+        public Task<int> InstallAsync(string installerPath, CancellationToken cancellationToken) =>
+            RunInstallerAsync(installerPath, false, cancellationToken);
+
+        public static Task<int> InstallHikMvsAsync(string installerPath, CancellationToken cancellationToken) =>
+            RunInstallerAsync(installerPath, true, cancellationToken);
+
+        private static async Task<int> RunInstallerAsync(string installerPath, bool hikMvs, CancellationToken cancellationToken)
         {
             // Keep the downloaded installer locked until its process has exited. Do not execute registry paths.
-            using FileStream installer = new(installerPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using FileStream installer = new(installerPath, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024,
+                FileOptions.Asynchronous | FileOptions.SequentialScan);
             string hash = Convert.ToHexString(await SHA256.HashDataAsync(installer, cancellationToken).ConfigureAwait(true));
-            if (!string.Equals(hash, InstallerSha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("ColorVision camera driver installer checksum mismatch.");
+            if (!string.Equals(hash, hikMvs ? HikMvsInstallerSha256 : InstallerSha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Camera driver installer checksum mismatch.");
 
-            string logDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ColorVision", "Logs", "DriverInstallation");
-            Directory.CreateDirectory(logDirectory);
-            string logPath = Path.Combine(logDirectory, $"CameraDriver-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.log");
-            cancellationToken.ThrowIfCancellationRequested();
-            using Process process = Process.Start(new ProcessStartInfo(installerPath)
+            ProcessStartInfo start = new(installerPath)
             {
                 UseShellExecute = true,
                 Verb = "runas",
-                WorkingDirectory = Path.GetDirectoryName(installerPath),
-                Arguments = $"/NORESTART /RESTARTEXITCODE=3010 /LOG=\"{logPath}\""
-            }) ?? throw new IOException("Unable to start the ColorVision camera driver installer.");
+                WorkingDirectory = Path.GetDirectoryName(installerPath)
+            };
+            // Only the QHY installer uses Inno Setup. MVS needs its own interactive interface selection.
+            if (!hikMvs)
+            {
+                string logDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ColorVision", "Logs", "DriverInstallation");
+                Directory.CreateDirectory(logDirectory);
+                string logPath = Path.Combine(logDirectory, $"CameraDriver-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.log");
+                start.Arguments = $"/NORESTART /RESTARTEXITCODE=3010 /LOG=\"{logPath}\"";
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            using Process process = Process.Start(start) ?? throw new IOException("Unable to start the camera driver installer.");
 
             // Cancellation after launch must not make the wizard imply that an elevated installer has stopped.
             await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);

@@ -752,8 +752,18 @@
   <data name="CameraDriverWizardHeader" xml:space="preserve">
     <value>相機驅動</value>
   </data>
+  <data name="CameraDriverWizardHikName" xml:space="preserve"><value>海康機器人（MVS）</value></data>
+  <data name="CameraDriverWizardHikHint" xml:space="preserve"><value>下載 MVS 5.1.0（約 776 MB）。請先停止擷取，在安裝程式中依介面選擇 GigE、USB 3.0 或對應的擷取卡驅動程式，完成後重新啟動 ColorVision。</value></data>
+  <data name="CameraDriverWizardHikInstalled" xml:space="preserve"><value>已偵測到海康 MVS 執行階段與介面驅動程式。</value></data>
+  <data name="CameraDriverWizardHikIncomplete" xml:space="preserve"><value>MVS 執行階段或介面驅動程式不完整，請依使用的介面補裝。</value></data>
+  <data name="CameraDriverWizardHikMissing" xml:space="preserve"><value>未偵測到海康 MVS 驅動程式。</value></data>
+  <data name="CameraDriverWizardHikDetails" xml:space="preserve"><value>x64 執行階段　{0}      GigE　{1}      USB 3.0　{2}
+擷取卡　{3}</value></data>
+  <data name="CameraDriverWizardDetected" xml:space="preserve"><value>已偵測到</value></data>
+  <data name="CameraDriverWizardNotDetected" xml:space="preserve"><value>未偵測到</value></data>
+  <data name="CameraDriverWizardHikResult" xml:space="preserve"><value>已偵測到 MVS 元件。請確認使用的介面驅動程式狀態，重新啟動 ColorVision 後驗證擷取。</value></data>
   <data name="CameraDriverWizardIntro" xml:space="preserve">
-    <value>本機透過 USB 連接 ColorVision（QHY）相機時需要此驅動。開啟驅動管理可偵測、下載安裝或重新安裝；僅遠端使用時可直接點擊「下一步」跳過。</value>
+    <value>本機連接相機時，請依型號安裝對應驅動程式。僅遠端使用時，可按「下一步」略過。</value>
   </data>
   <data name="CameraDriverWizardChecking" xml:space="preserve">
     <value>正在偵測相機驅動安裝狀態。</value>
@@ -762,7 +772,7 @@
     <value>暫時無法確認驅動安裝狀態，請重新偵測。</value>
   </data>
   <data name="CameraDriverWizardInstalledFormat" xml:space="preserve">
-    <value>已偵測到相機驅動，版本 {0}。如相機無法識別，仍可重新安裝。</value>
+    <value>已偵測到 USB 驅動程式，版本 {0}。</value>
   </data>
   <data name="CameraDriverWizardMissing" xml:space="preserve">
     <value>未偵測到完整的 ColorVision 相機驅動。</value>
@@ -786,7 +796,7 @@
     <value>下載並重新安裝</value>
   </data>
   <data name="CameraDriverWizardInstallHint" xml:space="preserve">
-    <value>安裝或重新安裝前，請先中斷相機 USB 連接。將下載 240301 版完整驅動安裝包；安裝完成後接回相機，並在主程式中驗證擷取。</value>
+    <value>下載 240301 版 USB 驅動程式。安裝前請中斷相機 USB 連接，完成後接回相機並驗證擷取。</value>
   </data>
   <data name="CameraDriverWizardDownloadPage" xml:space="preserve">
     <value>檢視驅動下載目錄</value>
