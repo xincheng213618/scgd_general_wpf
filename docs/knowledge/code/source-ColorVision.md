@@ -49,6 +49,9 @@ next: false
 - [RC 注册与服务快照](../../04-api-reference/engine-components/rc-registration.md) — `engine.rc-registration`
   RC 默认注册参数、节点令牌、服务目录同步与状态快照。远端删除不清本地令牌和收发主题，更新可能部分生效。
 
+- [用 .xbak 备份与恢复工位](../../04-api-reference/engine-components/workstation-backup.md) — `engine.workstation-backup`
+  工位 .xbak 手动备份与定期自动备份。按清单恢复 MySQL、设备布局、主程序设置、前后处理、设备运行设置和 ARVRPro 流程，兼容旧 SQL。
+
 - [跨模块运行问题定位](../../01-user-guide/README.md) — `operations.index`
   从启动、配置、日志、设备、流程和结果现象定位代码责任，区分已完成阶段与待验证阶段，避免用重启或改数据代替诊断。
 
@@ -237,6 +240,9 @@ next: false
   ColorVision 服务主机的状态刷新、安装修复、日志诊断、身份票据与就绪条件；自动刷新只更新日志，客户端超时不取消命令，服务停止超过两分钟仍等待排空，服务启动成功日志不证明后台清理和启动完整性检查完成。
 
 ## ColorVision/Settings {#module-436f6c6f72566973696f6e2f53657474696e6773}
+
+- [用 .xbak 备份与恢复工位](../../04-api-reference/engine-components/workstation-backup.md) — `engine.workstation-backup`
+  工位 .xbak 手动备份与定期自动备份。按清单恢复 MySQL、设备布局、主程序设置、前后处理、设备运行设置和 ARVRPro 流程，兼容旧 SQL。
 
 - [存储清理与选择性设置重置](../../04-api-reference/ui-components/storage-maintenance.md) — `ui.storage-maintenance`
   存储分类占用与模块扩展接口、独立文件确认清理，以及配置页的恢复点和选择性下次启动重置。
