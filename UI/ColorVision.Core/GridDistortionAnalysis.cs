@@ -76,6 +76,7 @@ namespace ColorVision.Core
         public double? MaxResidualPixels { get; init; }
         public double? FitResidualFraction { get; init; }
         public int FitIterations { get; init; }
+        /// <summary>Finite point estimates for diagnostics. IsAvailable gates the aggregate only.</summary>
         public IReadOnlyList<GridDistortionOpticalSample> Samples { get; init; } = Array.Empty<GridDistortionOpticalSample>();
         public string ReferenceDescription { get; init; } = "用完整等间距平面点阵联合拟合投影参考与一阶径向模型，D=100×(实际半径−无径向畸变参考半径)/参考半径；最大绝对百分比保留符号。";
         public IReadOnlyList<string> Warnings { get; init; } = new[]

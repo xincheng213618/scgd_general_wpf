@@ -44,7 +44,7 @@ namespace ColorVision.Core
                 (grid[mr, mc + 1].Y - grid[mr, mc - 1].Y) * factor,
                 (grid[mr + 1, mc].Y - grid[mr - 1, mc].Y) * factor, 0, 0, 0
             ];
-            if (!Fit(coordinates, observed, parameters, out double[] predicted, out int iterations))
+            if (!TryFitReference(coordinates, observed, parameters, out double[] predicted, out int iterations, out bool converged))
                 return Fail(estimate with { FitIterations = iterations }, "投影径向模型未收敛或参数不可辨识。");
             double sumSquared = 0, maximum = 0;
             for (int i = 0; i < count; i++)
@@ -61,9 +61,8 @@ namespace ColorVision.Core
                 RadialCoefficientPerPixelSquared = parameters[6] / (scale * scale),
                 FitRmsPixels = rms, MaxResidualPixels = maximum, FitResidualFraction = rms / minimumPitch, FitIterations = iterations
             };
-            if (minimumPitch <= 1e-9 || rms > MaximumRmsPitchFraction * minimumPitch || maximum > MaximumPointPitchFraction * minimumPitch)
-                return Fail(estimate, "点阵与居中一阶径向模型不符（RMS 超过最小点距的 1% 或单点残差超过 3%）；请检查定位、光轴偏心、切向或高阶畸变。");
-
+            // Point diagnostics only need an identifiable reference. Aggregate
+            // measurements additionally require convergence and low residuals.
             var samples = new List<GridDistortionOpticalSample>(count - 1);
             for (int row = 0; row < rows; row++)
             {
@@ -73,8 +72,9 @@ namespace ColorVision.Core
                     Reference(coordinates[row * cols + col, 0], coordinates[row * cols + col, 1], parameters, out double x, out double y);
                     double reference = Length(x, y) * scale;
                     double actual = Length(grid[row, col].X - center.X, grid[row, col].Y - center.Y);
-                    if (reference <= 1e-9 || !double.IsFinite(reference)) return Fail(estimate, "拟合参考半径退化。");
+                    if (reference <= 1e-9 || !double.IsFinite(reference)) continue;
                     double ratio = 100 * (actual - reference) / reference;
+                    if (!double.IsFinite(ratio)) continue;
                     samples.Add(new GridDistortionOpticalSample
                     {
                         PointId = grid[row, col].Id, ActualRadiusPixels = actual, ReferenceRadiusPixels = reference,
@@ -83,11 +83,19 @@ namespace ColorVision.Core
                     });
                 }
             }
+            estimate = estimate with { Samples = samples };
+            if (!converged)
+                return Fail(estimate, "投影径向模型未收敛。逐点径向偏差基于最后一次接受的投影参考，仅供参考，整体光学畸变不可用。");
+            if (samples.Count != count - 1)
+                return Fail(estimate, "部分点的拟合参考半径退化或径向偏差无效。");
+            if (rms > MaximumRmsPitchFraction * minimumPitch || maximum > MaximumPointPitchFraction * minimumPitch)
+                return Fail(estimate, "点阵与居中一阶径向模型不符（RMS 超过最小点距的 1% 或单点残差超过 3%）。逐点径向偏差仅供参考，整体光学畸变不可用。请检查定位、光轴偏心、切向或高阶畸变。");
+
             GridDistortionOpticalSample worst = samples.OrderByDescending(sample => Math.Abs(sample.RadialPercent)).ThenBy(sample => sample.PointId).First();
             return estimate with
             {
                 IsAvailable = true, OpticRatioPercent = worst.RadialPercent,
-                MaxAbsoluteRatioPercent = Math.Abs(worst.RadialPercent), MaxErrorPointId = worst.PointId, Samples = samples
+                MaxAbsoluteRatioPercent = Math.Abs(worst.RadialPercent), MaxErrorPointId = worst.PointId
             };
         }
 
@@ -121,9 +129,11 @@ namespace ColorVision.Core
             return true;
         }
 
-        private static bool Fit(double[,] coordinates, double[] observed, double[] p, out double[] predicted, out int iterations)
+        private static bool TryFitReference(double[,] coordinates, double[] observed, double[] p, out double[] predicted,
+            out int iterations, out bool converged)
         {
             iterations = 0;
+            converged = false;
             predicted = new double[observed.Length];
             if (!Predict(coordinates, p, predicted)) return false;
 
@@ -136,7 +146,7 @@ namespace ColorVision.Core
             var step = new double[ParameterCount];
             Span<double> trial = stackalloc double[ParameterCount];
             double damping = 1e-3;
-            bool converged = false;
+            bool acceptedStep = false;
             for (; iterations < 100; iterations++)
             {
                 double cost = Cost(observed, predicted);
@@ -148,6 +158,7 @@ namespace ColorVision.Core
                 if (Predict(coordinates, trial, trialPrediction) && Cost(observed, trialPrediction) < cost)
                 {
                     trial.CopyTo(p);
+                    acceptedStep = true;
                     // Retain the validated prediction for the accepted parameters.
                     (predicted, trialPrediction) = (trialPrediction, predicted);
                     damping = Math.Max(damping / 3, 1e-12);
@@ -158,10 +169,11 @@ namespace ColorVision.Core
                     // A stationary least-squares solution can have nonzero residual.
                     if (gradient.Max(Math.Abs) < 1e-11) { converged = true; break; }
                     damping *= 10;
-                    if (damping > 1e12) return false;
+                    if (damping > 1e12) break;
                 }
             }
-            if (!converged) return false;
+            // Never use an unverified initial guess or a rejected trial as a reference.
+            if (!converged && !acceptedStep) return false;
             // Check the undamped Jacobian: damping must not mask unidentifiability.
             return NormalEquations(coordinates, observed, p, predicted, trialPrediction, lower, jacobian, normal, gradient)
                 && Solve(normal, gradient, step);

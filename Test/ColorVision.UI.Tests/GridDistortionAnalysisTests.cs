@@ -157,8 +157,29 @@ public sealed class GridDistortionAnalysisTests
         Assert.True(baseline.Optical.IsAvailable);
         Assert.False(changed.Optical.IsAvailable);
         Assert.Null(changed.Optical.OpticRatioPercent);
-        Assert.Empty(changed.Optical.Samples);
+        Assert.Null(changed.Optical.MaxAbsoluteRatioPercent);
+        Assert.Null(changed.Optical.MaxErrorPointId);
+        Assert.Equal(48, changed.Optical.Samples.Count);
+        Assert.DoesNotContain(changed.Optical.Samples, p => p.PointId == 24);
+        Assert.All(changed.Optical.Samples, sample =>
+        {
+            var p = changedPoints[sample.PointId];
+            var center = changedPoints[24];
+            double actual = double.Hypot(p.X - center.X, p.Y - center.Y);
+            Assert.True(double.IsFinite(sample.RadialPercent));
+            Assert.Equal(100 * (actual - sample.ReferenceRadiusPixels) / sample.ReferenceRadiusPixels, sample.RadialPercent, 8);
+        });
         Assert.NotEmpty(changed.Optical.Warnings);
+    }
+
+    [Fact]
+    public void DegeneratePitchDoesNotFabricateOpticalSamples()
+    {
+        var grid = CreateGrid(7, 5, (row, col) => (row == 1 && col == 1 ? 20 : col * 10, row * 20));
+        var optical = GridDistortionAnalysis.Calculate(grid).Optical;
+        Assert.False(optical.IsAvailable);
+        Assert.Null(optical.OpticRatioPercent);
+        Assert.Empty(optical.Samples);
     }
 
     [Theory]
@@ -221,6 +242,7 @@ public sealed class GridDistortionAnalysisTests
         GridDistortionOpticalEstimate optical = GridDistortionAnalysis.Calculate(result).Optical;
         Assert.False(optical.IsAvailable);
         Assert.Null(optical.OpticRatioPercent);
+        Assert.Equal(48, optical.Samples.Count);
         Assert.Contains(optical.Warnings, warning => warning.Contains("模型"));
     }
 
