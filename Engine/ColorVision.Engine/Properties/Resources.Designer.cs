@@ -8501,15 +8501,6 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 全盘备份 的本地化字符串。
-        /// </summary>
-        public static string FullBackup {
-            get {
-                return ResourceManager.GetString("FullBackup", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 全范围聚焦 的本地化字符串。
         /// </summary>
         public static string FullFocus {

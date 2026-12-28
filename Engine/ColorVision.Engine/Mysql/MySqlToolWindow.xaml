@@ -5,138 +5,229 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:ColorVision.Database"
         xmlns:engine="clr-namespace:ColorVision.Engine"
+        xmlns:controls="clr-namespace:ColorVision.Themes.Controls;assembly=ColorVision.Themes"
         xmlns:properties="clr-namespace:ColorVision.Engine.Properties"
         xmlns:databaseProperties="clr-namespace:ColorVision.Database.Properties;assembly=ColorVision.Database"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance local:MySqlLocalServicesManager}"
-        Title="{x:Static properties:Resources.MysqlTool}" Height="650" Width="880" MinWidth="560" MinHeight="360"
+        Title="{x:Static properties:Resources.MysqlTool}" Height="666" Width="904" MinWidth="748" MinHeight="490"
         Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
         UseLayoutRounding="True" SnapsToDevicePixels="True" Initialized="Window_Initialized">
     <Window.Resources>
-        <Style x:Key="ToolButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Margin" Value="0,0,8,6"/>
-            <Setter Property="Padding" Value="12,4"/>
-            <Setter Property="MinHeight" Value="30"/>
-        </Style>
-        <Style x:Key="RowButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Margin" Value="6,0,0,0"/>
-            <Setter Property="Padding" Value="10,3"/>
-            <Setter Property="MinHeight" Value="26"/>
-            <Setter Property="MinWidth" Value="62"/>
-        </Style>
-        <Style x:Key="SortButton" TargetType="Button" BasedOn="{StaticResource RowButton}">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderBrush" Value="Transparent"/>
-            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
-        </Style>
-        <DataTemplate x:Key="BackupDetails" DataType="{x:Type local:MysqlBack}">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <Viewbox Width="24" Height="28" Margin="0,2,14,0" VerticalAlignment="Top">
-                    <Grid Width="24" Height="28">
-                        <Path Stroke="{DynamicResource PrimaryBrush}" StrokeThickness="1.4" StrokeLineJoin="Round"
-                              Data="M3,2 L14,2 L21,9 L21,26 L3,26 Z M14,2 L14,9 L21,9"/>
-                        <TextBlock Text="SQL" FontSize="8" FontWeight="Bold" FontFamily="Segoe UI"
-                                   HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,4" Foreground="{DynamicResource PrimaryBrush}"/>
-                    </Grid>
-                </Viewbox>
-                <StackPanel Grid.Column="1">
-                    <TextBlock Text="{Binding Name}" ToolTip="{Binding FilePath}" TextWrapping="Wrap" FontSize="14"
-                               Foreground="{DynamicResource GlobalTextBrush}"/>
-                    <DockPanel Margin="0,4,0,0">
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                            <Button Content="{engine:EngineLang Key='在文件夹中显示'}" Command="{Binding SelectCommand}" Style="{StaticResource RowButton}"/>
-                            <Button Content="{engine:EngineLang Key='重命名'}" Click="RenameBackup_Click" Style="{StaticResource RowButton}" ToolTip="F2"/>
-                            <Border Width="1" Background="{DynamicResource ButtonBorderBrush}" Margin="12,4,6,4"/>
-                            <Button Content="{x:Static properties:Resources.Restore_Mysql}" Command="{Binding RestoreCommand}" Style="{StaticResource RowButton}"/>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/ColorVision.Engine;component/WorkstationBackup/BackupStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="RowButton" TargetType="Button" BasedOn="{StaticResource BackupButton}">
+                <Setter Property="Margin" Value="8,0,0,0"/>
+                <Setter Property="MinHeight" Value="28"/>
+                <Setter Property="MinWidth" Value="60"/>
+                <Setter Property="Padding" Value="11,3"/>
+            </Style>
+            <Style x:Key="TypeMarker" TargetType="Border" BasedOn="{StaticResource BackupBadge}">
+                <Setter Property="Width" Value="49"/>
+                <Setter Property="Margin" Value="0,0,14,0"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding FileType}" Value="SQL">
+                        <Setter Property="Background" Value="{DynamicResource CV.Surface.ControlHover}"/>
+                        <Setter Property="TextElement.Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <DataTemplate x:Key="BackupDetails" DataType="{x:Type local:MysqlBack}">
+                <DockPanel>
+                    <Border Style="{StaticResource TypeMarker}">
+                        <TextBlock Text="{Binding FileType}" Style="{StaticResource BackupType}"/>
+                    </Border>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
+                        <Button Command="{Binding SelectCommand}" Style="{StaticResource BackupAction}"
+                                AutomationProperties.Name="{engine:EngineLang Key='在文件夹中显示'}" ToolTip="{engine:EngineLang Key='在文件夹中显示'}">
+                            <TextBlock Text="&#xE8B7;" Style="{StaticResource BackupGlyph}"/>
+                        </Button>
+                        <Button Click="RenameBackup_Click" Style="{StaticResource BackupAction}" Margin="4,0,0,0"
+                                AutomationProperties.Name="{engine:EngineLang Key='重命名'}" ToolTip="{engine:EngineLang Key='重命名 (F2)'}">
+                            <TextBlock Text="&#xE70F;" Style="{StaticResource BackupGlyph}"/>
+                        </Button>
+                        <Button Content="{x:Static properties:Resources.Restore_Mysql}" Command="{Binding RestoreCommand}" Style="{StaticResource RowButton}"/>
+                    </StackPanel>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Name}" ToolTip="{Binding FilePath}" TextTrimming="CharacterEllipsis"
+                                   FontSize="13" Foreground="{DynamicResource GlobalTextBrush}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,3,0,0" TextElement.Foreground="{DynamicResource SecondaryTextBrush}" TextElement.FontSize="12">
+                            <TextBlock Text="{Binding CreationTimeDisplay}" ToolTip="{x:Static properties:Resources.CreateDate}"/>
+                            <TextBlock Text="·" Margin="8,0"/>
+                            <TextBlock Text="{Binding FileSizeDisplay}" ToolTip="{engine:EngineLang Key='文件大小'}"/>
                         </StackPanel>
-                        <WrapPanel VerticalAlignment="Center" TextElement.Foreground="{DynamicResource SecondaryTextBrush}" TextElement.FontSize="12">
-                            <TextBlock Text="{Binding CreationTimeDisplay}" ToolTip="{x:Static properties:Resources.CreateDate}" Margin="0,1,16,1"/>
-                            <TextBlock Text="{Binding FileSizeDisplay}" ToolTip="{engine:EngineLang Key='文件大小'}" Margin="0,1,0,1"/>
-                        </WrapPanel>
+                    </StackPanel>
+                </DockPanel>
+            </DataTemplate>
+            <DataTemplate x:Key="BackupRename" DataType="{x:Type local:MysqlBack}">
+                <StackPanel>
+                    <TextBlock Text="{engine:EngineLang Key='备份名称（保留原扩展名）'}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,5"/>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="{engine:EngineLang Key='保存'}" Style="{StaticResource RowButton}" Click="SaveRename_Click"
+                                    CommandParameter="{Binding ElementName=RenameInput}"/>
+                            <Button Content="{engine:EngineLang Key='取消'}" Style="{StaticResource RowButton}" Click="CancelRename_Click"/>
+                        </StackPanel>
+                        <TextBox x:Name="RenameInput" TextWrapping="Wrap" VerticalContentAlignment="Center" MinHeight="28"
+                                 Style="{StaticResource TextBox.Small}" Foreground="{DynamicResource GlobalTextBrush}"
+                                 AutomationProperties.Name="{engine:EngineLang Key='重命名备份'}" Loaded="RenameInput_Loaded" KeyDown="RenameInput_KeyDown"/>
                     </DockPanel>
                 </StackPanel>
-            </Grid>
-        </DataTemplate>
-        <DataTemplate x:Key="BackupRename" DataType="{x:Type local:MysqlBack}">
-            <StackPanel>
-                <TextBlock Text="{engine:EngineLang Key='备份名称（无需输入 .sql）：'}" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,5"/>
-                <DockPanel>
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Content="{engine:EngineLang Key='保存'}" Style="{StaticResource RowButton}" Click="SaveRename_Click"
-                                CommandParameter="{Binding ElementName=RenameInput}"/>
-                        <Button Content="{engine:EngineLang Key='取消'}" Style="{StaticResource RowButton}" Click="CancelRename_Click"/>
-                    </StackPanel>
-                    <TextBox x:Name="RenameInput" TextWrapping="Wrap" VerticalContentAlignment="Center" MinHeight="28"
-                             Style="{StaticResource TextBox.Small}" Foreground="{DynamicResource GlobalTextBrush}"
-                             AutomationProperties.Name="{engine:EngineLang Key='重命名备份'}" Loaded="RenameInput_Loaded" KeyDown="RenameInput_KeyDown"/>
-                </DockPanel>
-            </StackPanel>
-        </DataTemplate>
-        <Style x:Key="BackupItem" TargetType="ListBoxItem">
-            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-            <Setter Property="ContentTemplate" Value="{StaticResource BackupDetails}"/>
-            <Setter Property="ContextMenu" Value="{Binding ContextMenu}"/>
-            <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
-            <EventSetter Event="PreviewMouseDown" Handler="BackupItem_PreviewMouseDown"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ListBoxItem">
-                        <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource CV.Border.Weak}" Background="Transparent">
-                            <Grid>
-                                <Border x:Name="Highlight" Background="{DynamicResource PrimaryBrush}" Opacity="0"/>
-                                <Border x:Name="SelectionMark" Background="{DynamicResource PrimaryBrush}" CornerRadius="2"
-                                        Width="3" Margin="0,10" HorizontalAlignment="Left" Visibility="Collapsed"/>
-                                <ContentPresenter Margin="14,10,12,10" HorizontalAlignment="Stretch"/>
-                            </Grid>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Highlight" Property="Opacity" Value="0.045"/>
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Highlight" Property="Opacity" Value="0.10"/>
-                                <Setter TargetName="SelectionMark" Property="Visibility" Value="Visible"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+            </DataTemplate>
+            <Style x:Key="BackupItem" TargetType="ListBoxItem">
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                <Setter Property="ContentTemplate" Value="{StaticResource BackupDetails}"/>
+                <Setter Property="ContextMenu" Value="{Binding ContextMenu}"/>
+                <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+                <EventSetter Event="PreviewMouseDown" Handler="BackupItem_PreviewMouseDown"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                            <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource CV.Border.Weak}" Background="Transparent">
+                                <Grid>
+                                    <Border x:Name="Highlight" Background="{DynamicResource PrimaryBrush}" Opacity="0"/>
+                                    <Border x:Name="SelectionMark" Background="{DynamicResource PrimaryBrush}" CornerRadius="2"
+                                            Width="3" Margin="0,10" HorizontalAlignment="Left" Visibility="Collapsed"/>
+                                    <ContentPresenter Margin="14,8,12,8" HorizontalAlignment="Stretch"/>
+                                </Grid>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Highlight" Property="Opacity" Value="0.045"/>
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter TargetName="Highlight" Property="Opacity" Value="0.10"/>
+                                    <Setter TargetName="SelectionMark" Property="Visibility" Value="Visible"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
     </Window.Resources>
-    <Grid Margin="16,14,16,16">
+    <Grid Margin="20,16,20,10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <WrapPanel>
-            <Button Content="{x:Static properties:Resources.MigrationBackup}" Command="{Binding BackupResourcesCommand}" Style="{StaticResource ToolButton}"/>
-            <Button Content="{x:Static properties:Resources.FullBackup}" Command="{Binding BackupAllResourcesCommand}" Style="{StaticResource ToolButton}"/>
-            <Button Content="{x:Static properties:Resources.LoadBackup}" Command="{Binding RestoreSelectCommand}" Style="{StaticResource ToolButton}"/>
-            <Button Content="{x:Static properties:Resources.DataCleanup}" Click="OpenCleanupWindow_Click" Style="{StaticResource ToolButton}"/>
-            <Button x:Name="InitializeTablesButton" Content="{x:Static databaseProperties:Resources.MenuMySqlInitTables}" Click="InitializeTables_Click"
-                    Style="{StaticResource ToolButton}" BorderBrush="{DynamicResource CV.Status.Error}"/>
-        </WrapPanel>
-        <DockPanel Grid.Row="1" Margin="0,10,0,8">
+        <DockPanel Margin="0,0,0,15">
+            <Button DockPanel.Dock="Right" Command="{Binding RestoreSelectCommand}" Style="{StaticResource BackupButton}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE8E5;" Style="{StaticResource BackupGlyph}" Margin="0,0,8,0"/>
+                    <TextBlock Text="{engine:EngineLang Key='从文件恢复'}"/>
+                </StackPanel>
+            </Button>
+            <Button DockPanel.Dock="Right" Click="OpenBackupFolder_Click" Style="{StaticResource BackupAction}"
+                    ToolTip="{Binding BackupPath}" Margin="0,0,10,0">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE8B7;" Style="{StaticResource BackupGlyph}" Margin="0,0,7,0"/>
+                    <TextBlock Text="{engine:EngineLang Key='打开备份目录'}"/>
+                </StackPanel>
+            </Button>
+            <TextBlock Text="{engine:EngineLang Key='工位备份与恢复'}" Style="{StaticResource BackupHeading}"/>
+        </DockPanel>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.12*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Border Style="{StaticResource BackupPanel}" Padding="16,12,16,13">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="24"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel>
+                        <controls:ToggleSwitch DockPanel.Dock="Right" x:Name="AutomaticEnabled" Click="AutomaticChanged"
+                                               VerticalAlignment="Center" AutomationProperties.Name="{engine:EngineLang Key='自动备份'}"/>
+                        <TextBlock Text="&#xE823;" Style="{StaticResource BackupGlyph}" Margin="0,0,9,0" FontSize="18" Foreground="{DynamicResource PrimaryBrush}"/>
+                        <TextBlock Text="{engine:EngineLang Key='自动备份'}" Style="{StaticResource BackupSection}"/>
+                    </DockPanel>
+                    <StackPanel Grid.Row="1" Margin="0,5,0,11" VerticalAlignment="Top">
+                        <TextBlock Text="{engine:EngineLang Key='随程序运行，只保留最近一次成功的备份。'}" Style="{StaticResource BackupHelp}"/>
+                        <TextBlock x:Name="AutomaticStatus" TextTrimming="CharacterEllipsis" FontSize="12" Margin="0,3,0,0"
+                                   MaxHeight="19" ToolTipService.ShowDuration="15000"
+                                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                    </StackPanel>
+                    <DockPanel Grid.Row="2" LastChildFill="False">
+                        <Button DockPanel.Dock="Right" x:Name="RestoreAutomatic" Click="RestoreAutomatic_Click" Style="{StaticResource RowButton}"
+                                Content="{x:Static properties:Resources.Restore_Mysql}" AutomationProperties.Name="{engine:EngineLang Key='恢复自动备份'}"/>
+                        <Button DockPanel.Dock="Right" x:Name="LocateAutomatic" Click="LocateAutomatic_Click" Style="{StaticResource BackupAction}"
+                                AutomationProperties.Name="{engine:EngineLang Key='在文件夹中显示'}">
+                            <TextBlock Text="&#xE8B7;" Style="{StaticResource BackupGlyph}"/>
+                        </Button>
+                        <TextBlock Text="{engine:EngineLang Key='备份间隔'}" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,9,0"/>
+                        <ComboBox x:Name="Interval" SelectionChanged="AutomaticChanged" MinHeight="32" MinWidth="108"
+                                  DisplayMemberPath="Value" SelectedValuePath="Key" AutomationProperties.Name="{engine:EngineLang Key='备份间隔'}"/>
+                    </DockPanel>
+                </Grid>
+            </Border>
+            <Border Grid.Column="2" Style="{StaticResource BackupPanel}" Padding="16,12,16,13">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="24"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel>
+                        <TextBlock Text="&#xE74E;" Style="{StaticResource BackupGlyph}" Margin="0,0,9,0" FontSize="18" Foreground="{DynamicResource PrimaryBrush}"/>
+                        <TextBlock Text="{engine:EngineLang Key='手动备份'}" Style="{StaticResource BackupSection}"/>
+                    </DockPanel>
+                    <StackPanel Grid.Row="1" Margin="0,5,0,11">
+                        <TextBlock Text="{engine:EngineLang Key='每次生成独立的 .xbak 文件。'}" Style="{StaticResource BackupHelp}"/>
+                        <TextBlock Text="{engine:EngineLang Key='包含流程、资源和设置，不含历史检测结果。'}" Style="{StaticResource BackupHelp}" Margin="0,3,0,0"/>
+                    </StackPanel>
+                    <Button x:Name="CreateBackup" Grid.Row="2" HorizontalAlignment="Left" Content="{engine:EngineLang Key='创建备份'}"
+                            Command="{Binding BackupResourcesCommand}" Style="{StaticResource BackupPrimary}"/>
+                </Grid>
+            </Border>
+        </Grid>
+        <DockPanel Grid.Row="2" Margin="0,14,0,8">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                <Button x:Name="TimeSort" Tag="CreationTime" Style="{StaticResource SortButton}" Click="Sort_Click"/>
-                <Button x:Name="NameSort" Tag="Name" Style="{StaticResource SortButton}" Click="Sort_Click"/>
+                <Grid Width="178" Margin="0,0,10,0">
+                    <TextBox x:Name="FilterInput" Style="{StaticResource TextBox.Small}" Height="30" Padding="30,2,6,2"
+                             VerticalContentAlignment="Center" TextChanged="FilterInput_Changed"
+                             AutomationProperties.Name="{engine:EngineLang Key='搜索备份文件'}"/>
+                    <TextBlock Style="{StaticResource BackupGlyph}" Text="&#xE721;" Foreground="{DynamicResource SecondaryTextBrush}"
+                               HorizontalAlignment="Left" Margin="9,0,0,0" IsHitTestVisible="False" FontSize="13"/>
+                    <TextBlock Text="{engine:EngineLang Key='搜索备份文件'}" VerticalAlignment="Center" Margin="31,0,0,0"
+                               Foreground="{DynamicResource SecondaryTextBrush}" IsHitTestVisible="False">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text,ElementName=FilterInput}" Value="">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+                <Button x:Name="TimeSort" Tag="CreationTime" Style="{StaticResource BackupAction}" Click="Sort_Click"/>
+                <Button x:Name="NameSort" Tag="Name" Style="{StaticResource BackupAction}" Click="Sort_Click"/>
             </StackPanel>
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="{engine:EngineLang Key='备份文件'}" FontSize="16" FontWeight="SemiBold"/>
-                <TextBlock Text="{Binding Items.Count, ElementName=BackupList}" Margin="8,0,0,0" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="{engine:EngineLang Key='备份记录'}" Style="{StaticResource BackupSection}"/>
+                <TextBlock Text="{Binding Items.Count, ElementName=BackupList}" Margin="8,1,0,0"
+                           Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center"/>
             </StackPanel>
         </DockPanel>
-        <Border Grid.Row="2" BorderBrush="{DynamicResource ButtonBorderBrush}" BorderThickness="1" CornerRadius="7" Padding="1">
+        <Border Grid.Row="3" Style="{StaticResource BackupPanel}" Padding="1,3">
             <Grid>
                 <ListBox x:Name="BackupList" Background="Transparent" BorderThickness="0" Padding="0" SelectionMode="Single"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="False"
                          ItemContainerStyle="{StaticResource BackupItem}" KeyDown="BackupList_KeyDown" SelectionChanged="BackupList_SelectionChanged"/>
-                <TextBlock Text="{engine:EngineLang Key='暂无备份文件'}" Foreground="{DynamicResource SecondaryTextBrush}"
+                <TextBlock x:Name="EmptyHint" Text="{engine:EngineLang Key='暂无备份文件'}" Foreground="{DynamicResource SecondaryTextBrush}"
                            HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
@@ -151,5 +242,14 @@
                 </TextBlock>
             </Grid>
         </Border>
+        <DockPanel Grid.Row="4" Margin="0,7,0,0">
+            <Button DockPanel.Dock="Right" x:Name="InitializeTablesButton" Content="{x:Static databaseProperties:Resources.MenuMySqlInitTables}"
+                    Click="InitializeTables_Click" Style="{StaticResource BackupAction}" Foreground="{DynamicResource CV.Status.Error}"/>
+            <Border DockPanel.Dock="Right" Width="1" Background="{DynamicResource CV.Border.Control}" Margin="6,8"/>
+            <Button DockPanel.Dock="Right" Content="{x:Static properties:Resources.DataCleanup}" Click="OpenCleanupWindow_Click"
+                    Style="{StaticResource BackupAction}"/>
+            <TextBlock Text="{engine:EngineLang Key='XBAK 恢复工位设置和数据，SQL 仅恢复 MySQL。'}"
+                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12"/>
+        </DockPanel>
     </Grid>
 </Window>

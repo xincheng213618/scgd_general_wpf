@@ -3,6 +3,7 @@
 using ColorVision.Common.MVVM;
 using ColorVision.Common.Utilities;
 using ColorVision.Engine;
+using ColorVision.Engine.Backup;
 using ColorVision.Themes.Controls;
 using ColorVision.UI;
 using ColorVision.UI.ServiceHost;
@@ -87,6 +88,7 @@ namespace ColorVision.Database
 
         public string CreationTimeDisplay => CreationTime.ToString("yyyy-MM-dd HH:mm:ss");
         public string FileSizeDisplay { get; }
+        public string FileType => Path.GetExtension(FilePath).Equals(WorkstationArchive.Extension, StringComparison.OrdinalIgnoreCase) ? "XBAK" : "SQL";
 
     }
 
@@ -147,7 +149,7 @@ namespace ColorVision.Database
         }
     }
 
-    public class MySqlLocalServicesManager : ViewModelBase
+    public partial class MySqlLocalServicesManager : ViewModelBase
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(MySqlLocalServicesManager));
         private const string RegistrationCenterServiceName = "RegistrationCenterService";
@@ -163,6 +165,7 @@ namespace ColorVision.Database
         private static MySqlLocalServicesManager _instance;
         private static readonly object _locker = new();
         private static readonly object MySqlPathDiscoveryLock = new();
+        internal static bool IsDatabaseMaintenanceActive => DatabaseMaintenanceGate.CurrentCount == 0;
         public static MySqlLocalServicesManager GetInstance()
         {
             if (Application.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
@@ -216,7 +219,9 @@ namespace ColorVision.Database
             }
         }
 
-        public string BackupPath { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ColorVision", "Backup");
+        private static string DefaultBackupPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ColorVision", "Backup");
+        internal static string CurrentBackupPath => _instance?.BackupPath ?? DefaultBackupPath;
+        public string BackupPath { get; set; } = DefaultBackupPath;
         public ObservableCollection<MysqlBack> Backups { get; set; } = new ObservableCollection<MysqlBack>();
         public ObservableCollection<MySqlCleanupTableInfo> CleanupTables { get; } = new ObservableCollection<MySqlCleanupTableInfo>();
         public static IReadOnlyList<string> ServiceSettingTableNames { get; } =
@@ -250,7 +255,6 @@ namespace ColorVision.Database
 
         public RelayCommand RestoreSelectCommand { get; set; }
         public RelayCommand BackupResourcesCommand { get; set; }
-        public RelayCommand BackupAllResourcesCommand { get; set; }
         public RelayCommand RefreshCleanupTablesCommand { get; set; }
         public RelayCommand CleanupHistoryCommand { get; set; }
         public RelayCommand CleanupAllResultTablesCommand { get; set; }
@@ -290,25 +294,23 @@ namespace ColorVision.Database
             if (!Directory.Exists(BackupPath))
                 Directory.CreateDirectory(BackupPath);
 
-            var sqlFiles = Directory.EnumerateFiles(BackupPath, "*.sql", SearchOption.TopDirectoryOnly)
-                .Where(filePath => string.Equals(Path.GetExtension(filePath), ".sql", StringComparison.OrdinalIgnoreCase))
+            var backupFiles = Directory.EnumerateFiles(BackupPath, "*", SearchOption.TopDirectoryOnly)
+                .Where(WorkstationArchive.IsBackupFile)
                 .OrderByDescending(f => File.GetCreationTime(f));
 
             Backups.Clear(); // 如果需要清空原有数据
-            foreach (var item in sqlFiles)
+            foreach (var item in backupFiles)
             {
                 Backups.Add(new MysqlBack(item));
             }
             RestoreSelectCommand = new RelayCommand(a => RestoreSelect());
-            BackupResourcesCommand = new RelayCommand(a => BackupResources());
-            BackupAllResourcesCommand = new RelayCommand(a => _ = BackupAllWithFeedbackAsync());
+            BackupResourcesCommand = new RelayCommand(a => WorkstationBackupWindow.ShowCreate(this));
             RefreshCleanupTablesCommand = new RelayCommand(a => _ = RefreshCleanupTablesAsync(), a => !IsCleanupBusy);
             CleanupHistoryCommand = new RelayCommand(a => CleanupHistoricalResults(), a => !IsCleanupBusy);
             CleanupAllResultTablesCommand = new RelayCommand(a => CleanupAllResultTables(), a => !IsCleanupBusy);
 
         }
 
-        private bool IsRun { get; set; }
 
         public Task RefreshCleanupTablesAsync()
         {
@@ -498,149 +500,124 @@ namespace ColorVision.Database
             }
         }
 
-        private void BackupResources()
+        public void RestoreSelect()
         {
-            _ = BackupWithFeedbackAsync(BackupMysqlResource);
-        }
-
-        private Task BackupAllWithFeedbackAsync()
-        {
-            MySqlConnectedEndpoint? endpoint = MySqlControl.GetInstance().ConnectedEndpoint;
-            return BackupWithFeedbackAsync(() => BackupAllMysql(endpoint
-                ?? throw new InvalidOperationException("完整备份需要已验证的 MySQL 连接。")));
-        }
-
-        private async Task BackupWithFeedbackAsync(Func<string> backupAction)
-        {
-            if (IsRun)
+            var dialog = new OpenFileDialog
             {
-                MessageBox.Show(ColorVision.Engine.Properties.Resources.Engine_Msg_BackupInProgress);
-                return;
+                InitialDirectory = BackupPath,
+                Filter = LocalizedText.Get("工位备份和 SQL") + " (*.xbak;*.sql)|*.xbak;*.sql|ColorVision (*.xbak)|*.xbak|SQL (*.sql)|*.sql",
+                Title = LocalizedText.Get("选择备份文件")
+            };
+            if (dialog.ShowDialog() == true)
+                _ = RestoreAndRestartAsync(dialog.FileName);
+        }
+
+        public Task RestoreAndRestartAsync(string backupFile)
+        {
+            RunOnUi(() =>
+            {
+                try { WorkstationBackupWindow.ShowRestore(backupFile); }
+                catch (Exception ex)
+                {
+                    log.Error("无法打开备份文件。", ex);
+                    MessageBox.Show(WindowHelpers.GetActiveWindow(), ex.Message, LocalizedText.Get("无法打开备份文件"), MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+            });
+            return Task.CompletedTask;
+        }
+
+        internal Task RestoreWorkstationDatabaseAsync(string backupFile, MySqlConfig config,
+            bool createRecoveryPoint, Action<string> progress) =>
+            RunWorkstationRecoveryAsync(config, progress, backupFile, createRecoveryPoint);
+
+        // Only offered after a completed import. A retry cannot reopen the SQL payload.
+        internal sealed class ServiceRecoveryException(string message, Exception cause, Func<Action<string>, Task> retry)
+            : InvalidOperationException(message, cause)
+        {
+            internal async Task RetryServicesAsync(Action<string> progress)
+            {
+                try { await retry(progress); }
+                catch (Exception ex) when (ex is not ServiceRecoveryException)
+                {
+                    // Target and maintenance-gate checks can fail before service recovery begins.
+                    // Keep the same service-only retry available without re-importing the SQL.
+                    throw new ServiceRecoveryException(ex.Message, ex, retry);
+                }
+            }
+        }
+
+        private async Task RunWorkstationRecoveryAsync(MySqlConfig config, Action<string> progress,
+            string? backupFile = null, bool createRecoveryPoint = false)
+        {
+            if (MySqlDatabaseTarget.From(config) != MySqlDatabaseTarget.From(MySqlControl.Config))
+                throw new InvalidOperationException("目标数据库已切换，请核实连接后重新打开备份。");
+            if (!DatabaseMaintenanceGate.Wait(0))
+                throw new InvalidOperationException("已有数据库维护任务正在执行，请稍后重试。");
+
+            string currentStage = "校验备份";
+            void Report(string message)
+            {
+                log.Info($"{currentStage}: {message}");
+                progress(message);
             }
 
-            IsRun = true;
+            DatabaseMaintenanceDepth.Value++;
+            bool databaseImported = backupFile == null;
             try
             {
-                await Task.Run(backupAction).ConfigureAwait(false);
-                RunOnUi(() => MessageBox.Show(Application.Current.GetActiveWindow(), ColorVision.Engine.Properties.Resources.Engine_Msg_BackupSuccess));
+                if (backupFile != null)
+                {
+                    if (createRecoveryPoint)
+                    {
+                        currentStage = "创建恢复前备份";
+                        Report("正在备份目标数据库的现有基础表…");
+                        string? recoveryPath = await Task.Run(() => BackupBeforeRestore(config));
+                        Report(recoveryPath == null ? "目标库没有基础表。" : $"恢复前数据库备份：{recoveryPath}");
+                        if (MySqlDatabaseTarget.From(config) != MySqlDatabaseTarget.From(MySqlControl.Config))
+                            throw new InvalidOperationException("备份期间数据库目标已切换，已停止导入。");
+                    }
+                    currentStage = "导入数据库";
+                    Report($"使用业务账号导入到数据库 {config.Database}");
+                    await ExecuteSqlFileCoreAsync(backupFile, config, Config.MysqlPath,
+                        selectDatabase: true, workstationDump: createRecoveryPoint).ConfigureAwait(false);
+                    databaseImported = true;
+                    Report("SQL 数据导入完成");
+                }
+
+                currentStage = "同步服务配置";
+                Report("同步注册中心、x64 主服务和 dev 主服务的 MySql.config");
+                IReadOnlyList<string> synchronizedFiles = await Task.Run(() =>
+                    MySqlDatabaseMaintenanceService.SynchronizeInstalledServiceConfigs(config, Report)).ConfigureAwait(false);
+                if (synchronizedFiles.Count == 0)
+                    throw new InvalidOperationException("未找到任何已安装服务的 MySql.config，已停止服务重启。");
+                Report($"服务配置同步完成，共更新 {synchronizedFiles.Count} 个文件");
+
+                currentStage = "重启注册中心服务";
+                Report($"正在重启 {RegistrationCenterServiceName}");
+                ServiceHostResponse response = await ColorVisionServiceHostClient.Default.RestartServiceAsync(
+                    RegistrationCenterServiceName,
+                    timeoutSeconds: 60,
+                    timeout: TimeSpan.FromSeconds(90)).ConfigureAwait(false);
+                if (!response.Success)
+                    throw new InvalidOperationException($"{ColorVision.Engine.Properties.Resources.Engine_Msg_ServiceRestartFailed} {response.Message}");
+
+                Report(response.Message);
             }
             catch (Exception ex)
             {
-                log.Error("MySQL备份失败。", ex);
-                RunOnUi(() => MessageBox.Show(Application.Current?.GetActiveWindow(), LocalizedText.Format($"备份失败：{ex.Message}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error));
-            }
-            finally
-            {
-                IsRun = false;
-            }
-        }
-
-
-        public void RestoreSelect()
-        {
-            OpenFileDialog openFileDialog = new OpenFileDialog
-            {
-                InitialDirectory = BackupPath, // Set the initial directory
-                Filter = "SQL Files (*.sql)|*.sql", // Filter for file types
-                Title = "Select a Backup File"
-            };
-
-            // Show the dialog and get the result
-            if (openFileDialog.ShowDialog() == true)
-            {
-                string filePath = openFileDialog.FileName; // Get the selected file path
-                if (!string.Equals(Path.GetExtension(filePath), ".sql", StringComparison.OrdinalIgnoreCase))
-                {
-                    MessageBox.Show(Application.Current.GetActiveWindow(), LocalizedText.Get("仅支持加载 .sql 备份文件。"));
-                    return;
-                }
-
-                _ = RestoreAndRestartAsync(filePath);
-            }
-        }
-
-        public async Task RestoreAndRestartAsync(string backupFile)
-        {
-            bool ownsMaintenanceGate = false;
-            if (DatabaseMaintenanceDepth.Value > 0)
-            {
-                DatabaseMaintenanceDepth.Value++;
-            }
-            else if (DatabaseMaintenanceGate.Wait(0))
-            {
-                DatabaseMaintenanceDepth.Value = 1;
-                ownsMaintenanceGate = true;
-            }
-            else
-            {
-                RunOnUi(() => MessageBox.Show(Application.Current?.GetActiveWindow(), LocalizedText.Get("已有数据库维护任务正在执行，请稍候。"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Information));
-                return;
-            }
-
-            MySqlConfig config = MySqlDatabaseMaintenanceService.CloneConfig(MySqlSetting.Instance.MySqlConfig, MySqlSetting.Instance.MySqlConfig.Database);
-            MySqlRestoreProgressWindow? progressWindow = null;
-            RunOnUi(() =>
-            {
-                progressWindow = new MySqlRestoreProgressWindow(backupFile, config.Database)
-                {
-                    Owner = WindowHelpers.GetActiveWindow()
-                };
-                progressWindow.Show();
-            });
-
-            void Report(string stage, string message, int progress)
-            {
-                log.Info($"{stage}: {message}");
-                progressWindow?.Report(stage, message, progress);
-            }
-
-            try
-            {
-                string currentStage = "校验备份";
-                bool databaseImported = false;
-                try
-                {
-                    Report("校验备份", $"正在校验 SQL 文件：{backupFile}", 5);
-                    currentStage = "导入数据库";
-                    Report("导入数据库", $"使用业务账号导入到数据库 {config.Database}", 15);
-                    await RestoreMysqlCoreAsync(backupFile, config).ConfigureAwait(false);
-                    databaseImported = true;
-                    Report("导入数据库", "SQL 数据导入完成", 65);
-
-                    currentStage = "同步服务配置";
-                    Report("同步服务配置", "同步注册中心、x64 主服务和 dev 主服务的 MySql.config", 72);
-                    IReadOnlyList<string> synchronizedFiles = await Task.Run(() =>
-                        MySqlDatabaseMaintenanceService.SynchronizeInstalledServiceConfigs(
-                            config,
-                            message => Report("同步服务配置", message, 78))).ConfigureAwait(false);
-                    if (synchronizedFiles.Count == 0)
-                        throw new InvalidOperationException("未找到任何已安装服务的 MySql.config，数据库已导入，但已停止服务重启。");
-                    Report("同步服务配置", $"服务配置同步完成，共更新 {synchronizedFiles.Count} 个文件", 82);
-
-                    currentStage = "重启注册中心服务";
-                    Report("重启服务", $"正在重启 {RegistrationCenterServiceName}", 88);
-                    ServiceHostResponse response = await ColorVisionServiceHostClient.Default.RestartServiceAsync(
-                        RegistrationCenterServiceName,
-                        timeoutSeconds: 60,
-                        timeout: TimeSpan.FromSeconds(90)).ConfigureAwait(false);
-                    if (!response.Success)
-                        throw new InvalidOperationException($"{ColorVision.Engine.Properties.Resources.Engine_Msg_ServiceRestartFailed} {response.Message}");
-
-                    Report("重启服务", response.Message, 96);
-                    progressWindow?.Complete(true, "SQL 恢复、服务配置同步及注册中心重启均已完成。可检查上方详情，然后重启 ColorVision。");
-                }
-                catch (Exception ex)
-                {
-                    string failureSummary = BuildRestoreFailureSummary(databaseImported, currentStage);
-                    log.Error($"MySQL 备份恢复失败：{failureSummary}：{backupFile}", ex);
-                    progressWindow?.Complete(false, $"{failureSummary}：{ex.Message}");
-                }
+                string failureSummary = BuildRestoreFailureSummary(databaseImported, currentStage);
+                if (!databaseImported && currentStage == "导入数据库")
+                    failureSummary += "，可能已有部分写入";
+                log.Error(failureSummary, ex);
+                string message = $"{failureSummary}：{ex.Message}";
+                if (databaseImported)
+                    throw new ServiceRecoveryException(message, ex, report => RunWorkstationRecoveryAsync(config, report));
+                throw new InvalidOperationException(message, ex);
             }
             finally
             {
                 DatabaseMaintenanceDepth.Value--;
-                if (ownsMaintenanceGate)
-                    ReleaseDatabaseMaintenanceGate();
+                ReleaseDatabaseMaintenanceGate();
             }
         }
 
@@ -1337,7 +1314,8 @@ namespace ColorVision.Database
         public static string BuildMigrationDictionaryDependencyStatements(string connectionString, Action<string>? logCallback = null)
             => BuildMigrationDictionaryDependencyStatements(connectionString, logCallback, requireSensorDependencies: false);
 
-        internal static string BuildMigrationDictionaryDependencyStatements(string connectionString, Action<string>? logCallback, bool requireSensorDependencies)
+        internal static string BuildMigrationDictionaryDependencyStatements(string connectionString, Action<string>? logCallback,
+            bool requireSensorDependencies, bool requireDictionaryDependencies = false)
         {
             try
             {
@@ -1361,7 +1339,7 @@ namespace ColorVision.Database
                            WHERE dm.{QuoteIdentifier("id")} = {QuoteIdentifier(DictionaryItemTableName)}.{QuoteIdentifier("pid")}
                              AND dm.{QuoteIdentifier("mod_type")} = 5)");
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (!requireDictionaryDependencies)
                 {
                     logCallback?.Invoke(string.Format(ColorVision.Engine.Properties.Resources.Mysql_DictionaryDependenciesAddFailed, ex.Message));
                     sql.Clear();
@@ -1376,7 +1354,7 @@ namespace ColorVision.Database
                 logCallback?.Invoke(ColorVision.Engine.Properties.Resources.Mysql_DictionaryDependenciesAdded);
                 return sql.ToString();
             }
-            catch (Exception ex) when (!requireSensorDependencies)
+            catch (Exception ex) when (!requireSensorDependencies && !requireDictionaryDependencies)
             {
                 logCallback?.Invoke(string.Format(ColorVision.Engine.Properties.Resources.Mysql_DictionaryDependenciesAddFailed, ex.Message));
                 return string.Empty;
@@ -1474,7 +1452,8 @@ namespace ColorVision.Database
             string backupFile,
             MySqlConfig config,
             string mysqlPath,
-            bool selectDatabase)
+            bool selectDatabase,
+            bool workstationDump = false)
         {
             string fullBackupPath = Path.GetFullPath(backupFile);
             if (!string.Equals(Path.GetExtension(fullBackupPath), ".sql", StringComparison.OrdinalIgnoreCase))
@@ -1485,6 +1464,14 @@ namespace ColorVision.Database
                 throw new InvalidOperationException("MySQL备份文件为空，已中止恢复。");
 
             ProcessStartInfo startInfo = CreateMySqlProcessStartInfo(mysqlPath, config, redirectStandardInput: true);
+            if (workstationDump)
+            {
+                startInfo.ArgumentList.Insert(0, "--no-defaults");
+                startInfo.ArgumentList.Add("--protocol=TCP");
+                startInfo.ArgumentList.Add("--binary-mode");
+                startInfo.ArgumentList.Add("--local-infile=0");
+                startInfo.ArgumentList.Add("--");
+            }
             if (selectDatabase)
                 startInfo.ArgumentList.Add(config.Database);
 

@@ -25,7 +25,11 @@ namespace ColorVision
                         }
                         else
                         {
-                            ForwardedCommandLineHandler.Handle(parsedArgs);
+                            if (parsedArgs is ["-i", string file] &&
+                                string.Equals(System.IO.Path.GetExtension(file), ".xbak", StringComparison.OrdinalIgnoreCase))
+                                _ = Dispatcher.InvokeAsync(() => ForwardedCommandLineHandler.Handle(parsedArgs));
+                            else
+                                ForwardedCommandLineHandler.Handle(parsedArgs);
                         }
                         if (WindowState == System.Windows.WindowState.Minimized)
                             WindowState = System.Windows.WindowState.Normal;

@@ -1,6 +1,8 @@
 ﻿using ColorVision.Themes;
+using ColorVision.Common.Utilities;
 using ColorVision.UI.Menus;
 using ColorVision.Engine;
+using ColorVision.Engine.Backup;
 using System;
 using System.Collections.Specialized;
 using System.ComponentModel;
@@ -35,6 +37,9 @@ namespace ColorVision.Database
     public partial class MySqlToolWindow : Window
     {
         private ListCollectionView _backupsView = null!;
+        private readonly AutomaticBackupService automatic = AutomaticBackupService.Instance;
+        private bool updatingAutomatic = true;
+        private string AutomaticPath => AutomaticBackupService.FilePath(((MySqlLocalServicesManager)DataContext).BackupPath);
         private ListBoxItem? _renameItem;
         private string _sortProperty = nameof(MysqlBack.CreationTime);
         private ListSortDirection _sortDirection = ListSortDirection.Descending;
@@ -44,6 +49,7 @@ namespace ColorVision.Database
         public MySqlToolWindow()
         {
             InitializeComponent();
+            Height = Math.Min(Height, Math.Max(MinHeight, SystemParameters.WorkArea.Height - 24));
             this.ApplyCaption();
         }
 
@@ -51,9 +57,17 @@ namespace ColorVision.Database
         {
             var manager = MySqlLocalServicesManager.GetInstance();
             DataContext = manager;
+            int[] intervals = [1, 3, 7, 14, 30];
+            Interval.ItemsSource = intervals.Append(AutomaticBackupService.Settings.IntervalDays)
+                .Where(days => days is >= 1 and <= 365).Distinct().Order()
+                .ToDictionary(days => days, days => days == 1 ? EngineLocalization.Get("每天") : EngineLocalization.Format($"每 {days} 天"));
+            RefreshAutomatic();
+            automatic.Changed += AutomaticStateChanged;
+            Closed += (_, _) => automatic.Changed -= AutomaticStateChanged;
             _backupsView = new ListCollectionView(manager.Backups)
             {
-                Filter = item => item is MysqlBack backup && IsSqlBackup(backup.FilePath)
+                Filter = item => item is MysqlBack backup && WorkstationArchive.IsBackupFile(backup.FilePath)
+                    && backup.Name.Contains(FilterInput.Text.Trim(), StringComparison.CurrentCultureIgnoreCase)
             };
             BackupList.ItemsSource = _backupsView;
             ApplySort();
@@ -75,8 +89,74 @@ namespace ColorVision.Database
             }, CanUseFile));
         }
 
-        private static bool IsSqlBackup(string filePath) =>
-            string.Equals(Path.GetExtension(filePath), ".sql", StringComparison.OrdinalIgnoreCase);
+
+        private void OpenBackupFolder_Click(object sender, RoutedEventArgs e) =>
+            PlatformHelper.OpenFolder(((MySqlLocalServicesManager)DataContext).BackupPath);
+
+        private void LocateAutomatic_Click(object sender, RoutedEventArgs e) => PlatformHelper.OpenFolderAndSelectFile(AutomaticPath);
+
+        private async void RestoreAutomatic_Click(object sender, RoutedEventArgs e) =>
+            await MySqlLocalServicesManager.GetInstance().RestoreAndRestartAsync(AutomaticPath);
+
+        private void AutomaticStateChanged(object? sender, EventArgs e) => RefreshAutomatic();
+
+        private void RefreshAutomatic()
+        {
+            updatingAutomatic = true;
+            try
+            {
+                var settings = AutomaticBackupService.Settings;
+                AutomaticEnabled.IsChecked = settings.Enabled;
+                Interval.SelectedValue = settings.IntervalDays;
+                Interval.IsEnabled = AutomaticEnabled.IsEnabled = !automatic.IsRunning;
+                string path = AutomaticPath;
+                bool exists = File.Exists(path);
+                LocateAutomatic.Visibility = RestoreAutomatic.Visibility = exists ? Visibility.Visible : Visibility.Collapsed;
+                CreateBackup.IsEnabled = RestoreAutomatic.IsEnabled = !automatic.IsRunning;
+                AutomaticStatus.SetResourceReference(TextBlock.ForegroundProperty, automatic.HasFailure ? "CV.Status.Error" : "SecondaryTextBrush");
+                LocateAutomatic.ToolTip = RestoreAutomatic.ToolTip = path;
+                string status = automatic.Status;
+                if (exists && status.Length == 0)
+                {
+                    var last = File.GetLastWriteTimeUtc(path);
+                    if (settings.Enabled && settings.NextDueUtc(last) is DateTime due)
+                        status = EngineLocalization.Format($"下次 {due.ToLocalTime():MM-dd HH:mm}");
+                    status = EngineLocalization.Format($"上次 {last.ToLocalTime():yyyy-MM-dd HH:mm}") + (status.Length == 0 ? "" : "    ·    " + status);
+                }
+                else if (status.Length == 0)
+                    status = settings.Enabled ? EngineLocalization.Get("等待首次备份") : EngineLocalization.Get("开启后将立即创建首份备份。");
+                AutomaticStatus.Text = status;
+            }
+            finally
+            {
+                updatingAutomatic = false;
+            }
+        }
+
+        private void AutomaticChanged(object sender, RoutedEventArgs e)
+        {
+            if (updatingAutomatic || Interval.SelectedValue is not int days) return;
+            try
+            {
+                automatic.Configure(new AutomaticBackupConfig
+                {
+                    Enabled = AutomaticEnabled.IsChecked == true,
+                    IntervalDays = days
+                });
+            }
+            catch (Exception ex)
+            {
+                RefreshAutomatic();
+                MessageBox.Show(this, ex.Message, EngineLocalization.Get("自动备份"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void FilterInput_Changed(object sender, TextChangedEventArgs e)
+        {
+            if (_backupsView == null) return;
+            _backupsView.Refresh();
+            EmptyHint.Text = string.IsNullOrWhiteSpace(FilterInput.Text) ? EngineLocalization.Get("暂无备份文件") : EngineLocalization.Get("没有匹配的备份文件");
+        }
 
         private void Sort_Click(object sender, RoutedEventArgs e)
         {
@@ -137,7 +217,7 @@ namespace ColorVision.Database
                 return;
             _renameItem = item;
             // A sort refresh replaces the ListBoxItem that owns the edit buffer.
-            TimeSort.IsEnabled = NameSort.IsEnabled = false;
+            TimeSort.IsEnabled = NameSort.IsEnabled = FilterInput.IsEnabled = false;
             item.ContextMenu = null;
             item.ContentTemplate = (DataTemplate)FindResource("BackupRename");
             BackupList.ScrollIntoView(backup);
@@ -169,7 +249,7 @@ namespace ColorVision.Database
         {
             if (_renameItem is not { } item) return;
             _renameItem = null;
-            TimeSort.IsEnabled = NameSort.IsEnabled = true;
+            TimeSort.IsEnabled = NameSort.IsEnabled = FilterInput.IsEnabled = true;
             item.ClearValue(ContentControl.ContentTemplateProperty);
             item.ClearValue(ContextMenuProperty);
             if (item.IsSelected) item.Focus();
@@ -199,8 +279,11 @@ namespace ColorVision.Database
                 backup.Name = Path.GetFileName(targetPath);
                 EndRename();
                 _backupsView.Refresh();
-                BackupList.SelectedItem = backup;
-                BackupList.ScrollIntoView(backup);
+                if (_backupsView.Contains(backup))
+                {
+                    BackupList.SelectedItem = backup;
+                    BackupList.ScrollIntoView(backup);
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
             {
@@ -226,9 +309,10 @@ namespace ColorVision.Database
                 return false;
             }
 
+            string extension = Path.GetExtension(backup.FilePath);
             string name = input;
-            if (name.EndsWith(".sql", StringComparison.OrdinalIgnoreCase))
-                name = name[..^4];
+            if (name.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+                name = name[..^extension.Length];
 
             if (string.IsNullOrWhiteSpace(name))
             {
@@ -236,7 +320,7 @@ namespace ColorVision.Database
                 return false;
             }
 
-            if (name.Length + ".sql".Length > 255)
+            if (name.Length + extension.Length > 255)
             {
                 error = EngineLocalization.Get("备份名称过长，请缩短后重试。");
                 return false;
@@ -261,15 +345,15 @@ namespace ColorVision.Database
                 var manager = MySqlLocalServicesManager.GetInstance();
                 string backupDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(manager.BackupPath));
                 string sourcePath = Path.GetFullPath(backup.FilePath);
-                if (!File.Exists(sourcePath) || !IsSqlBackup(sourcePath) ||
+                if (!File.Exists(sourcePath) || !WorkstationArchive.IsBackupFile(sourcePath) ||
                     !string.Equals(Path.GetDirectoryName(sourcePath), backupDirectory, StringComparison.OrdinalIgnoreCase))
                 {
-                    error = EngineLocalization.Get("只能重命名备份目录中的 SQL 文件。");
+                    error = EngineLocalization.Get("只能重命名备份目录中的 .xbak 或 .sql 文件。");
                     return false;
                 }
 
-                string candidateTargetPath = Path.GetFullPath(Path.Combine(backupDirectory, $"{name}.sql"));
-                if (!IsSqlBackup(candidateTargetPath) ||
+                string candidateTargetPath = Path.GetFullPath(Path.Combine(backupDirectory, $"{name}{extension}"));
+                if (!WorkstationArchive.IsBackupFile(candidateTargetPath) ||
                     !string.Equals(Path.GetDirectoryName(candidateTargetPath), backupDirectory, StringComparison.OrdinalIgnoreCase))
                 {
                     error = EngineLocalization.Get("目标文件名超出了备份目录。");

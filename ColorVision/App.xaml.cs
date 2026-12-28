@@ -158,6 +158,19 @@ namespace ColorVision
             string launchDirectory = Environment.CurrentDirectory;
             Directory.SetCurrentDirectory(AppDomain.CurrentDomain.BaseDirectory);
 
+            // Unlike update packages, backups need the installed project providers. Route to an
+            // existing workspace before the normal single-instance replacement policy can close it.
+            if (exportFile == null && inputFile != null && string.Equals(Path.GetExtension(inputFile), ".xbak", StringComparison.OrdinalIgnoreCase)
+                && Update.ApplicationUpdateProcessCoordinator.GetPackageRecipientWindow() is IntPtr recipient)
+            {
+                bool forwarded = SingleInstanceCommandLineTransport.TrySend(recipient, ["-i", Path.GetFullPath(inputFile, launchDirectory)], requireAcknowledgement: true);
+                if (!forwarded)
+                    MessageBox.Show("无法将备份交给已运行的 ColorVision。请在目标窗口中打开备份。", "ColorVision");
+                Exit -= Application_Exit;
+                Shutdown(forwarded ? 0 : 1);
+                return;
+            }
+
             if (packageLaunch)
             {
                 var outcome = Update.StartupUpdatePackageHandler.HandleIfUpdatePackage(inputFile, launchDirectory,

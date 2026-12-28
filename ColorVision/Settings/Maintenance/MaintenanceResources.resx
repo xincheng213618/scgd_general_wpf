@@ -127,4 +127,10 @@
   <data name="FileHint" xml:space="preserve"><value>选择文件查看完整路径，双击定位文件，右键可复制路径。</value></data>
   <data name="ClearSearch" xml:space="preserve"><value>清除搜索</value></data>
   <data name="Processed" xml:space="preserve"><value>已处理</value></data>
+  <data name="WorkstationAppSettings" xml:space="preserve"><value>主程序本地设置</value></data>
+  <data name="WorkstationAppScope" xml:space="preserve"><value>设备显示与分组、外观、语言、快捷键和流程偏好。保留本机账号、连接和目录。</value></data>
+  <data name="WorkstationLayoutIncluded" xml:space="preserve"><value>含设备控制布局</value></data>
+  <data name="WorkstationLayoutRestore" xml:space="preserve"><value>将替换设备控制布局，包括显示、分组、置顶、展开和顺序。</value></data>
+  <data name="WorkstationLayoutDefault" xml:space="preserve"><value>此备份未记录设备布局，恢复后按默认布局显示全部控制项。</value></data>
+  <data name="WorkstationLayoutInvalid" xml:space="preserve"><value>设备控制布局无效，请检查分组和控制项。</value></data>
 </root>

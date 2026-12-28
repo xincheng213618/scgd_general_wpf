@@ -87,11 +87,11 @@ provider 等待维护锁后再次检查端点，并在首次变更前复核。�
 
 `MySqlLocalServicesManager.RunDatabaseMaintenance` 使用进程内 `SemaphoreSlim`，以 `AsyncLocal<int>` 允许同一维护调用链嵌套。它串行化使用该入口的维护动作，不停止采集/流程，不阻止其它 DAO、浏览器、直接 SQL 或外部进程写入，也不是数据库事务。等待入口没有用户取消协议。
 
-MySQL 工具的“全盘备份”和维护窗口的“创建完整备份”都调用 `BackupAllMysql`，使用已验证的 MySQL 端点。普通清理默认不自动备份，见[维护窗口策略](./database-maintenance.md#备份、执行与失败分层)。内部组合操作 `ExecuteCleanupWithBackup` 在同一维护门内先备份，复核端点后执行传入动作。provider 自身的 `CleanupHistory` / `CleanupTables` / `CleanupAll` 直接执行清理。
+MySQL 工具的手动和自动备份均通过 `ExportWorkstationSql` 将迁移 SQL 收入[工位备份包](./workstation-backup.md)，不包含历史结果。维护窗口的“创建完整备份”调用 `BackupAllMysql` 从已验证的 MySQL 端点直接导出完整 SQL。普通清理默认不自动备份，见[维护窗口策略](./database-maintenance.md#备份、执行与失败分层)。内部组合操作 `ExecuteCleanupWithBackup` 在同一维护门内先备份，复核端点后执行传入动作。provider 自身的 `CleanupHistory` / `CleanupTables` / `CleanupAll` 直接执行清理。
 
 索引优化不走 `ExecuteCleanupWithBackup`。失败后先确认每张表的 DDL 执行情况和跳过汇总，系统不会自动恢复。
 
-完整 SQL 备份的实际过程是：
+维护窗口创建独立的完整 SQL 备份时执行以下步骤。
 
 - 从已验证的库枚举 `BASE TABLE`，将同一目标的主机、端口、库名和表名交给配置的 `mysqldump.exe`。完整备份使用 `--protocol=TCP`，以 `--no-defaults` 跳过常规客户端选项文件。范围覆盖该库的基础表。
 - 写入默认“我的文档/ColorVision/Backup”下的唯一 `.sql.part`，正常完成并确认非空后改名为最终 `.sql`，再加入管理器备份列表。路径以实际 `BackupPath` 为准；失败尝试删除临时文件。

@@ -131,6 +131,8 @@ related: ["engine.index","platform.runtime","operations.device-configuration","e
 
 `DisPlayManagerConfig.HiddenControls` 和 `ControlExpandedStates` 与 `StoreIndex`、`PinnedControls`、`ControlGroups` 一样按 `PersistenceKey` 保存。标题开合、分组开合和管理窗口变更经过短延迟合写入配置，窗口关闭时刷新尚未写入的变更。展开状态只由 `ControlExpandedStates` 管理，没有记录的控件默认展开；旧的 `DisPlayName` 排序、分组、置顶、隐藏、开合和选择键会在遇到同一控件时复制到稳定键，兼容现有统一面板配置。
 
+[工位备份](./workstation-backup.md)随主程序设置保存设备控制布局。新包恢复后采用来源工位的隐藏名单和分组。旧包同时恢复 MySQL 和主程序设置却缺少布局时，使用默认布局，全部控制项可见。单独导入 SQL 不更改布局。
+
 ### 设备行置顶与顺序
 
 悬停卡片时，`DisplayControlHeaderActions` 从左到右显示 **…** 和 **属性**，置顶后位置不变。工作流程标题只显示 **…**。移出卡片后按钮隐藏并保留占位，菜单打开时 **…** 保持高亮。用 Tab 导航时显示当前聚焦的按钮。

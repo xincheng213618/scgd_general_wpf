@@ -107,6 +107,12 @@ namespace ColorVision.Engine.FlowProcessing.PreProcess
         public static PreProcessManager GetInstance() { lock (_locker) { _instance ??= new PreProcessManager(); return _instance; } }
         internal static PreProcessManager? Current { get { lock (_locker) { return _instance; } } }
 
+        // The next use must read the restored list without constructing or running processors here.
+        internal static void InvalidateAfterRestore()
+        {
+            lock (_locker) _instance = null;
+        }
+
         public ObservableCollection<PreProcessAction> Processes { get; } = new ObservableCollection<PreProcessAction>();
         public ObservableCollection<PreProcessTypeOption> AvailableProcessTypes { get; } = new ObservableCollection<PreProcessTypeOption>();
 
@@ -204,7 +210,7 @@ namespace ColorVision.Engine.FlowProcessing.PreProcess
             }
         }
 
-        private static bool IsSelectablePreProcessType(Type type)
+        internal static bool IsSelectablePreProcessType(Type type)
         {
             return typeof(IPreProcessor).IsAssignableFrom(type)
                 && !type.IsAbstract

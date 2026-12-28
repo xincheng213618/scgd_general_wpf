@@ -1,0 +1,143 @@
+<Window x:Class="ColorVision.Engine.Backup.WorkstationBackupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:engine="clr-namespace:ColorVision.Engine"
+        Title="ColorVision" Width="738" SizeToContent="Height" MinWidth="560" MinHeight="410"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" UseLayoutRounding="True"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/ColorVision.Engine;component/WorkstationBackup/BackupStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="ModuleIcon" TargetType="Path">
+                <Setter Property="Stroke" Value="{DynamicResource CV.Tag.Foreground}"/>
+                <Setter Property="StrokeThickness" Value="1.45"/>
+                <Setter Property="StrokeStartLineCap" Value="Round"/>
+                <Setter Property="StrokeEndLineCap" Value="Round"/>
+                <Setter Property="StrokeLineJoin" Value="Round"/>
+                <Setter Property="Data" Value="M3,6 Q3,4 5,4 H10 L13,7 H19 Q21,7 21,9 V18 Q21,20 19,20 H5 Q3,20 3,18 Z M3,10 H21"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding ModuleId}" Value="mysql">
+                        <Setter Property="Data" Value="M4,6 A8,3 0 1 0 20,6 A8,3 0 1 0 4,6 M4,6 V18 A8,3 0 0 0 20,18 V6 M4,12 A8,3 0 0 0 20,12"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding ModuleId}" Value="application">
+                        <Setter Property="Data" Value="M4,6 H8 M13,6 H20 M4,12 H14 M19,12 H20 M4,18 H6 M11,18 H20 M8,6 A2.5,2.5 0 1 0 13,6 A2.5,2.5 0 1 0 8,6 M14,12 A2.5,2.5 0 1 0 19,12 A2.5,2.5 0 1 0 14,12 M6,18 A2.5,2.5 0 1 0 11,18 A2.5,2.5 0 1 0 6,18"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding ModuleId}" Value="preprocess">
+                        <Setter Property="Data" Value="M3,12 H15 M10,7 L15,12 10,17 M13,4 H19 Q21,4 21,6 V18 Q21,20 19,20 H13"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding ModuleId}" Value="postprocess">
+                        <Setter Property="Data" Value="M9,12 H21 M16,7 L21,12 16,17 M11,4 H5 Q3,4 3,6 V18 Q3,20 5,20 H11"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding ModuleId}" Value="device-runtime">
+                        <Setter Property="Data" Value="M3,6 Q3,4 5,4 H19 Q21,4 21,6 V15 Q21,17 19,17 H5 Q3,17 3,15 Z M12,17 V21 M8,21 H16 M3,13 H21"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <Style TargetType="Button" BasedOn="{StaticResource BackupButton}">
+                <Setter Property="Margin" Value="8,0,0,0"/>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+    <Grid Margin="24,20,24,18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <StackPanel>
+            <DockPanel>
+                <Border DockPanel.Dock="Right" Style="{StaticResource BackupBadge}">
+                    <TextBlock x:Name="FormatLabel" Style="{StaticResource BackupType}"/>
+                </Border>
+                <TextBlock x:Name="Heading" Style="{StaticResource BackupHeading}"/>
+            </DockPanel>
+            <TextBlock x:Name="Subtitle" Margin="0,5,0,14" Style="{StaticResource BackupHelp}"/>
+            <DockPanel Margin="0,0,0,8">
+                <TextBlock Text="&#xE8B7;" Style="{StaticResource BackupGlyph}" Margin="0,0,8,0" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                <TextBlock DockPanel.Dock="Right" x:Name="CountLabel" Margin="12,0,0,0" FontWeight="SemiBold"
+                           Foreground="{DynamicResource PrimaryBrush}" Visibility="{Binding Visibility,ElementName=Overview}"/>
+                <TextBlock x:Name="Location" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+                    <Run x:Name="BackupName"/><Run x:Name="BackupDirectory" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                </TextBlock>
+            </DockPanel>
+        </StackPanel>
+        <ScrollViewer x:Name="Overview" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Border Style="{StaticResource BackupPanel}" Padding="1,2" Margin="0,0,2,1">
+                <ItemsControl x:Name="BackupItems" AlternationCount="128">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Padding="13,8">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="BorderThickness" Value="0,1,0,0"/>
+                                        <Setter Property="BorderBrush" Value="{DynamicResource CV.Border.Weak}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding (ItemsControl.AlternationIndex),RelativeSource={RelativeSource AncestorType=ContentPresenter}}" Value="0">
+                                                <Setter Property="BorderThickness" Value="0"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <DockPanel>
+                                    <Border Style="{StaticResource BackupBadge}" Width="32" Height="32" Padding="0" CornerRadius="8" Margin="0,1,12,0">
+                                        <Viewbox Width="22" Height="22">
+                                            <Path Width="24" Height="24" Style="{StaticResource ModuleIcon}"/>
+                                        </Viewbox>
+                                    </Border>
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Size}" Style="{StaticResource BackupHelp}" Margin="8,0,0,0" FontSize="12"/>
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Notice}" FontWeight="SemiBold" Foreground="{DynamicResource CV.Status.Error}"/>
+                                            <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        </DockPanel>
+                                        <TextBlock Text="{Binding Description}" Style="{StaticResource BackupHelp}" Margin="0,2,0,0"/>
+                                        <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Margin="0,2,0,0" FontSize="12"
+                                                   Foreground="{DynamicResource PrimaryBrush}" Visibility="{Binding DetailVisibility}"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </Border>
+        </ScrollViewer>
+        <TextBox Grid.Row="1" x:Name="Log" Visibility="Collapsed" IsReadOnly="True" TextWrapping="Wrap"
+                 Padding="12" VerticalContentAlignment="Top" HorizontalContentAlignment="Left" TextAlignment="Left"
+                 BorderBrush="{DynamicResource CV.Border.Control}" VerticalScrollBarVisibility="Auto"/>
+        <Border Grid.Row="2" CornerRadius="7" Padding="12,10" Margin="0,10,2,0" Background="{DynamicResource CV.Surface.Alternate}"
+                Visibility="{Binding Visibility,ElementName=Overview}">
+            <DockPanel>
+                <TextBlock x:Name="CautionIcon" Text="&#xE946;" Style="{StaticResource BackupGlyph}"
+                           Foreground="{DynamicResource PrimaryBrush}" VerticalAlignment="Top" Margin="0,2,10,0"/>
+                <StackPanel>
+                    <TextBlock x:Name="Endpoint" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="116">
+                        <TextBlock x:Name="Caution" TextWrapping="Wrap" LineHeight="19" FontSize="12"/>
+                    </ScrollViewer>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <StackPanel Grid.Row="3">
+            <ProgressBar x:Name="Progress" IsIndeterminate="True" Height="4" Margin="0,8,0,0" Visibility="Collapsed"/>
+            <TextBlock x:Name="Status" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,10,0,0"/>
+        </StackPanel>
+        <DockPanel Grid.Row="4" Margin="0,14,0,0">
+            <Button DockPanel.Dock="Right" x:Name="ExitButton" Click="Exit_Click" IsCancel="True" Content="{engine:EngineLang Key='取消'}"/>
+            <Button DockPanel.Dock="Right" x:Name="StartButton" Click="Start_Click" FontWeight="SemiBold"
+                    Style="{StaticResource BackupPrimary}" Margin="8,0,0,0" MinWidth="112"/>
+            <Button DockPanel.Dock="Right" x:Name="PreviewButton" Content="{engine:EngineLang Key='查看影响'}" Click="Preview_Click" Visibility="Collapsed"/>
+            <Button DockPanel.Dock="Right" x:Name="BackButton" Content="{engine:EngineLang Key='返回概览'}" Click="Back_Click" Visibility="Collapsed"/>
+            <Button DockPanel.Dock="Right" x:Name="RestartButton" Content="{engine:EngineLang Key='重启 ColorVision'}" Click="Restart_Click" Visibility="Collapsed"/>
+            <Button DockPanel.Dock="Right" x:Name="RetryServiceButton" Content="{engine:EngineLang Key='重试服务并继续'}" Click="RetryService_Click" Visibility="Collapsed"/>
+            <StackPanel Orientation="Horizontal">
+                <Button x:Name="ExtractButton" Content="{engine:EngineLang Key='提取 SQL'}" Margin="0" Click="Extract_Click" Visibility="Collapsed"/>
+                <Button x:Name="LocateButton" Content="{engine:EngineLang Key='在文件夹中显示'}" Margin="0" Click="Locate_Click" Visibility="Collapsed"/>
+                <Button x:Name="CopyButton" Content="{engine:EngineLang Key='复制详情'}" Margin="0" Click="Copy_Click" Visibility="Collapsed"/>
+            </StackPanel>
+        </DockPanel>
+    </Grid>
+</Window>

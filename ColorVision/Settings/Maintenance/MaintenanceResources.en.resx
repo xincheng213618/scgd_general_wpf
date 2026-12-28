@@ -127,4 +127,10 @@
   <data name="FileHint" xml:space="preserve"><value>Select a file to see its path. Double-click to locate it or right-click to copy its path.</value></data>
   <data name="ClearSearch" xml:space="preserve"><value>Clear search</value></data>
   <data name="Processed" xml:space="preserve"><value>Processed</value></data>
+  <data name="WorkstationAppSettings" xml:space="preserve"><value>Application settings</value></data>
+  <data name="WorkstationAppScope" xml:space="preserve"><value>Device layout, appearance, language, shortcuts and flow preferences. Accounts, connections and paths stay local.</value></data>
+  <data name="WorkstationLayoutIncluded" xml:space="preserve"><value>Includes device layout</value></data>
+  <data name="WorkstationLayoutRestore" xml:space="preserve"><value>The backup will replace device visibility, grouping, pins, expansion and order.</value></data>
+  <data name="WorkstationLayoutDefault" xml:space="preserve"><value>This backup has no device layout. All controls will be visible in the default layout.</value></data>
+  <data name="WorkstationLayoutInvalid" xml:space="preserve"><value>The device layout is invalid. Check groups and controls.</value></data>
 </root>

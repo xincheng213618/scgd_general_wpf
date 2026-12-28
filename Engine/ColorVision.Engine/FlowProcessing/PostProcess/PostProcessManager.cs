@@ -48,6 +48,12 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
         private readonly string _persistFilePath;
         private Exception? _persistedLoadError;
         public static PostProcessManager GetInstance() { lock (_locker) { _instance ??= new PostProcessManager(); return _instance; } }
+        internal static string CurrentPersistPath { get { lock (_locker) { return _instance?._persistFilePath ?? PersistFilePath; } } }
+
+        internal static void InvalidateAfterRestore()
+        {
+            lock (_locker) _instance = null;
+        }
 
         public PostProcessConfig PostProcessConfig { get; set; }
 

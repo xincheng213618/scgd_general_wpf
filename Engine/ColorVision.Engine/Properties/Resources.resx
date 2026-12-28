@@ -475,9 +475,6 @@
   <data name="Frequency" xml:space="preserve">
     <value>频率:</value>
   </data>
-  <data name="FullBackup" xml:space="preserve">
-    <value>全盘备份</value>
-  </data>
   <data name="ImportSelected" xml:space="preserve">
     <value>导入所选</value>
   </data>
@@ -5347,4 +5344,156 @@
   <data name="普通模板中，四边形布点达到 10000 点时按整组显示，可整组排序、删除和撤销。" xml:space="preserve"><value>普通模板中，四边形布点达到 10000 点时按整组显示，可整组排序、删除和撤销。</value></data>
   <data name="点阵浮层不支持逐点变换，请调整布点参数后重新生成。" xml:space="preserve"><value>点阵浮层不支持逐点变换，请调整布点参数后重新生成。</value></data>
   <data name="点阵中的 {0} 超出图像范围，请调整布点区域后重新生成。" xml:space="preserve"><value>点阵中的 {0} 超出图像范围，请调整布点区域后重新生成。</value></data>
+  <data name="工位备份与恢复" xml:space="preserve"><value>工位备份与恢复</value></data>
+  <data name="备份名称（保留原扩展名）" xml:space="preserve"><value>备份名称（保留原扩展名）</value></data>
+  <data name="只能重命名备份目录中的 .xbak 或 .sql 文件。" xml:space="preserve"><value>只能重命名备份目录中的 .xbak 或 .sql 文件。</value></data>
+  <data name="查看影响" xml:space="preserve"><value>查看影响</value></data>
+  <data name="返回概览" xml:space="preserve"><value>返回概览</value></data>
+  <data name="提取 SQL" xml:space="preserve"><value>提取 SQL</value></data>
+  <data name="重试服务并继续" xml:space="preserve"><value>重试服务并继续</value></data>
+  <data name="创建工位备份" xml:space="preserve"><value>创建工位备份</value></data>
+  <data name="打包所有可用内容。请先保存正在编辑的配置，备份期间暂停修改。" xml:space="preserve"><value>打包所有可用内容。请先保存正在编辑的配置，备份期间暂停修改。</value></data>
+  <data name="创建备份" xml:space="preserve"><value>创建备份</value></data>
+  <data name="恢复 SQL 备份" xml:space="preserve"><value>恢复 SQL 备份</value></data>
+  <data name="恢复工位备份" xml:space="preserve"><value>恢复工位备份</value></data>
+  <data name="旧版备份仅恢复 MySQL 数据库，不更改项目与主程序设置。" xml:space="preserve"><value>旧版备份仅恢复 MySQL 数据库，不更改项目与主程序设置。</value></data>
+  <data name="开始恢复" xml:space="preserve"><value>开始恢复</value></data>
+  <data name="备份来源" xml:space="preserve"><value>备份来源</value></data>
+  <data name="恢复目标" xml:space="preserve"><value>恢复目标</value></data>
+  <data name="确认恢复" xml:space="preserve"><value>确认恢复</value></data>
+  <data name="确认继续？" xml:space="preserve"><value>确认继续？</value></data>
+  <data name="未安装或未加载此备份模块。请安装兼容版本后重新打开备份。" xml:space="preserve"><value>未安装或未加载此备份模块。请安装兼容版本后重新打开备份。</value></data>
+  <data name="迁移流程、产品、模板、设备资源和相机授权。" xml:space="preserve"><value>迁移流程、产品、模板、设备资源和相机授权。</value></data>
+  <data name="全盘 SQL 可能覆盖历史结果和全部基础表。" xml:space="preserve"><value>全盘 SQL 可能覆盖历史结果和全部基础表。</value></data>
+  <data name="迁移 SQL 包括共享模板、设备资源和相机授权。" xml:space="preserve"><value>迁移 SQL 包括共享模板、设备资源和相机授权。</value></data>
+  <data name="旧 SQL 脚本可以指定自己的目标库。" xml:space="preserve"><value>旧 SQL 脚本可以指定自己的目标库。</value></data>
+  <data name="请确认目标库并暂停写入。共用此库的其他工位也会受到影响。" xml:space="preserve"><value>请确认目标库并暂停写入。共用此库的其他工位也会受到影响。</value></data>
+  <data name="此备份不含 SQL，请核对本机是否已有对应的 Flow 和模板。" xml:space="preserve"><value>此备份不含 SQL，请核对本机是否已有对应的 Flow 和模板。</value></data>
+  <data name="旧 SQL 将按原流程执行，脚本可自行指定数据库。请确认已有可恢复副本。" xml:space="preserve"><value>旧 SQL 将按原流程执行，脚本可自行指定数据库。请确认已有可恢复副本。</value></data>
+  <data name="执行 SQL 前将备份目标库已有基础表。SQL 和服务操作不能整体撤销。" xml:space="preserve"><value>执行 SQL 前将备份目标库已有基础表。SQL 和服务操作不能整体撤销。</value></data>
+  <data name="检查完成。请核对外部依赖，返回概览后再确认恢复。" xml:space="preserve"><value>检查完成。请核对外部依赖，返回概览后再确认恢复。</value></data>
+  <data name="备份内容已全部恢复" xml:space="preserve"><value>备份内容已全部恢复</value></data>
+  <data name="请重启 ColorVision，并核对设备、校正、模板和服务状态后再开测。" xml:space="preserve"><value>请重启 ColorVision，并核对设备、校正、模板和服务状态后再开测。</value></data>
+  <data name="检查未通过，本次没有执行恢复。" xml:space="preserve"><value>检查未通过，本次没有执行恢复。</value></data>
+  <data name="重试将先恢复服务，再继续写入剩余设置，不会重复执行 SQL。" xml:space="preserve"><value>重试将先恢复服务，再继续写入剩余设置，不会重复执行 SQL。</value></data>
+  <data name="备份未完成" xml:space="preserve"><value>备份未完成</value></data>
+  <data name="恢复未完成，请先检查以上记录，已完成的操作不会自动撤销。" xml:space="preserve"><value>恢复未完成，请先检查以上记录，已完成的操作不会自动撤销。</value></data>
+  <data name="正在备份…" xml:space="preserve"><value>正在备份…</value></data>
+  <data name="正在检查…" xml:space="preserve"><value>正在检查…</value></data>
+  <data name="正在恢复…" xml:space="preserve"><value>正在恢复…</value></data>
+  <data name="为保留已有文件，请选择一个新的 SQL 文件名。" xml:space="preserve"><value>为保留已有文件，请选择一个新的 SQL 文件名。</value></data>
+  <data name="正在校验并提取 SQL…" xml:space="preserve"><value>正在校验并提取 SQL…</value></data>
+  <data name="无法启动 ColorVision。" xml:space="preserve"><value>无法启动 ColorVision。</value></data>
+  <data name="MySQL 数据库" xml:space="preserve"><value>MySQL 数据库</value></data>
+  <data name="按备份范围执行 SQL，可能覆盖设备、相机授权和其他项目共用的模板。" xml:space="preserve"><value>按备份范围执行 SQL，可能覆盖设备、相机授权和其他项目共用的模板。</value></data>
+  <data name="旧版 SQL，执行范围取决于脚本内容" xml:space="preserve"><value>旧版 SQL，执行范围取决于脚本内容</value></data>
+  <data name="没有可备份的已保存设置。" xml:space="preserve"><value>没有可备份的已保存设置。</value></data>
+  <data name="旧设置归属不明确，请打开对应项目并保存设置。" xml:space="preserve"><value>旧设置归属不明确，请打开对应项目并保存设置。</value></data>
+  <data name="备份时间  {0:yyyy-MM-dd HH:mm:ss}    ·    ColorVision {1}" xml:space="preserve"><value>备份时间  {0:yyyy-MM-dd HH:mm:ss}    ·    ColorVision {1}</value></data>
+  <data name="当前模块不支持数据版本 {0}。" xml:space="preserve"><value>当前模块不支持数据版本 {0}。</value></data>
+  <data name="将备份 {0} 项" xml:space="preserve"><value>将备份 {0} 项</value></data>
+  <data name="{0} 项无可用内容" xml:space="preserve"><value>{0} 项无可用内容</value></data>
+  <data name="将恢复 {0}。" xml:space="preserve"><value>将恢复 {0}。</value></data>
+  <data name="有 {0} 项无法恢复，请安装兼容版本后重新打开备份。" xml:space="preserve"><value>有 {0} 项无法恢复，请安装兼容版本后重新打开备份。</value></data>
+  <data name="已生成 {0}" xml:space="preserve"><value>已生成 {0}</value></data>
+  <data name="备份完成，已保存 {0} 项" xml:space="preserve"><value>备份完成，已保存 {0} 项</value></data>
+  <data name="共 {0} 项" xml:space="preserve"><value>共 {0} 项</value></data>
+  <data name="SQL 已提取到 {0}" xml:space="preserve"><value>SQL 已提取到 {0}</value></data>
+  <data name="工位备份和 SQL" xml:space="preserve"><value>工位备份和 SQL</value></data>
+  <data name="选择备份文件" xml:space="preserve"><value>选择备份文件</value></data>
+  <data name="无法打开备份文件" xml:space="preserve"><value>无法打开备份文件</value></data>
+  <data name="{0} 个设置节" xml:space="preserve"><value>{0} 个设置节</value></data>
+  <data name="{0}将更新 {1} 中的 {2} 个字段。" xml:space="preserve"><value>{0}将更新 {1} 中的 {2} 个字段。</value></data>
+  <data name="全部内容已通过文件及格式检查。本次未写入配置、执行 SQL 或操作服务。" xml:space="preserve"><value>全部内容已通过文件及格式检查。本次未写入配置、执行 SQL 或操作服务。</value></data>
+  <data name="原配置已保留在 {0}" xml:space="preserve"><value>原配置已保留在 {0}</value></data>
+  <data name="本机尚无对应的设置文件，将创建新文件。" xml:space="preserve"><value>本机尚无对应的设置文件，将创建新文件。</value></data>
+  <data name="正在恢复 {0}" xml:space="preserve"><value>正在恢复 {0}</value></data>
+  <data name="{0} 已恢复" xml:space="preserve"><value>{0} 已恢复</value></data>
+  <data name="正在写入备份中的设置" xml:space="preserve"><value>正在写入备份中的设置</value></data>
+  <data name="设置已保存，请重启 ColorVision 使全部设置生效。" xml:space="preserve"><value>设置已保存，请重启 ColorVision 使全部设置生效。</value></data>
+  <data name="正在备份 {0}" xml:space="preserve"><value>正在备份 {0}</value></data>
+  <data name="正在打包并生成校验信息" xml:space="preserve"><value>正在打包并生成校验信息</value></data>
+  <data name="工位备份编号 {0}" xml:space="preserve"><value>工位备份编号 {0}</value></data>
+  <data name="正在校验 {0}" xml:space="preserve"><value>正在校验 {0}</value></data>
+  <data name="将导入到 {0}:{1} / {2}，同步已安装服务的 MySql.config 并重启注册中心。" xml:space="preserve"><value>将导入到 {0}:{1} / {2}，同步已安装服务的 MySql.config 并重启注册中心。</value></data>
+  <data name="迁移备份 · {0} 张表 · 含设备资源、相机授权" xml:space="preserve"><value>迁移备份 · {0} 张表 · 含设备资源、相机授权</value></data>
+  <data name="未保存 {0}，本次不包含此项。" xml:space="preserve"><value>未保存 {0}，本次不包含此项。</value></data>
+  <data name="{0} 写入后回读不一致。" xml:space="preserve"><value>{0} 写入后回读不一致。</value></data>
+  <data name="已替换 {0}。本次没有执行处理动作。" xml:space="preserve"><value>已替换 {0}。本次没有执行处理动作。</value></data>
+  <data name="请先停止流程并保存关闭前后处理编辑器。" xml:space="preserve"><value>请先停止流程并保存关闭前后处理编辑器。</value></data>
+  <data name="缺少已登记的流程处理器 {0}，请安装兼容插件。" xml:space="preserve"><value>缺少已登记的流程处理器 {0}，请安装兼容插件。</value></data>
+  <data name="需核对的路径：{0}" xml:space="preserve"><value>需核对的路径：{0}</value></data>
+  <data name="列表为空。恢复时会清空目标工位的对应规则。" xml:space="preserve"><value>列表为空。恢复时会清空目标工位的对应规则。</value></data>
+  <data name="流程预处理" xml:space="preserve"><value>流程预处理</value></data>
+  <data name="整体替换公共动作、顺序、启用状态和参数。外部脚本文件需另备。" xml:space="preserve"><value>整体替换公共动作、顺序、启用状态和参数。外部脚本文件需另备。</value></data>
+  <data name="预处理动作无效。" xml:space="preserve"><value>预处理动作无效。</value></data>
+  <data name="已启用" xml:space="preserve"><value>已启用</value></data>
+  <data name="包含内联命令，命令正文与参数不写入日志。" xml:space="preserve"><value>包含内联命令，命令正文与参数不写入日志。</value></data>
+  <data name="预处理可能执行外部命令或清理文件。请在运行前核对脚本来源、运行环境和目录。" xml:space="preserve"><value>预处理可能执行外部命令或清理文件。请在运行前核对脚本来源、运行环境和目录。</value></data>
+  <data name="{0} 个动作 · 启用 {1} · 脚本 {2} · 目录清理 {3}" xml:space="preserve"><value>{0} 个动作 · 启用 {1} · 脚本 {2} · 目录清理 {3}</value></data>
+  <data name="流程后处理" xml:space="preserve"><value>流程后处理</value></data>
+  <data name="整体替换公共 Flow 绑定、处理顺序、参数和失败策略。保留本机默认输出目录。" xml:space="preserve"><value>整体替换公共 Flow 绑定、处理顺序、参数和失败策略。保留本机默认输出目录。</value></data>
+  <data name="后处理名称、Flow 绑定或失败策略无效。" xml:space="preserve"><value>后处理名称、Flow 绑定或失败策略无效。</value></data>
+  <data name="必需" xml:space="preserve"><value>必需</value></data>
+  <data name="警告" xml:space="preserve"><value>警告</value></data>
+  <data name="旧后处理仅按 Flow 名称绑定，需核对同名模板。" xml:space="preserve"><value>旧后处理仅按 Flow 名称绑定，需核对同名模板。</value></data>
+  <data name="本机已加载的 Flow 中有 {0} 项匹配“{1}”，请在恢复后核对绑定。" xml:space="preserve"><value>本机已加载的 Flow 中有 {0} 项匹配“{1}”，请在恢复后核对绑定。</value></data>
+  <data name="后处理包含文件清理，请核对保留规则和实际目录。" xml:space="preserve"><value>后处理包含文件清理，请核对保留规则和实际目录。</value></data>
+  <data name="{0} 条规则 · 必需 {1} · 文件清理 {2}" xml:space="preserve"><value>{0} 条规则 · 必需 {1} · 文件清理 {2}</value></data>
+  <data name="设备运行设置" xml:space="preserve"><value>设备运行设置</value></data>
+  <data name="整份替换设备运行设置，包括本地模式、自动连接和运行参数。" xml:space="preserve"><value>整份替换设备运行设置，包括本地模式、自动连接和运行参数。</value></data>
+  <data name="设备 {0} 的运行设置存在冲突，无法确定设备类型。" xml:space="preserve"><value>设备 {0} 的运行设置存在冲突，无法确定设备类型。</value></data>
+  <data name="设备运行配置格式无效。" xml:space="preserve"><value>设备运行配置格式无效。</value></data>
+  <data name="没有已保存且可识别的设备运行设置。" xml:space="preserve"><value>没有已保存且可识别的设备运行设置。</value></data>
+  <data name=" · 跳过 {0} 个空白或未支持的设备项" xml:space="preserve"><value> · 跳过 {0} 个空白或未支持的设备项</value></data>
+  <data name="{0} 个设备 · {1} 个自动连接" xml:space="preserve"><value>{0} 个设备 · {1} 个自动连接</value></data>
+  <data name="设备编号、类型或运行设置无效。" xml:space="preserve"><value>设备编号、类型或运行设置无效。</value></data>
+  <data name="不支持设备字段 {0}.{1}。" xml:space="preserve"><value>不支持设备字段 {0}.{1}。</value></data>
+  <data name="设备字段值无效：{0}.{1}" xml:space="preserve"><value>设备字段值无效：{0}.{1}</value></data>
+  <data name="本地自动曝光参数无效。" xml:space="preserve"><value>本地自动曝光参数无效。</value></data>
+  <data name="请核对设备编号、端口、校正和自动连接。运行设置不会创建设备资源。" xml:space="preserve"><value>请核对设备编号、端口、校正和自动连接。运行设置不会创建设备资源。</value></data>
+  <data name="保留本机数据库连接与账号。请核对设备编号、模板和校正。" xml:space="preserve"><value>保留本机数据库连接与账号。请核对设备编号、模板和校正。</value></data>
+  <data name="不含本地数据库、历史图片、外部脚本及校正文件。请妥善保管备份。" xml:space="preserve"><value>不含本地数据库、历史图片、外部脚本及校正文件。请妥善保管备份。</value></data>
+  <data name="前后处理可包含命令和文件清理规则。只使用可信备份，运行前核对脚本与目录。" xml:space="preserve"><value>前后处理可包含命令和文件清理规则。只使用可信备份，运行前核对脚本与目录。</value></data>
+  <data name="设备运行设置将整份替换。本机独有的设备项和字段会被清除，重启前请核对自动连接。" xml:space="preserve"><value>设备运行设置将整份替换。本机独有的设备项和字段会被清除，重启前请核对自动连接。</value></data>
+  <data name="将整体替换备份中的规则。空列表会清空原规则，启用的动作可在下次运行流程时执行命令或删除文件。" xml:space="preserve"><value>将整体替换备份中的规则。空列表会清空原规则，启用的动作可在下次运行流程时执行命令或删除文件。</value></data>
+  <data name="服务模式" xml:space="preserve"><value>服务模式</value></data>
+  <data name="本地自动连接已开启" xml:space="preserve"><value>本地自动连接已开启</value></data>
+  <data name="本地自动连接已关闭" xml:space="preserve"><value>本地自动连接已关闭</value></data>
+  <data name="使用源表前请核对通道、源值、接线和保护限值。" xml:space="preserve"><value>使用源表前请核对通道、源值、接线和保护限值。</value></data>
+  <data name="自动对焦参数已包含在内。请先核对本机电机行程及搜索范围。" xml:space="preserve"><value>自动对焦参数已包含在内。请先核对本机电机行程及搜索范围。</value></data>
+  <data name="未纳入备份" xml:space="preserve"><value>未纳入备份</value></data>
+  <data name="无法恢复" xml:space="preserve"><value>无法恢复</value></data>
+  <data name="全部恢复" xml:space="preserve"><value>全部恢复</value></data>
+  <data name="同步服务配置并重启注册中心" xml:space="preserve"><value>同步服务配置并重启注册中心</value></data>
+  <data name="{0} 没有可备份的内容，请检查配置后重新打开备份窗口。" xml:space="preserve"><value>{0} 没有可备份的内容，请检查配置后重新打开备份窗口。</value></data>
+  <data name="自动备份" xml:space="preserve"><value>自动备份</value></data>
+  <data name="手动备份" xml:space="preserve"><value>手动备份</value></data>
+  <data name="重命名 (F2)" xml:space="preserve"><value>重命名 (F2)</value></data>
+  <data name="从文件恢复" xml:space="preserve"><value>从文件恢复</value></data>
+  <data name="打开备份目录" xml:space="preserve"><value>打开备份目录</value></data>
+  <data name="随程序运行，只保留最近一次成功的备份。" xml:space="preserve"><value>随程序运行，只保留最近一次成功的备份。</value></data>
+  <data name="恢复自动备份" xml:space="preserve"><value>恢复自动备份</value></data>
+  <data name="备份间隔" xml:space="preserve"><value>备份间隔</value></data>
+  <data name="每次生成独立的 .xbak 文件。" xml:space="preserve"><value>每次生成独立的 .xbak 文件。</value></data>
+  <data name="搜索备份文件" xml:space="preserve"><value>搜索备份文件</value></data>
+  <data name="备份记录" xml:space="preserve"><value>备份记录</value></data>
+  <data name="XBAK 恢复工位设置和数据，SQL 仅恢复 MySQL。" xml:space="preserve"><value>XBAK 恢复工位设置和数据，SQL 仅恢复 MySQL。</value></data>
+  <data name="每天" xml:space="preserve"><value>每天</value></data>
+  <data name="每 {0} 天" xml:space="preserve"><value>每 {0} 天</value></data>
+  <data name="下次 {0:MM-dd HH:mm}" xml:space="preserve"><value>下次 {0:MM-dd HH:mm}</value></data>
+  <data name="上次 {0:yyyy-MM-dd HH:mm}" xml:space="preserve"><value>上次 {0:yyyy-MM-dd HH:mm}</value></data>
+  <data name="等待首次备份" xml:space="preserve"><value>等待首次备份</value></data>
+  <data name="开启后将立即创建首份备份。" xml:space="preserve"><value>开启后将立即创建首份备份。</value></data>
+  <data name="没有匹配的备份文件" xml:space="preserve"><value>没有匹配的备份文件</value></data>
+  <data name="自动备份正在进行，请稍后再试。" xml:space="preserve"><value>自动备份正在进行，请稍后再试。</value></data>
+  <data name="等待当前备份或维护完成" xml:space="preserve"><value>等待当前备份或维护完成</value></data>
+  <data name="等待 MySQL 连接" xml:space="preserve"><value>等待 MySQL 连接</value></data>
+  <data name="正在自动备份…" xml:space="preserve"><value>正在自动备份…</value></data>
+  <data name="自动备份未完成，{0:HH:mm} 重试。{1}" xml:space="preserve"><value>自动备份未完成，{0:HH:mm} 重试。{1}</value></data>
+  <data name="无法自动备份，未加载 MySQL 备份模块。" xml:space="preserve"><value>无法自动备份，未加载 MySQL 备份模块。</value></data>
+  <data name="等待流程或编辑器空闲" xml:space="preserve"><value>等待流程或编辑器空闲</value></data>
+  <data name="缺少上次的备份项 {0}。已保留原文件，请检查配置或移走旧备份。" xml:space="preserve"><value>缺少上次的备份项 {0}。已保留原文件，请检查配置或移走旧备份。</value></data>
+  <data name="旧版备份没有设备布局，恢复后默认显示全部控制项。" xml:space="preserve"><value>旧版备份没有设备布局，恢复后默认显示全部控制项。</value></data>
+  <data name="包含流程、资源和设置，不含历史检测结果。" xml:space="preserve"><value>包含流程、资源和设置，不含历史检测结果。</value></data>
 </root>

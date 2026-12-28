@@ -32,13 +32,13 @@ namespace ColorVision
             uint timeout,
             out UIntPtr result);
 
-        public static bool TrySend(IntPtr windowHandle, IReadOnlyList<string> arguments) =>
-            TrySend(windowHandle, arguments, PayloadIdentifier);
+        public static bool TrySend(IntPtr windowHandle, IReadOnlyList<string> arguments, bool requireAcknowledgement = false) =>
+            TrySend(windowHandle, arguments, PayloadIdentifier, requireAcknowledgement);
 
         internal static bool TrySendUpdatePackage(IntPtr windowHandle, string packagePath) =>
-            TrySend(windowHandle, [packagePath, Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture)], UpdatePackageIdentifier);
+            TrySend(windowHandle, [packagePath, Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture)], UpdatePackageIdentifier, true);
 
-        private static bool TrySend(IntPtr windowHandle, IReadOnlyList<string> arguments, long identifier)
+        private static bool TrySend(IntPtr windowHandle, IReadOnlyList<string> arguments, long identifier, bool requireAcknowledgement)
         {
             if (windowHandle == IntPtr.Zero)
                 return false;
@@ -71,7 +71,7 @@ namespace ColorVision
                     AbortIfHung,
                     SendTimeoutMilliseconds,
                     out UIntPtr accepted) != IntPtr.Zero
-                    && (identifier == PayloadIdentifier || accepted == 1);
+                    && (!requireAcknowledgement || accepted == 1);
             }
             finally
             {

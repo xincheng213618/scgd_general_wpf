@@ -120,6 +120,8 @@ related: ["ui.framework","ui.settings","ui.wizards","ui.menus","ui.property-grid
 
 ## 备份、损坏文件与导入范围
 
+[工位备份包](../engine-components/workstation-backup.md)通过 `ConfigHandler.SectionTransfer` 只按提供者声明的类型和字段传输设置。优先读取已加载的实例，未加载时查找配置文件及已知别名。未加载的 `MainWindowConfig`、`SocketConfig` 和 `ViewResultManagerConfig` 如果仅有旧短名称，无法判定配置归属，会跳过并提示。安全配置、包中缺少的项目、未登记字段不从包中导入。设备运行设置 `DisplayConfigManager` 和设备控制布局 `DisPlayManagerConfig` 分别构造新实例，通过 `StageReplacement` 整节替换，同时清除旧短名称。自动备份计划 `AutomaticBackupConfig` 只保存在本机。B 的设备项、旧字段和内存中的设备实例都不参与新配置的生成。其他配置节替换包中声明的可迁移字段，保留机号、连接等本机专属设置。多个模块共享一次配置提交，确认写入后移除受影响的缓存实例并回读核对。其他对象可能仍引用旧实例，需重启应用。
+
 先区分设置值不合适、文件损坏和恢复默认，不把它们都当作同一种恢复操作：
 
 | 情况 | 当前行为与核对点 |

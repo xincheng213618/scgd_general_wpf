@@ -2970,9 +2970,6 @@ Please close camera or other programs using this serial port, or check device co
   <data name="Frequency" xml:space="preserve">
     <value>Frequency:</value>
   </data>
-  <data name="FullBackup" xml:space="preserve">
-    <value>Full Backup</value>
-  </data>
   <data name="ImportSelected" xml:space="preserve">
     <value>Import Selected</value>
   </data>
@@ -7807,4 +7804,156 @@ Continue investigating with the original error below.</value></data>
   <data name="普通模板中，四边形布点达到 10000 点时按整组显示，可整组排序、删除和撤销。" xml:space="preserve"><value>In standard templates, grids of 10,000 or more points are displayed, reordered, deleted and undone as a group.</value></data>
   <data name="点阵浮层不支持逐点变换，请调整布点参数后重新生成。" xml:space="preserve"><value>Individual points in a grid overlay cannot be transformed. Adjust the grid settings and regenerate it.</value></data>
   <data name="点阵中的 {0} 超出图像范围，请调整布点区域后重新生成。" xml:space="preserve"><value>Grid point {0} is outside the image. Adjust the grid area and regenerate it.</value></data>
+  <data name="工位备份与恢复" xml:space="preserve"><value>Workstation backup and restore</value></data>
+  <data name="备份名称（保留原扩展名）" xml:space="preserve"><value>Backup name (the extension is preserved)</value></data>
+  <data name="只能重命名备份目录中的 .xbak 或 .sql 文件。" xml:space="preserve"><value>Only .xbak and .sql files in the backup folder can be renamed.</value></data>
+  <data name="查看影响" xml:space="preserve"><value>Review impact</value></data>
+  <data name="返回概览" xml:space="preserve"><value>Back to overview</value></data>
+  <data name="提取 SQL" xml:space="preserve"><value>Extract SQL</value></data>
+  <data name="重试服务并继续" xml:space="preserve"><value>Retry services and continue</value></data>
+  <data name="创建工位备份" xml:space="preserve"><value>Create workstation backup</value></data>
+  <data name="打包所有可用内容。请先保存正在编辑的配置，备份期间暂停修改。" xml:space="preserve"><value>All available items are included. Save your changes first and pause editing during backup.</value></data>
+  <data name="创建备份" xml:space="preserve"><value>Create backup</value></data>
+  <data name="恢复 SQL 备份" xml:space="preserve"><value>Restore SQL backup</value></data>
+  <data name="恢复工位备份" xml:space="preserve"><value>Restore workstation backup</value></data>
+  <data name="旧版备份仅恢复 MySQL 数据库，不更改项目与主程序设置。" xml:space="preserve"><value>A legacy SQL backup restores MySQL only. Application and project settings stay unchanged.</value></data>
+  <data name="开始恢复" xml:space="preserve"><value>Start restore</value></data>
+  <data name="备份来源" xml:space="preserve"><value>Backup source</value></data>
+  <data name="恢复目标" xml:space="preserve"><value>Restore target</value></data>
+  <data name="确认恢复" xml:space="preserve"><value>Confirm restore</value></data>
+  <data name="确认继续？" xml:space="preserve"><value>Continue with the restore?</value></data>
+  <data name="未安装或未加载此备份模块。请安装兼容版本后重新打开备份。" xml:space="preserve"><value>Module not loaded. Install or enable a compatible version and reopen this file.</value></data>
+  <data name="迁移流程、产品、模板、设备资源和相机授权。" xml:space="preserve"><value>Flows, products, templates, device resources and camera licenses.</value></data>
+  <data name="全盘 SQL 可能覆盖历史结果和全部基础表。" xml:space="preserve"><value>Full SQL may replace history and all base tables. </value></data>
+  <data name="迁移 SQL 包括共享模板、设备资源和相机授权。" xml:space="preserve"><value>Migration SQL includes shared templates, devices and camera licenses. </value></data>
+  <data name="旧 SQL 脚本可以指定自己的目标库。" xml:space="preserve"><value>Legacy scripts can select their own target database. </value></data>
+  <data name="请确认目标库并暂停写入。共用此库的其他工位也会受到影响。" xml:space="preserve"><value>Confirm the target database and pause writes. Other workstations sharing this database will also be affected.</value></data>
+  <data name="此备份不含 SQL，请核对本机是否已有对应的 Flow 和模板。" xml:space="preserve"><value>This backup contains no SQL. Check that the matching flows and templates are already present.</value></data>
+  <data name="旧 SQL 将按原流程执行，脚本可自行指定数据库。请确认已有可恢复副本。" xml:space="preserve"><value>A legacy script can target another database. Confirm you have a recovery copy before running it.</value></data>
+  <data name="执行 SQL 前将备份目标库已有基础表。SQL 和服务操作不能整体撤销。" xml:space="preserve"><value>Existing base tables will be backed up before import. SQL and service changes cannot be undone together.</value></data>
+  <data name="检查完成。请核对外部依赖，返回概览后再确认恢复。" xml:space="preserve"><value>Checks complete. Review external dependencies, then return to the overview to confirm the restore.</value></data>
+  <data name="备份内容已全部恢复" xml:space="preserve"><value>All backup items restored</value></data>
+  <data name="请重启 ColorVision，并核对设备、校正、模板和服务状态后再开测。" xml:space="preserve"><value>Restart ColorVision and verify devices, calibration, templates and services before testing.</value></data>
+  <data name="检查未通过，本次没有执行恢复。" xml:space="preserve"><value>Checks failed. No restore was performed.</value></data>
+  <data name="重试将先恢复服务，再继续写入剩余设置，不会重复执行 SQL。" xml:space="preserve"><value>Retry to recover services and finish restoring settings. SQL will not run again.</value></data>
+  <data name="备份未完成" xml:space="preserve"><value>Backup incomplete</value></data>
+  <data name="恢复未完成，请先检查以上记录，已完成的操作不会自动撤销。" xml:space="preserve"><value>Restore incomplete. Check the log. Completed operations are not rolled back automatically.</value></data>
+  <data name="正在备份…" xml:space="preserve"><value>Backing up…</value></data>
+  <data name="正在检查…" xml:space="preserve"><value>Checking…</value></data>
+  <data name="正在恢复…" xml:space="preserve"><value>Restoring…</value></data>
+  <data name="为保留已有文件，请选择一个新的 SQL 文件名。" xml:space="preserve"><value>Choose a new SQL file name to keep the existing file intact.</value></data>
+  <data name="正在校验并提取 SQL…" xml:space="preserve"><value>Verifying and extracting SQL…</value></data>
+  <data name="无法启动 ColorVision。" xml:space="preserve"><value>Could not start ColorVision.</value></data>
+  <data name="MySQL 数据库" xml:space="preserve"><value>MySQL database</value></data>
+  <data name="按备份范围执行 SQL，可能覆盖设备、相机授权和其他项目共用的模板。" xml:space="preserve"><value>Run SQL for the scope in this backup. Devices, camera licenses and templates shared with other projects may be overwritten.</value></data>
+  <data name="旧版 SQL，执行范围取决于脚本内容" xml:space="preserve"><value>Legacy SQL. Scope depends on the script.</value></data>
+  <data name="没有可备份的已保存设置。" xml:space="preserve"><value>No saved settings to back up.</value></data>
+  <data name="旧设置归属不明确，请打开对应项目并保存设置。" xml:space="preserve"><value>Open the project and save its settings to identify the owner of legacy sections.</value></data>
+  <data name="备份时间  {0:yyyy-MM-dd HH:mm:ss}    ·    ColorVision {1}" xml:space="preserve"><value>Created  {0:yyyy-MM-dd HH:mm:ss}    ·    ColorVision {1}</value></data>
+  <data name="当前模块不支持数据版本 {0}。" xml:space="preserve"><value>This module does not support schema version {0}.</value></data>
+  <data name="将备份 {0} 项" xml:space="preserve"><value>Backing up {0} items</value></data>
+  <data name="{0} 项无可用内容" xml:space="preserve"><value>{0} with no data</value></data>
+  <data name="将恢复 {0}。" xml:space="preserve"><value>This will restore {0}.</value></data>
+  <data name="有 {0} 项无法恢复，请安装兼容版本后重新打开备份。" xml:space="preserve"><value>Cannot restore {0} item(s). Install compatible versions and reopen this backup.</value></data>
+  <data name="已生成 {0}" xml:space="preserve"><value>Created {0}</value></data>
+  <data name="备份完成，已保存 {0} 项" xml:space="preserve"><value>Backup complete. Saved {0} items.</value></data>
+  <data name="共 {0} 项" xml:space="preserve"><value>{0} items</value></data>
+  <data name="SQL 已提取到 {0}" xml:space="preserve"><value>Extracted SQL to {0}</value></data>
+  <data name="工位备份和 SQL" xml:space="preserve"><value>Workstation backups and SQL</value></data>
+  <data name="选择备份文件" xml:space="preserve"><value>Select a backup</value></data>
+  <data name="无法打开备份文件" xml:space="preserve"><value>Unable to open the backup</value></data>
+  <data name="{0} 个设置节" xml:space="preserve"><value>{0} settings sections</value></data>
+  <data name="{0}将更新 {1} 中的 {2} 个字段。" xml:space="preserve"><value>{0} will update {2} fields in {1}.</value></data>
+  <data name="全部内容已通过文件及格式检查。本次未写入配置、执行 SQL 或操作服务。" xml:space="preserve"><value>All file and format checks passed. No settings, databases or services were changed.</value></data>
+  <data name="原配置已保留在 {0}" xml:space="preserve"><value>Original settings copied to {0}</value></data>
+  <data name="本机尚无对应的设置文件，将创建新文件。" xml:space="preserve"><value>No corresponding local settings file exists. A new one will be created.</value></data>
+  <data name="正在恢复 {0}" xml:space="preserve"><value>Restoring {0}</value></data>
+  <data name="{0} 已恢复" xml:space="preserve"><value>Restored {0}</value></data>
+  <data name="正在写入备份中的设置" xml:space="preserve"><value>Writing settings from the backup</value></data>
+  <data name="设置已保存，请重启 ColorVision 使全部设置生效。" xml:space="preserve"><value>Settings saved. Restart ColorVision for all changes to take effect.</value></data>
+  <data name="正在备份 {0}" xml:space="preserve"><value>Backing up {0}</value></data>
+  <data name="正在打包并生成校验信息" xml:space="preserve"><value>Packaging and generating checksums</value></data>
+  <data name="工位备份编号 {0}" xml:space="preserve"><value>Workstation backup ID {0}</value></data>
+  <data name="正在校验 {0}" xml:space="preserve"><value>Verifying {0}</value></data>
+  <data name="将导入到 {0}:{1} / {2}，同步已安装服务的 MySql.config 并重启注册中心。" xml:space="preserve"><value>Import into {0}:{1} / {2}, synchronize MySql.config for installed services, and restart the registration center.</value></data>
+  <data name="迁移备份 · {0} 张表 · 含设备资源、相机授权" xml:space="preserve"><value>Migration · {0} tables · Includes devices and camera licenses</value></data>
+  <data name="未保存 {0}，本次不包含此项。" xml:space="preserve"><value>No saved {0} was found. This item will be skipped.</value></data>
+  <data name="{0} 写入后回读不一致。" xml:space="preserve"><value>Verification failed after writing {0}.</value></data>
+  <data name="已替换 {0}。本次没有执行处理动作。" xml:space="preserve"><value>Replaced {0}. No processing actions were run.</value></data>
+  <data name="请先停止流程并保存关闭前后处理编辑器。" xml:space="preserve"><value>Stop the flow, save your edits and close the processing editor first.</value></data>
+  <data name="缺少已登记的流程处理器 {0}，请安装兼容插件。" xml:space="preserve"><value>Processor {0} is unavailable. Install a compatible plugin.</value></data>
+  <data name="需核对的路径：{0}" xml:space="preserve"><value>Check path {0}</value></data>
+  <data name="列表为空。恢复时会清空目标工位的对应规则。" xml:space="preserve"><value>This list is empty. Restoring it clears the corresponding rules on the destination workstation.</value></data>
+  <data name="流程预处理" xml:space="preserve"><value>Flow preprocessing</value></data>
+  <data name="整体替换公共动作、顺序、启用状态和参数。外部脚本文件需另备。" xml:space="preserve"><value>Replace shared actions, order, enabled states and settings. Transfer external scripts separately.</value></data>
+  <data name="预处理动作无效。" xml:space="preserve"><value>Invalid preprocessing action.</value></data>
+  <data name="已启用" xml:space="preserve"><value>Enabled</value></data>
+  <data name="包含内联命令，命令正文与参数不写入日志。" xml:space="preserve"><value>Includes an inline command. Command text and arguments are omitted from logs.</value></data>
+  <data name="预处理可能执行外部命令或清理文件。请在运行前核对脚本来源、运行环境和目录。" xml:space="preserve"><value>Preprocessing may run commands or delete files. Verify script sources, runtime and folders before running.</value></data>
+  <data name="{0} 个动作 · 启用 {1} · 脚本 {2} · 目录清理 {3}" xml:space="preserve"><value>{0} actions · {1} enabled · {2} scripts · {3} folder cleanups</value></data>
+  <data name="流程后处理" xml:space="preserve"><value>Flow postprocessing</value></data>
+  <data name="整体替换公共 Flow 绑定、处理顺序、参数和失败策略。保留本机默认输出目录。" xml:space="preserve"><value>Replace shared Flow bindings, order, settings and failure policies. Keep the local output folder.</value></data>
+  <data name="后处理名称、Flow 绑定或失败策略无效。" xml:space="preserve"><value>Invalid postprocessor name, Flow binding or failure policy.</value></data>
+  <data name="必需" xml:space="preserve"><value>Required</value></data>
+  <data name="警告" xml:space="preserve"><value>Warning</value></data>
+  <data name="旧后处理仅按 Flow 名称绑定，需核对同名模板。" xml:space="preserve"><value>This legacy rule uses a Flow name only. Check for duplicate names.</value></data>
+  <data name="本机已加载的 Flow 中有 {0} 项匹配“{1}”，请在恢复后核对绑定。" xml:space="preserve"><value>{0} loaded flows match “{1}”. Check the binding after restore.</value></data>
+  <data name="后处理包含文件清理，请核对保留规则和实际目录。" xml:space="preserve"><value>Postprocessing includes file cleanup. Check retention rules and folders.</value></data>
+  <data name="{0} 条规则 · 必需 {1} · 文件清理 {2}" xml:space="preserve"><value>{0} rules · {1} required · {2} file cleanups</value></data>
+  <data name="设备运行设置" xml:space="preserve"><value>Device runtime settings</value></data>
+  <data name="整份替换设备运行设置，包括本地模式、自动连接和运行参数。" xml:space="preserve"><value>Replace all device runtime settings, including local mode, auto-connect and operating parameters.</value></data>
+  <data name="设备 {0} 的运行设置存在冲突，无法确定设备类型。" xml:space="preserve"><value>Conflicting settings prevent identification of the device type for {0}.</value></data>
+  <data name="设备运行配置格式无效。" xml:space="preserve"><value>Invalid device runtime settings.</value></data>
+  <data name="没有已保存且可识别的设备运行设置。" xml:space="preserve"><value>No supported device runtime settings were found.</value></data>
+  <data name=" · 跳过 {0} 个空白或未支持的设备项" xml:space="preserve"><value> · {0} empty or unsupported device entries skipped</value></data>
+  <data name="{0} 个设备 · {1} 个自动连接" xml:space="preserve"><value>{0} devices · {1} set to auto-connect</value></data>
+  <data name="设备编号、类型或运行设置无效。" xml:space="preserve"><value>Invalid device code, type or runtime settings.</value></data>
+  <data name="不支持设备字段 {0}.{1}。" xml:space="preserve"><value>Unsupported device setting {0}.{1}.</value></data>
+  <data name="设备字段值无效：{0}.{1}" xml:space="preserve"><value>Invalid value for {0}.{1}</value></data>
+  <data name="本地自动曝光参数无效。" xml:space="preserve"><value>Invalid local auto-exposure settings.</value></data>
+  <data name="请核对设备编号、端口、校正和自动连接。运行设置不会创建设备资源。" xml:space="preserve"><value>Check device codes, ports, calibration and auto-connect. Runtime settings do not create device resources.</value></data>
+  <data name="保留本机数据库连接与账号。请核对设备编号、模板和校正。" xml:space="preserve"><value>Local database connections and accounts are kept. Verify device codes, templates and calibration.</value></data>
+  <data name="不含本地数据库、历史图片、外部脚本及校正文件。请妥善保管备份。" xml:space="preserve"><value>Local databases, historical images, external scripts and calibration files are excluded. Store backups securely.</value></data>
+  <data name="前后处理可包含命令和文件清理规则。只使用可信备份，运行前核对脚本与目录。" xml:space="preserve"><value>Processing may run commands or delete files. Use trusted backups and verify scripts and folders.</value></data>
+  <data name="设备运行设置将整份替换。本机独有的设备项和字段会被清除，重启前请核对自动连接。" xml:space="preserve"><value>All device runtime settings will be replaced. Local-only entries and fields will be removed. Check auto-connect before restarting.</value></data>
+  <data name="将整体替换备份中的规则。空列表会清空原规则，启用的动作可在下次运行流程时执行命令或删除文件。" xml:space="preserve"><value>Rule lists in this backup replace local lists. Empty lists clear rules. Enabled actions can run commands or delete files on the next flow run.</value></data>
+  <data name="服务模式" xml:space="preserve"><value>Service Mode</value></data>
+  <data name="本地自动连接已开启" xml:space="preserve"><value>Local auto-connect enabled</value></data>
+  <data name="本地自动连接已关闭" xml:space="preserve"><value>Local auto-connect disabled</value></data>
+  <data name="使用源表前请核对通道、源值、接线和保护限值。" xml:space="preserve"><value>Check the channel, source level, wiring and compliance limits before using the SMU.</value></data>
+  <data name="自动对焦参数已包含在内。请先核对本机电机行程及搜索范围。" xml:space="preserve"><value>Autofocus settings are included. Check motor travel and search limits on this station before use.</value></data>
+  <data name="未纳入备份" xml:space="preserve"><value>Not included</value></data>
+  <data name="无法恢复" xml:space="preserve"><value>Cannot restore</value></data>
+  <data name="全部恢复" xml:space="preserve"><value>Restore all</value></data>
+  <data name="同步服务配置并重启注册中心" xml:space="preserve"><value>Sync service settings and restart the registration center</value></data>
+  <data name="{0} 没有可备份的内容，请检查配置后重新打开备份窗口。" xml:space="preserve"><value>{0} has no data to back up. Check the settings and reopen the backup window.</value></data>
+  <data name="自动备份" xml:space="preserve"><value>Automatic backup</value></data>
+  <data name="手动备份" xml:space="preserve"><value>Manual backup</value></data>
+  <data name="重命名 (F2)" xml:space="preserve"><value>Rename (F2)</value></data>
+  <data name="从文件恢复" xml:space="preserve"><value>Restore from file</value></data>
+  <data name="打开备份目录" xml:space="preserve"><value>Open backup folder</value></data>
+  <data name="随程序运行，只保留最近一次成功的备份。" xml:space="preserve"><value>Runs with ColorVision. Only the latest successful backup is kept.</value></data>
+  <data name="恢复自动备份" xml:space="preserve"><value>Restore automatic backup</value></data>
+  <data name="备份间隔" xml:space="preserve"><value>Backup interval</value></data>
+  <data name="每次生成独立的 .xbak 文件。" xml:space="preserve"><value>Each backup is a separate .xbak file.</value></data>
+  <data name="搜索备份文件" xml:space="preserve"><value>Search backups</value></data>
+  <data name="备份记录" xml:space="preserve"><value>Backup history</value></data>
+  <data name="XBAK 恢复工位设置和数据，SQL 仅恢复 MySQL。" xml:space="preserve"><value>XBAK restores workstation settings and data. SQL restores MySQL only.</value></data>
+  <data name="每天" xml:space="preserve"><value>Daily</value></data>
+  <data name="每 {0} 天" xml:space="preserve"><value>Every {0} days</value></data>
+  <data name="下次 {0:MM-dd HH:mm}" xml:space="preserve"><value>Next {0:MM-dd HH:mm}</value></data>
+  <data name="上次 {0:yyyy-MM-dd HH:mm}" xml:space="preserve"><value>Last {0:yyyy-MM-dd HH:mm}</value></data>
+  <data name="等待首次备份" xml:space="preserve"><value>Waiting for first backup</value></data>
+  <data name="开启后将立即创建首份备份。" xml:space="preserve"><value>Enable to create the first backup now.</value></data>
+  <data name="没有匹配的备份文件" xml:space="preserve"><value>No matching backups</value></data>
+  <data name="自动备份正在进行，请稍后再试。" xml:space="preserve"><value>An automatic backup is in progress. Try again later.</value></data>
+  <data name="等待当前备份或维护完成" xml:space="preserve"><value>Waiting for backup or maintenance to finish</value></data>
+  <data name="等待 MySQL 连接" xml:space="preserve"><value>Waiting for MySQL connection</value></data>
+  <data name="正在自动备份…" xml:space="preserve"><value>Backing up automatically…</value></data>
+  <data name="自动备份未完成，{0:HH:mm} 重试。{1}" xml:space="preserve"><value>Backup failed. Retrying at {0:HH:mm}. {1}</value></data>
+  <data name="无法自动备份，未加载 MySQL 备份模块。" xml:space="preserve"><value>Automatic backup requires the MySQL backup module.</value></data>
+  <data name="等待流程或编辑器空闲" xml:space="preserve"><value>Waiting for flows or editors to become idle</value></data>
+  <data name="缺少上次的备份项 {0}。已保留原文件，请检查配置或移走旧备份。" xml:space="preserve"><value>Missing items from the previous backup ({0}). The original file was kept. Check the configuration or move it to another folder.</value></data>
+  <data name="旧版备份没有设备布局，恢复后默认显示全部控制项。" xml:space="preserve"><value>This old backup has no device layout. All controls will be visible after recovery.</value></data>
+  <data name="包含流程、资源和设置，不含历史检测结果。" xml:space="preserve"><value>Includes flows, resources and settings. Excludes test history.</value></data>
 </root>

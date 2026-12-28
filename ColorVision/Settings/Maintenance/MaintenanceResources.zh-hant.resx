@@ -127,4 +127,10 @@
   <data name="FileHint" xml:space="preserve"><value>選取檔案以查看完整路徑，按兩下定位檔案，按右鍵可複製路徑。</value></data>
   <data name="ClearSearch" xml:space="preserve"><value>清除搜尋</value></data>
   <data name="Processed" xml:space="preserve"><value>已處理</value></data>
+  <data name="WorkstationAppSettings" xml:space="preserve"><value>主程式本機設定</value></data>
+  <data name="WorkstationAppScope" xml:space="preserve"><value>裝置顯示與分組、外觀、語言、快速鍵和流程偏好。保留本機帳號、連線和目錄。</value></data>
+  <data name="WorkstationLayoutIncluded" xml:space="preserve"><value>含裝置控制配置</value></data>
+  <data name="WorkstationLayoutRestore" xml:space="preserve"><value>將取代裝置控制配置，包括顯示、分組、置頂、展開和順序。</value></data>
+  <data name="WorkstationLayoutDefault" xml:space="preserve"><value>此備份未記錄裝置配置，還原後依預設配置顯示全部控制項。</value></data>
+  <data name="WorkstationLayoutInvalid" xml:space="preserve"><value>裝置控制配置無效，請檢查分組和控制項。</value></data>
 </root>
