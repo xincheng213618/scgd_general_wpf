@@ -33,7 +33,8 @@ public sealed partial class DisplayMetrologyProvider
              HaloError < 0.005 + 1 / Power && HaloError < Error + Math.Min(0.002, 0.5 * Error + 0.2 / Power));
     }
 
-    private readonly record struct PhaseRetry(double Narrow, double Extended, double Tolerance);
+    private const double FinePhaseMaxError = 0.42;
+    private readonly record struct PhaseRetry(double Narrow, double Extended, double Tolerance, bool BalanceNoise = false);
 
     private static bool TryFitBlendedLines(double[][] profiles, LineCentroid[] primary, ReadOnlySpan<double> noise,
         out (double Primary, double Ghost, double Step, int Bands) fit, out PhaseRetry retry,
@@ -76,7 +77,7 @@ public sealed partial class DisplayMetrologyProvider
             }
             // Equalize noise amplitudes during verification only. An end band with
             // glare must not outweigh cleaner sections or change the primary pass.
-            double weight = verifying ? Math.Clamp(typical / levels[i], 0.25, 4) : 1;
+            double weight = verifying || hint.BalanceNoise ? Math.Clamp(typical / levels[i], 0.25, 4) : 1;
             variance += weight * weight * levels[i] * levels[i];
             var spectrum = data.Slice(i * SpectrumBins, SpectrumBins);
             for (int k = 0; k < SpectrumBins; k++)
@@ -89,18 +90,30 @@ public sealed partial class DisplayMetrologyProvider
         variance = Math.Max(variance, TailPower(pooledSpectrum));
         double level = Math.Sqrt(variance);
         double maxShift = Math.Min(2 * width, profiles[0].Length * 0.3);
-        PhaseFit low = FitLinePhase(pooledSpectrum, level, maxShift, width, false);
+        PhaseFit low = FitLinePhase(pooledSpectrum, level, maxShift, width, PhaseWeight.Full);
         bool StrongCore(PhaseFit core) => core.Evidence >= 16 && core.Error < 0.03 && core.Offset * low.Offset > 0;
+        bool halo = low.FavorsHalo(width);
+        bool skew = low.CopyRatio > 0.4 && low.SkewError <= low.Error + 0.5 / low.Power;
+        // When the halo model wins, only reconsider a credible doublet
+        // whose centroid shift is appreciable and whose halo residual is
+        // above the noise floor. Check this on the central strip as well.
+        bool PlausiblePair(PhaseFit core) => low.HaloError * low.Power > 1
+            && Math.Abs(low.Offset) * low.CopyRatio / (1 + low.CopyRatio) >= 0.1 * width
+            && (low.Error <= 0.28 || StrongCore(core) && Math.Abs(core.Offset - low.Offset) < 0.5);
+        // A shoulder can extend beyond the half-height radius. Require the same
+        // side at both frequency scales and reject nearly pure single-line skew.
+        bool DistinctCore(PhaseFit core) => core.Offset * low.Offset > 0
+            && Math.Max(Math.Abs(core.Offset), Math.Abs(low.Offset)) < 0.8 * width
+            && core.Evidence >= 1.5 && core.Error < 0.15 && core.SkewError > 0.08 && low.SkewError > 0.08
+            && (halo ? PlausiblePair(core) : low.Error > 0.05 && core.Error < low.Error);
         PhaseFit? fine = null;
         if (allowExtension && ridgeOffset == 0 && width >= FinePhaseMinWidth)
         {
-            // Nominate only an unresolved close pair whose fine phase gives a
-            // different result than the broad halo. A nomination never reports a gap.
-            var inner = FitLinePhase(pooledSpectrum, level, maxShift, width, true);
+            var inner = FitLinePhase(pooledSpectrum, level, maxShift, width, PhaseWeight.Fine);
             fine = inner;
-            if ((low.Error > 0.28 || Math.Abs(low.Offset - inner.Offset) > 0.5)
-                && inner.Evidence >= 0.5 && inner.Error < 0.3 && (inner.SkewError > 0.75 * inner.Error || StrongCore(inner))
-                && Math.Abs(inner.Offset) >= 1.5 && Math.Abs(inner.Offset) < width / 2)
+            bool unresolved = Math.Abs(inner.Offset) < width / 2 && (low.Error > 0.28 || Math.Abs(low.Offset - inner.Offset) > 0.5);
+            if ((unresolved || DistinctCore(inner)) && Math.Abs(inner.Offset) >= 1.5
+                && inner.Evidence >= 0.5 && inner.Error < 0.3 && (inner.SkewError > 0.75 * inner.Error || StrongCore(inner)))
             {
                 // A broad unresolved core gives a less precise initial offset. A
                 // hint below the noise floor must still repeat within 0.75 px.
@@ -122,10 +135,18 @@ public sealed partial class DisplayMetrologyProvider
             if (samePair && low.Error > 0.05) return false;
             if (!samePair && !StrongerInnerLine(low, ridgeOffset, width, profiles, primary)) return false;
         }
-        if (low.FavorsHalo(width)) return false;
-        // With close copies of comparable brightness even a small skew can
-        // mimic a doublet. The copy must beat the skew by more than noise.
-        if (low.CopyRatio > 0.4 && low.SkewError <= low.Error + 0.5 / low.Power) return false;
+        // Weak copies can lie between two failure modes: a broad wing biases
+        // the full spectrum and the fine fit amplifies noise. Only reconsider
+        // a common displacement at both scales, never a strong or distant copy.
+        var coreFit = fine.GetValueOrDefault();
+        bool weakPair = fine.HasValue && retry == default
+            && low.CopyRatio < 0.25 && coreFit.CopyRatio < 0.25
+            && low.Evidence >= 4 && low.Error < 0.28 && low.SkewError > 2 * low.Error
+            && coreFit.Error < Math.Min(0.15, low.Error) && coreFit.SkewError > 4 * coreFit.Error
+            && Math.Abs(low.Offset) >= 1.5 && Math.Abs(coreFit.Offset) <= width
+            && Math.Abs(coreFit.Offset - low.Offset) <= 1;
+        bool conflict = (halo || skew) && !verifying;
+        if (conflict && !weakPair) return false;
 
         // When the pooled phase clearly favors a displaced copy over a skewed
         // line, a noisy strip can look symmetric by chance. In that case require
@@ -145,11 +166,12 @@ public sealed partial class DisplayMetrologyProvider
         for (int i = 1; i < matches.Length - 1; i++)
             if (matches[i] >= 3) return false;
 
-        for (int pass = verifying ? 1 : 0; pass < 2; pass++)
+        for (int pass = verifying ? 1 : 0; !conflict && pass < 2; pass++)
         {
             bool high = pass == 1;
             if (high && (width < FinePhaseMinWidth || ridgeOffset != 0)) break;
-            var pooled = high ? fine ?? FitLinePhase(pooledSpectrum, level, maxShift, width, true) : low;
+            var bandWeight = high ? PhaseWeight.Fine : PhaseWeight.Full;
+            var pooled = high ? fine ?? FitLinePhase(pooledSpectrum, level, maxShift, width, bandWeight) : low;
             if (Math.Abs(pooled.Offset) < 1.5) continue;
             if (pooled.SkewError < 0.3 * pooled.Error && !(verifying && StrongCore(pooled))) continue;
             if (!high && Math.Abs(pooled.Offset) < width * 0.8 && pooled.Error > 0.015) continue;
@@ -157,10 +179,10 @@ public sealed partial class DisplayMetrologyProvider
             // pair. Veto it only when the phase fails to distinguish the models.
             if (matches[^1] >= 3 && pooled.SkewError <= 4 * pooled.Error) continue;
             double evidence = pooled.Evidence;
-            // A marginal pooled fit can only nominate a remeasurement. It must
-            // be independently resolved at the normal thresholds in the new strip.
+            // Balance unequal band noise in the shorter strip only if the
+            // original pooled fit failed the residual check.
             if (high && retry.Narrow == 0 && evidence >= 1.5 && pooled.Error <= 0.5)
-                retry = retry with { Narrow = pooled.Offset };
+                retry = retry with { Narrow = pooled.Offset, BalanceNoise = pooled.Error > FinePhaseMaxError };
             // As equal copies approach one another the phase becomes nearly linear.
             // Require stronger evidence in this ill-conditioned case, both globally and per strip.
             bool nearEqual = Math.Max(low.CopyRatio, pooled.CopyRatio) > 0.9;
@@ -170,14 +192,24 @@ public sealed partial class DisplayMetrologyProvider
                 && evidence >= 8 && pooled.Error < 0.15 && pooled.SkewError > 2 * pooled.Error;
             if (high && !confirmed && low.CopyRatio > 0.8 && (low.Evidence < 4 || low.Error > 0.28)) continue;
             double minimumEvidence = nearEqual ? 12 : verifying ? 3 : 4;
-            if (evidence < minimumEvidence || pooled.Error > (high ? 0.42 : 0.28)) continue;
+            bool marginal = evidence < minimumEvidence;
+            bool requireAll = halo || skew || marginal;
+            if (requireAll)
+            {
+                // Only the longer strip may resolve a conflict. Require a
+                // repeatable core and all five bands from that strip alone.
+                if (!verifying || nearEqual || !DistinctCore(pooled) || Math.Abs(pooled.Offset - hint.Extended) > 0.5) continue;
+                if ((halo || skew) && evidence < 16) continue;
+                if (marginal && (evidence < 2 || pooled.Error >= 0.1 || pooled.SkewError <= 2 * pooled.Error)) continue;
+            }
+            if (pooled.Error > (high ? FinePhaseMaxError : 0.28)) continue;
             var axes = (LineCentroid[])primary.Clone();
             double offsetSum = 0;
             int support = 0;
             for (int i = 0; i < profiles.Length; i++)
             {
                 if (levels[i] == 0) continue;
-                var part = FitLinePhase(data.Slice(i * SpectrumBins, SpectrumBins), levels[i], maxShift, width, high, pooled.Offset);
+                var part = FitLinePhase(data.Slice(i * SpectrumBins, SpectrumBins), levels[i], maxShift, width, bandWeight, pooled.Offset);
                 if (part.Evidence < (nearEqual ? 1.5 : 0.4) || part.Error > 0.8 || Math.Abs(part.Offset - pooled.Offset) > 1.0) continue;
                 // A near-equal doublet in an individual strip cannot confirm a weak pooled copy.
                 if (high && pooled.CopyRatio < 0.25 && part.CopyRatio > 0.8) continue;
@@ -187,14 +219,43 @@ public sealed partial class DisplayMetrologyProvider
             }
             // Three agreeing sections can justify a fresh sample, never a reported distance.
             if (support == 3) retry = retry with { Narrow = pooled.Offset };
-            if (support < 4 || !FitPrimaryLine(axes, out double start, out double step)) continue;
+            if (support < (requireAll ? profiles.Length : 4) || !FitPrimaryLine(axes, out double start, out double step)) continue;
             if (ridgeOffset == 0 && width >= FinePhaseMinWidth && IsBroadHalo(profiles, peaks, primary, levels, width, pooled.Offset))
                 return false;
             if (verifying && Math.Abs(offsetSum / support - hint.Extended) > hint.Tolerance) continue;
             fit = (start, start + offsetSum / support, step, support);
             return true;
         }
-        return false;
+        // Do not replace an existing narrow/extended resampling decision.
+        if (!weakPair || retry != default || !StraightLineCore(profiles, primary)) return false;
+        // Downweighting the wings must improve both fits. A decentered
+        // halo alone can line up across bands even when the fine-scale fits get worse.
+        var balanced = FitLinePhase(pooledSpectrum, level, maxShift, width, PhaseWeight.Balanced);
+        if (balanced.Evidence < 1.5 || balanced.Error >= 0.15 || balanced.SkewError <= 4 * balanced.Error
+            || Math.Abs(balanced.Offset - coreFit.Offset) > 0.5 || Math.Abs(balanced.Offset - low.Offset) > 0.75
+            || balanced.CopyRatio >= 0.25 || balanced.Error >= low.Error) return false;
+
+        // Use the original estimator for a precise full-spectrum fit. Otherwise
+        // weight by w^3, between w and w^5. Each band must independently recover
+        // the same signed separation without the pooled offset as a search prior.
+        var weighting = low.Error <= 0.015 ? PhaseWeight.Full : PhaseWeight.Balanced;
+        var reference = weighting == PhaseWeight.Full ? low : balanced;
+        if (weighting == PhaseWeight.Balanced && balanced.HaloError <= 1.5 * balanced.Error) return false;
+        var centers = (LineCentroid[])primary.Clone();
+        double separation = 0;
+        for (int i = 0; i < profiles.Length; i++)
+        {
+            if (levels[i] == 0) return false;
+            var part = FitLinePhase(data.Slice(i * SpectrumBins, SpectrumBins), levels[i], maxShift, width, weighting);
+            if (part.Evidence < 0.5 || part.Error > FinePhaseMaxError || Math.Abs(part.Offset - reference.Offset) > 0.5
+                || part.CopyRatio < 0.5 * reference.CopyRatio || part.CopyRatio > 2 * reference.CopyRatio) return false;
+            centers[i] = primary[i] with { Center = peaks[i] + part.Center };
+            separation += part.Offset;
+        }
+        if (!FitPrimaryLine(centers, out double position, out double slope)
+            || IsBroadHalo(profiles, peaks, primary, levels, width, reference.Offset)) return false;
+        fit = (position, position + separation / profiles.Length, slope, profiles.Length);
+        return true;
     }
 
     // Blur can erase a shoulder while leaving small curvature ripples far out
@@ -276,10 +337,12 @@ public sealed partial class DisplayMetrologyProvider
         return sum / (2 * (SpectrumBins - PhaseBins));
     }
 
+    private enum PhaseWeight { Full, Balanced, Fine }
+
     // Fit all reliable frequencies first. For close copies a broad halo can dominate
     // the low frequencies, so the second pass gives more weight to fine structure.
     private static PhaseFit FitLinePhase(ReadOnlySpan<PhaseSample> spectrum, double level, double limit,
-        double width, bool high, double expected = 0)
+        double width, PhaseWeight weighting, double expected = 0)
     {
         Span<double> weight = stackalloc double[PhaseBins];
         Span<double> y = stackalloc double[PhaseBins];
@@ -294,7 +357,12 @@ public sealed partial class DisplayMetrologyProvider
             double angle = Math.Atan2(sample.Imaginary, sample.Real);
             if (n > 0 && Math.Abs(angle - y[n - 1]) > 1.2) break;
             double w = (n + 1) * PhaseStep;
-            double scale = high ? w * w * w * w * w : w;
+            double scale = weighting switch
+            {
+                PhaseWeight.Fine => w * w * w * w * w,
+                PhaseWeight.Balanced => w * w * w,
+                _ => w
+            };
             y[n] = angle;
             magnitude[n] = Math.Sqrt(power);
             weight[n] = power * scale;
@@ -350,7 +418,7 @@ public sealed partial class DisplayMetrologyProvider
         double sk = single, halo = single;
         foreach (var shape in LinePhaseModels.Artifacts)
         {
-            if (shape.Sigma > 0 && (high || shape.Sigma < width * 0.5)) continue;
+            if (shape.Sigma > 0 && (weighting == PhaseWeight.Fine || shape.Sigma < width * 0.5)) continue;
             double cross = 0, linear = 0, size = 0;
             for (int i = 0; i < n; i++)
             {

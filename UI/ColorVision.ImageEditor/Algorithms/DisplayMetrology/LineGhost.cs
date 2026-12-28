@@ -191,7 +191,6 @@ public sealed partial class DisplayMetrologyProvider
         var background = CommonLineBackground(signal, chart, search, vertical, origin, across, target.Length, contrast);
         double center, step, ghost;
         int separated;
-        double retryOffset = 0;
         PhaseRetry hint = default;
         bool unstable = false;
         for (int pass = 0; ; pass++)
@@ -208,14 +207,13 @@ public sealed partial class DisplayMetrologyProvider
             if (!endGlare)
             {
                 // For a merged pair both axes must come from the same enhanced signal.
-                if (TryFitOverlappingLines(profiles, primary, signal, out var fit, out var retry, signal.IsLuminance && canRetry))
+                if (TryFitOverlappingLines(profiles, primary, signal, out var fit, out var retry, canRetry, hint with { Extended = 0 }))
                 {
                     (center, ghost, step, separated) = fit;
                     break;
                 }
                 if (canRetry) hint = retry;
                 if (!canRetry || retry.Narrow == 0) break;
-                retryOffset = retry.Narrow;
             }
             // At most one narrower aperture, split into five new, disjoint bands.
             // Don't combine votes from different windows. Keep the actual strip for replay.
@@ -224,14 +222,14 @@ public sealed partial class DisplayMetrologyProvider
             start += (length - 1) / 2 - (nextLength - 1) / 2;
             length = nextLength;
         }
-        if (retryOffset != 0 && Math.Abs(ghost - center - retryOffset) > 1)
+        if (hint.Narrow != 0 && Math.Abs(ghost - center - hint.Narrow) > 1)
         {
             ghost = center;
             separated = 0;
         }
         if (separated == 0 && unstable)
             throw new MeasurementException("unstable_ghost", $"P{point} 未找到稳定的同向重影，请检查图像和检测框。");
-        // A coarse or noisy Y profile may contain a coherent high-frequency phase hint
+        // A coarse or noisy profile may contain a coherent high-frequency phase hint
         // without a resolved pair. Verify it in one longer centred aperture. Never
         // select the first non-zero sub-window or combine band votes across apertures.
         int extended = (int)Math.Round(target.Length * 0.9 / bands);

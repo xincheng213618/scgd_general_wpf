@@ -548,6 +548,54 @@ public sealed class LineGhostTests
         Assert.True(m.Points[0].X >= offset);
     }
 
+    [Theory]
+    [InlineData(true, 3.25, 0.70, 0.15, -0.8, 16)]
+    [InlineData(false, 3.25, 0.70, 0.15, -0.8, 16)]
+    [InlineData(true, 2.0, 0.03, 0.05, 0.5, 37)]
+    [InlineData(false, 2.0, 0.03, 0.05, 0.5, 37)]
+    public async Task ResolvesBothDirectionsOfAMergedPairOnADecenteredHalo(bool calibrated, double sigma, double ratio,
+        double halo, double bias, int seed)
+    {
+        const int side = 780, length = 184;
+        (int X, int Y)[] sites = [(180, 160), (600, 160), (390, 390), (180, 620), (600, 620)];
+        int bytes = calibrated ? sizeof(float) : sizeof(ushort);
+        var pixels = new byte[side * side * bytes];
+        static double Line(double x, double sigma) => Math.Exp(-0.5 * x * x / (sigma * sigma));
+        for (int i = 0; i < sites.Length; i++)
+        {
+            // Mirror the same noisy exposure. A broad halo is present at all
+            // five sites, but only the top pair contains a displaced copy.
+            var random = new Random(seed);
+            for (int y = 0; y < length; y++)
+            for (int x = 0; x < length; x++)
+            {
+                double d = x - 91.65;
+                double light = Line(d, sigma) + halo * Line(d - bias, 2.3 * sigma);
+                if (i < 2) light += ratio * Line(d - 4, sigma);
+                double value = 25 * light + (random.NextDouble() - 0.5) * (0.1 + 0.32 * Math.Sqrt(light));
+                int xx = sites[i].X - length / 2 + (i % 2 == 1 ? length - 1 - x : x);
+                int yy = sites[i].Y - length / 2 + y;
+                int offset = (yy * side + xx) * bytes;
+                if (calibrated) BitConverter.TryWriteBytes(pixels.AsSpan(offset), (float)value);
+                else BitConverter.TryWriteBytes(pixels.AsSpan(offset), (ushort)Math.Round(300 + 1000 * value));
+            }
+        }
+        using var image = new AlgorithmImageBuffer(side, side, side * bytes,
+            calibrated ? AlgorithmImageFormat.Gray32Float : AlgorithmImageFormat.Gray16, pixels);
+        using var result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.LineGhost, new LineGhostParameters()),
+            Inputs = [new AlgorithmInput { Name = "source", Image = image, ColorSpace = calibrated ? AlgorithmInput.CieLuminance : "encoded-device-values" }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local
+        });
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var points = result.GetArtifact<AlgorithmStructuredDataArtifact>("line-ghost-measurement")!
+            .Data.Deserialize<LineGhostMeasurement>(AlgorithmJson.Options)!.Points;
+        Assert.InRange(points[0].Ghost - points[0].Primary, 3.75, 4.25);
+        Assert.InRange(points[1].Ghost - points[1].Primary, -4.25, -3.75);
+        Assert.All(points.Skip(2), point => Assert.Equal(0, point.DistancePx));
+    }
+
     [Fact]
     public async Task CalibratedSinglePeakResolvesCloseCopyButNotAnAsymmetricSingleLine()
     {

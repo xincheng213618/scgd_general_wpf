@@ -22,7 +22,7 @@ public sealed partial class DisplayMetrologyProvider
             return TryFitBlendedLines(profiles, primary, noise, out fit, out retry, 0, false, hint);
         bool found = TryFitGhostRidges(profiles, primary, noise, out fit);
         double ridgeOffset = found ? fit.Ghost - fit.Primary : 0;
-        if (!TryFitBlendedLines(profiles, primary, noise, out var phase, out retry, ridgeOffset, allowExtension)) return found;
+        if (!TryFitBlendedLines(profiles, primary, noise, out var phase, out retry, ridgeOffset, allowExtension, hint)) return found;
         fit = phase;
         return true;
     }
