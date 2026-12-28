@@ -23,6 +23,10 @@ namespace ProjectARVRPro.Exports
             if (dynamicItem != null)
                 return dynamicItem;
 
+            if (KeyedTestResultDictionary.TryGetValue(_result.TrailingWidthTestResults, testScreenName, out var trailing) &&
+                trailing?.Items.FirstOrDefault(item => string.Equals(item.Name, itemName, StringComparison.OrdinalIgnoreCase)) is { } width)
+                return width;
+
             ObjectiveTestItem? keyedItem =
                 FindKeyedResult(_result.FieldOfViewTestResults, testScreenName, itemName) ??
                 FindKeyedResult(_result.BlackTestResults, testScreenName, itemName) ??
@@ -99,6 +103,7 @@ namespace ProjectARVRPro.Exports
                     property.Name == nameof(ObjectiveTestResult.OpticCenterTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.RingGhostTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.LineGhostTestResults) ||
+                    property.Name == nameof(ObjectiveTestResult.TrailingWidthTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.DragGhostTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.ChessboardTestResults))
                     continue;

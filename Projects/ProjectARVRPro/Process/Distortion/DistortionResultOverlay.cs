@@ -53,7 +53,7 @@ namespace ProjectARVRPro.Process.Distortion
                 }
             }
             if (drawGrid && complete)
-                GridDistortionOverlayRenderer.AppendLines(drawContext, points, rows, columns, tag);
+                GridDistortionOverlayRenderer.AppendLines(drawContext, points.Select(p => new System.Windows.Point(p.X, p.Y)).ToArray(), rows, columns, tag);
         }
     }
 }

@@ -70,7 +70,7 @@ public sealed class OpticCenterProcessTests
 
         Assert.False(await process.ExecuteFailure(ctx));
         Assert.Null(objective.OpticCenterTestResult);
-        Assert.Null(SerializeData(objective).Property("OpticCenterTestResults"));
+        Assert.Empty(Assert.IsType<JObject>(SerializeData(objective)["OpticCenterTestResults"]));
         Assert.False(LegacyARVRConverter.ToLegacy(objective).FlowOpticCenterTestReslut);
     }
 

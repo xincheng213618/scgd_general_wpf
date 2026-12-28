@@ -312,20 +312,31 @@ AOI 使用本地 Flow 的「外部切图」节点（右键添加节点 → Proje
 | 视场角 | `FieldOfViewTestResults["White"]` | `W51TestResult` |
 | 黑画面 | `BlackTestResults["Black"]` | `BlackTestResult` |
 | 五点重影检测（线图） | `LineGhostTestResults["LineGhostV"]`（竖线测 X）、`LineGhostTestResults["LineGhostH"]`（横线测 Y） | 无 |
+| 方块拖尾宽度 | `TrailingWidthTestResults["TrailingWidth"]` | 无 |
 | 畸变 | `DistortionTestResults["Distortion"]` | `DistortionTestResult` |
 | 光学中心 | `OpticCenterTestResults["Optical_Center"]` | `OpticCenterTestResult` |
 | 亮色度 | `LuminanceChromaticityTestResults["White"]` | `W255TestResult` |
 | 棋盘格（按 Key） | `ChessboardTestResults["Chessboard"]` | `ChessboardTestResult` |
 
-White 51 和视场角均以默认 Key 执行时，字典保留两份结果，兼容字段取后写入的一份。White 51 显式配置为 `White` 也会更新兼容字段。其他自定义画面从字典读取。黑场每项包含 `PoixyuvDatas` 和可空的 `FOFOContrast`，未测得对比度时不能按零处理。无结果时 `BlackTestResults` 和 `LineGhostTestResults` 保留空对象 `{}`，读取旧版本回包时也要兼容字段缺失。
+White 51 和视场角均以默认 Key 执行时，字典保留两份结果，兼容字段取后写入的一份。White 51 显式配置为 `White` 也会更新兼容字段。其他自定义画面从字典读取。黑场每项包含 `PoixyuvDatas` 和可空的 `FOFOContrast`，未测得对比度时不能按零处理。
+
+标准回包中，`Data` 下按画面分组的结果字典无数据时保留空对象 `{}`。客户端按实际画面 Key 取值，不能仅凭字典字段存在判断步骤已执行或通过。旧版回包可能缺少部分字典字段。
 
 五点重影只写 `LineGhostTestResults[Key]`。自定义 Key 不追加方向后缀，横竖两步应使用不同的 Key。`P1`～`P5` 依次为左上、右上、中心、左下、右下。先检查 `MeasurementUnavailable`，为真时按缺测处理。有效的 `Value` 为主、副线间距（相机原图 px）。独立峰按亮度质心测量，部分重叠时可用增强后的拟合线测量。0 表示未分辨出稳定副线。定位标记不参与测量。
+
+方块拖尾从 1.1.8.166 起只写 `Data.TrailingWidthTestResults[Key]`，不再写 `DynamicTestResults`。画面内 `MaxTrailingWidth` 是所有点四边的最大宽度（px）。`Points` 按 Flow 点序排列，`Point` 从 1 起。逐点读取 `Top`、`Bottom`、`Left`、`Right`，例如 `Points[0].Top.Value`、`.UpLimit`、`.TestResult` 分别为首点上边宽度、上限和判定。四边和整体共用上限，0 表示仅测量，达到正上限即失败。缺测时 `Points` 为空，`MaxTrailingWidth.MeasurementUnavailable` 为真且判定失败。
 
 启用光机标定时，`Data.OpticalCalibration` 保存本轮 `Id`、`Name`、`Version`、光通量 `FluxLumens`、均匀性比例 `Uniformity` 和 P1～P9 的 `Points`（H、V、Average）。只标定光通量或均匀性时点表为空。W255 和按 Key 亮色度新增可选 `WaveguideEfficiency`（nit/lm）和 `WaveguideUniformity`（比例），沿用原项目的显示单位规则。Legacy 回包不扩展。
 
 分图 048 保留 `DynamicTestResults` 的逐点判定。`Data.Mtf048.H` 与 `V` 各带 `OutputKey`、九项 `Module`、`Waveguide` 和两个最小值 `ModuleMin`、`WaveguideMin`。最小值含 `Point` 和 `Value`。无基准的波导值为 null，基准不全不报对应的波导最小值。仅同轮单组 H、V 且输出 Key 不同时，`Data.Mtf048` 下的最小值汇总两方向。完整标定时标准 CSV 增加扣除前后数值、最小值和点号。
 
-畸变和光学中心的 Key 为空、缺省或仅大小写与默认名不同时，统一为表中默认名，同时写入字典和旧字段。自定义画面只写入 `DistortionTestResults[Key]` 或 `OpticCenterTestResults[Key]`，包括光学中心（回包）和 FOV + 十字中的十字分支。对接端应从这两个字典读取，`DynamicTestResults[Key]` 仅用于兼容历史几何结果或其他动态测量。无结果时省略相应字典。
+畸变和光学中心的 Key 为空、缺省或仅大小写与默认名不同时，统一为表中默认名，同时写入字典和旧字段。自定义画面只写入 `DistortionTestResults[Key]` 或 `OpticCenterTestResults[Key]`，包括光学中心（回包）和 FOV + 十字中的十字分支。对接端应从这两个字典读取，`DynamicTestResults[Key]` 仅用于兼容历史几何结果或其他动态测量。
+
+畸变的 `DistortionTestResults[Key]` 和默认画面兼容字段在原有测试项后附带实测明细。明细不应用配方修正，不设限、不判定，也不增加 CSV 测试项。
+
+- `Points` 按 `TV_distortion.finalPoints` 的原图顺序输出。V2 从左到右、从上到下编号，`Point`、`Row`、`Column` 从 1 开始，`X`、`Y` 单位 px。7 行 5 列共有 35 点，中心是 `Points[17]`。旧记录无行列时仅九点按 3×3 推定，其他点的行列为空。无有效 TV 点位时数组为空。
+- `D` 按原始点 ID 关联 `Analysis.Optical.Samples[].RadialPercent`，是 V2 相对投影参考的有符号径向偏差（%）。中心点固定输出 `0`。其他点有唯一且有效的样本就输出，没有时为 `null`。拟合残差超限时仍保留可计算的 `D`，仅供参考，不参与判定。整体 `OpticDistortion` 仍遵循原有质量门限。详见[点阵畸变 V2](../algorithms/detectors/grid-distortion-v2.md)。
+- 最后依次为 `Top`、`Bottom`、`Left`、`Right`。各边包含 `Length`（角点间距，px）、`Angle`（相对图像水平或垂直方向的倾斜角，°）和 `Distortion`（九点法该边原始有符号畸变，%）。缺项为空，全缺时省略该边。依旧从 `DistortionTop` 等测试项读取修正值和判定。
 
 十字中心有效时，光学中心结果增加 `OptCenterX`、`OptCenterY`，单位 px，零值有效。缺测时省略两项，不采用 `ImageCenter` 或双目融合数据补值。LUX 三轴回包不含像素坐标。Legacy 扁平模式仍只取默认画面的 `HorizontalTVDistortion`、`VerticalTVDistortion`、`FlowDistortionTestReslut`、`XTilt`、`YTilt`、`Rotation` 和 `FlowOpticCenterTestReslut`。
 
@@ -347,7 +358,7 @@ W128 文件可能达到数 MB，调用端应按「TCP 消息边界」累计接�
 
 - H、V 读取 MTF 2.0 的 `result[].mtfValue`。HV 按组读取 `resultChild[].horizontalAverage`、`verticalAverage`。如批次中多个结果都匹配，填写唯一的 MTF 结果名称。
 - 默认源点名如 `Left_0.65F`，单向追加 `_H` 或 `_V`，也可映射到 `P_9` 等名称。原始值按结果参数转换为比例，再乘 K 加 B。每个方向独立判定，等于任一限值或缺测均失败。先检查 `MeasurementUnavailable` 再读取 `Value`。
-- 标准回包按 `Data.CustomMTFTestResults[画面 Key][指标名]` 返回 `ObjectiveTestItem`。标准和 SZ CSV 分别以画面 Key 和指标名作为画面和测试项。未使用该处理类型时省略此字段。Legacy 和 LUX 定制报表不扩展。
+- 标准回包按 `Data.CustomMTFTestResults[画面 Key][指标名]` 返回 `ObjectiveTestItem`。标准和 SZ CSV 分别以画面 Key 和指标名作为画面和测试项。Legacy 和 LUX 定制报表不扩展。
 - 每个启用步骤使用不同画面 Key。**导出解析** 合并当前步骤和同组其他启用的自定义 MTF 画面。独立解析映射只导出当前画面。同名结果类须有相同的指标集合。修改方向、位置、视场或画面 Key 后重新导出，更新接收端的 C# 定义。
 
 例如 `MTF048S` 和 `MTF048T` 可共用 `MTF048TestResult`，狮子画面使用 `MTFLionTestResult`。生成代码可直接访问 `reply.Data?.CustomMTFTestResults?.MTF_Lion?.MTF_H_Left_0_65F`。含特殊字符的 Key 由生成代码映射到 C# 属性。

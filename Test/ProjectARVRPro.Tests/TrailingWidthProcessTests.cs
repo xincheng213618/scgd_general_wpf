@@ -4,8 +4,13 @@ using ColorVision.Engine.Templates.Jsons;
 using ColorVision.Engine.Templates.Jsons.TrailingWidth;
 using ColorVision.ImageEditor.Algorithms;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using ProjectARVRPro.Exports;
+using ProjectARVRPro.Exports.Lux;
+using ProjectARVRPro.Exports.Sz;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Ghost;
+using ProjectARVRPro.Process.Uniformity;
 using SqlSugar;
 using System.IO;
 using System.Windows.Documents;
@@ -112,17 +117,27 @@ public sealed class TrailingWidthProcessTests
             Assert.True(await process.Execute(ctx), ctx.Result.Msg);
             Assert.Equal(pass, ctx.Result.Result);
             Assert.Equal(pass, ctx.ObjectiveTestResult.TotalResult);
-            var items = ctx.ObjectiveTestResult.DynamicTestResults["TrailingWidth"];
-            Assert.Equal(37, items.Count);
-            Assert.Equal(1, items.Single(i => i.Name == "P9_L").Value);
-            Assert.Equal(10, items.Single(i => i.Name == "P9_R").Value);
-            Assert.Equal(5, items.Single(i => i.Name == "P8_T").Value);
-            Assert.Equal(12, items.Single(i => i.Name == "P8_B").Value);
-            Assert.All(items.Skip(1), detail =>
+            Assert.Empty(ctx.ObjectiveTestResult.DynamicTestResults);
+            var widthResult = ctx.ObjectiveTestResult.TrailingWidthTestResults["TrailingWidth"];
+            Assert.Equal(12, widthResult.MaxTrailingWidth.Value);
+            Assert.Equal(limit, widthResult.MaxTrailingWidth.UpLimit);
+            Assert.Equal(pass, widthResult.MaxTrailingWidth.TestResult);
+            Assert.Equal(Enumerable.Range(1, 9), widthResult.Points.Select(p => p.Point));
+            Assert.Equal(1, widthResult.Points[8].Left.Value);
+            Assert.Equal(10, widthResult.Points[8].Right.Value);
+            Assert.Equal(5, widthResult.Points[7].Top.Value);
+            Assert.Equal(12, widthResult.Points[7].Bottom.Value);
+            Assert.All(widthResult.Points.SelectMany(p => new[] { p.Top, p.Bottom, p.Left, p.Right }), detail =>
             {
-                Assert.Equal(0, detail.UpLimit);
-                Assert.True(detail.TestResult);
+                Assert.Equal(limit, detail.UpLimit);
+                Assert.Equal(limit > 0, detail.ExclusiveUpperLimit);
+                Assert.Equal(limit == 0 || detail.Value < limit, detail.TestResult);
             });
+            var json = JObject.FromObject(ctx.ObjectiveTestResult);
+            Assert.Null(json.SelectToken("TrailingWidthTestResults.TrailingWidth.Items"));
+            Assert.Equal(1, (int?)json.SelectToken("TrailingWidthTestResults.TrailingWidth.Points[0].Point"));
+            Assert.Equal(limit, (double?)json.SelectToken("TrailingWidthTestResults.TrailingWidth.Points[0].Top.UpLimit"));
+            Assert.Equal(pass, (bool?)json.SelectToken("TrailingWidthTestResults.TrailingWidth.Points[7].Bottom.TestResult"));
             config.OutputKey = "Changed";
             config.RecipeConfig.UpperLimitPx = 99;
             using var history = new ResultJsonPayloadStorageTests.TemporaryPayloadDatabase();
@@ -134,13 +149,23 @@ public sealed class TrailingWidthProcessTests
             step.ViewResultJson = ResultJsonPayloadStorage.LoadViewResultJson(local, step.Id);
             var saved = JsonConvert.DeserializeObject<ObjectiveTestResult>(ResultJsonPayloadStorage.LoadObjectiveTestResultJson(local, summaryId)!)!;
             Assert.Equal(pass, saved.TotalResult);
-            Assert.Equal(pass, saved.DynamicTestResults["TrailingWidth"].First().TestResult);
+            Assert.Equal(pass, saved.TrailingWidthTestResults["TrailingWidth"].MaxTrailingWidth.TestResult);
+            Assert.Equal(12, new ObjectiveTestResultValueResolver(saved).Find("trailingwidth", "P8_B")!.Value);
+            Assert.Equal(37, ObjectiveTestResultMetricCollector.Collect(saved).Count);
             var rows = new ProjectARVRResultCsvExporter.FlowCsvReader([process]).CollectRows([step]);
             Assert.Equal(37, rows.Count);
             Assert.Equal($"TrailingWidth,MaxTrailingWidth,12,px,0,{limit},{(pass ? "pass" : "fail")}", rows[0].ToCsvLine());
-            Assert.Equal("TrailingWidth,P9_R,10,px,0,0,pass", rows[18].ToCsvLine());
-            Assert.Equal("TrailingWidth,P8_T,5,px,0,0,pass", rows[33].ToCsvLine());
-            Assert.Equal("TrailingWidth,P8_B,12,px,0,0,pass", rows[34].ToCsvLine());
+            Assert.Equal($"TrailingWidth,P9_R,10,px,0,{limit},{(limit == 10 ? "fail" : "pass")}", rows[18].ToCsvLine());
+            Assert.Equal($"TrailingWidth,P8_T,5,px,0,{limit},pass", rows[33].ToCsvLine());
+            Assert.Equal($"TrailingWidth,P8_B,12,px,0,{limit},{(pass ? "pass" : "fail")}", rows[34].ToCsvLine());
+            foreach (var exported in new[]
+            {
+                ObjectiveTestResultCsvExporter.CollectRows(saved, true),
+                LuxCsvProjector.CollectRows(saved, LuxCsvFormat.Current),
+                LuxCsvProjector.CollectRows(saved, LuxCsvFormat.Legacy),
+                SzCsvProjector.CollectRows(saved, null, UniformityDisplayFormat.Percentage)
+            })
+                Assert.Equal(rows.Select(row => row.ToCsvLine()), exported.Select(row => row.ToCsvLine()));
             ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
             {
                 var paragraph = new Paragraph();
@@ -163,12 +188,19 @@ public sealed class TrailingWidthProcessTests
 
             config.OutputKey = "TrailingWidth";
             Assert.False(await process.ExecuteFailure(ctx));
-            Assert.True(Assert.Single(ctx.ObjectiveTestResult.DynamicTestResults["TrailingWidth"]).MeasurementUnavailable);
+            var missing = ctx.ObjectiveTestResult.TrailingWidthTestResults["TrailingWidth"];
+            Assert.True(missing.MaxTrailingWidth.MeasurementUnavailable);
+            Assert.False(missing.MaxTrailingWidth.TestResult);
+            Assert.Empty(missing.Points);
+            Assert.Empty(ctx.ObjectiveTestResult.DynamicTestResults);
             InsertMaster(batch.Id);
             Assert.False(await process.Execute(ctx));
             Assert.False(ctx.ObjectiveTestResult.TotalResult);
-            Assert.True(Assert.Single(ctx.ObjectiveTestResult.DynamicTestResults["TrailingWidth"]).MeasurementUnavailable);
+            Assert.True(ctx.ObjectiveTestResult.TrailingWidthTestResults["TrailingWidth"].MaxTrailingWidth.MeasurementUnavailable);
+            Assert.Empty(ctx.ObjectiveTestResult.TrailingWidthTestResults["TrailingWidth"].Points);
             Assert.Equal("TrailingWidth,MaxTrailingWidth,,px,0,99,fail", Assert.Single(process.GetObjectiveCsvRows(ctx.Result)).ToCsvLine());
+            Assert.Equal("TrailingWidth,MaxTrailingWidth,,px,0,99,fail",
+                Assert.Single(ObjectiveTestResultCsvExporter.CollectRows(ctx.ObjectiveTestResult, true)).ToCsvLine());
         }
         finally { File.Delete(path); }
 

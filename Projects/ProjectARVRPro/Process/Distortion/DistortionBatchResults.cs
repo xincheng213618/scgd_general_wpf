@@ -49,14 +49,13 @@ internal static class DistortionBatchResults
         return allPassed;
     }
 
-    // Read just the compatibility metrics and grid shape. The full local analysis also
-    // contains raw JSON, candidate points and several copies of the measured grid.
+    // Avoid materializing the detector's raw JSON, candidates and duplicate point sets.
     private sealed class Measurement
     {
         [JsonProperty("TV_distortion")] public TvMetrics? Tv { get; set; }
         [JsonProperty("Point9_distortion")] public NinePointMetrics? Point9 { get; set; }
         [JsonProperty("Optic_Distortion")] public OpticalMetrics? Optic { get; set; }
-        public DistortionAnalysis? Analysis { get; set; }
+        public AnalysisDetails? Analysis { get; set; }
         public GridShape? GridDistortion { get; set; }
     }
 
@@ -70,6 +69,7 @@ internal static class DistortionBatchResults
 
     private sealed class TvPoint
     {
+        public JToken? Id { get; set; }
         public JToken? X { get; set; }
         public JToken? Y { get; set; }
     }
@@ -93,6 +93,21 @@ internal static class DistortionBatchResults
     {
         public JToken? ExpectedRows { get; set; }
         public JToken? ExpectedCols { get; set; }
+        public JToken? Metrics { get; set; }
+    }
+
+    private sealed class AnalysisDetails
+    {
+        public GeometryDetails? Geometry { get; set; }
+        public JToken? Optical { get; set; }
+    }
+
+    private sealed class GeometryDetails : DistortionGeometry
+    {
+        public JToken? TopTiltDegrees { get; set; }
+        public JToken? BottomTiltDegrees { get; set; }
+        public JToken? LeftTiltDegrees { get; set; }
+        public JToken? RightTiltDegrees { get; set; }
     }
 
     private static double ReadNumber(JToken? token) => token?.Type switch
@@ -103,6 +118,27 @@ internal static class DistortionBatchResults
         _ => double.NaN,
     };
 
+    private static double? OptionalNumber(JToken? token)
+    {
+        double value = ReadNumber(token);
+        return double.IsFinite(value) ? value : null;
+    }
+
+    private static Dictionary<int, double?> ReadRadialPercent(JToken? optical)
+    {
+        Dictionary<int, double?> values = [];
+        // IsAvailable controls OpticDistortion. D is a non-judged per-point estimate.
+        if (optical is not JObject fit || fit["Samples"] is not JArray samples) return values;
+
+        // Samples omit the center and need not be in TV point order.
+        foreach (var sample in samples.OfType<JObject>())
+        {
+            if (!int.TryParse(sample["PointId"]?.ToString(), out int id)) continue;
+            if (!values.TryAdd(id, OptionalNumber(sample["RadialPercent"]))) values[id] = null;
+        }
+        return values;
+    }
+
     private static void ReadTvPoints(Measurement measurement, DistortionViewTestResult target)
     {
         // Separate Point9 or optical records in this batch do not replace the TV measurement.
@@ -111,19 +147,6 @@ internal static class DistortionBatchResults
         target.GridRows = target.GridColumns = 0;
         if (measurement.Tv.FinalPoints is not { Count: > 0 } points) return;
 
-        target.Points.EnsureCapacity(points.Count);
-        foreach (var point in points)
-        {
-            double x = ReadNumber(point?.X), y = ReadNumber(point?.Y);
-            if (!double.IsFinite(x) || !double.IsFinite(y) || x < 0 || y < 0)
-            {
-                // Skipping a missing point would shift all subsequent row and column indices.
-                target.Points.Clear();
-                return;
-            }
-            target.Points.Add(new(x, y));
-        }
-
         if (measurement.GridDistortion is { } grid && grid.ExpectedRows?.Type == JTokenType.Integer
             && grid.ExpectedCols?.Type == JTokenType.Integer && int.TryParse(grid.ExpectedRows.ToString(), out int rows)
             && int.TryParse(grid.ExpectedCols.ToString(), out int cols) && rows is >= 3 and <= 15 && cols is >= 3 and <= 15
@@ -131,6 +154,54 @@ internal static class DistortionBatchResults
         {
             target.GridRows = rows;
             target.GridColumns = cols;
+        }
+
+        int columns = target.GridColumns > 0 ? target.GridColumns : points.Count == 9 ? 3 : 0;
+        // The center is the radial reference. Only a complete odd grid has a unique center.
+        int centerIndex = columns > 0 && points.Count % 2 == 1 ? points.Count / 2 : -1;
+        var radial = ReadRadialPercent(measurement.Analysis?.Optical);
+        target.Points.EnsureCapacity(points.Count);
+        for (int i = 0; i < points.Count; i++)
+        {
+            var point = points[i];
+            double x = ReadNumber(point?.X), y = ReadNumber(point?.Y);
+            if (!double.IsFinite(x) || !double.IsFinite(y) || x < 0 || y < 0)
+            {
+                // Skipping a missing point would shift all subsequent row and column indices.
+                target.Points.Clear();
+                target.GridRows = target.GridColumns = 0;
+                return;
+            }
+            int id = int.TryParse(point?.Id?.ToString(), out int pointId) ? pointId : i;
+            target.Points.Add(new()
+            {
+                Point = i + 1,
+                Row = columns > 0 ? i / columns + 1 : null,
+                Column = columns > 0 ? i % columns + 1 : null,
+                X = x, Y = y,
+                D = i == centerIndex ? 0d : radial.GetValueOrDefault(id)
+            });
+        }
+    }
+
+    private static void ReadEdges(Measurement source, DistortionViewTestResult target)
+    {
+        var spans = source.GridDistortion?.Metrics as JObject;
+        var angles = source.Analysis?.Geometry;
+        var ratios = source.Point9;
+        // Keep raw, uncorrected measurements separate from the recipe's judged values.
+        target.Top = Edge(spans?["TopWidth"], angles?.TopTiltDegrees, ratios?.TopRatio, target.Top);
+        target.Bottom = Edge(spans?["BottomWidth"], angles?.BottomTiltDegrees, ratios?.BottomRatio, target.Bottom);
+        target.Left = Edge(spans?["LeftHeight"], angles?.LeftTiltDegrees, ratios?.LeftRatio, target.Left);
+        target.Right = Edge(spans?["RightHeight"], angles?.RightTiltDegrees, ratios?.RightRatio, target.Right);
+
+        DistortionEdgeResult? Edge(JToken? length, JToken? angle, JToken? ratio, DistortionEdgeResult? previous)
+        {
+            if (source.Tv != null) previous = null;
+            double? l = OptionalNumber(length) ?? previous?.Length;
+            double? a = OptionalNumber(angle) ?? previous?.Angle;
+            double? d = OptionalNumber(ratio) ?? previous?.Distortion;
+            return l == null && a == null && d == null ? null : new() { Length = l, Angle = a, Distortion = d };
         }
     }
 
@@ -148,6 +219,7 @@ internal static class DistortionBatchResults
         var source = serializer.Deserialize<Measurement>(reader)
             ?? throw new InvalidDataException("结果文件缺失、无法读取或内容为空。");
         ReadTvPoints(source, target);
+        ReadEdges(source, target);
 
         // Validate this record on its own. A TV-only record cannot erase
         // earlier geometry, and earlier geometry cannot validate an empty record.

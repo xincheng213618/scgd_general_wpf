@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Blank;
+using ProjectARVRPro.Process.Ghost;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
 using ProjectARVRPro.Process.MTF;
@@ -84,6 +85,38 @@ public sealed class ProcessResultExportTests
         };
         string json = JsonConvert.SerializeObject(new { EventName = "ProjectARVRResult", Data = result });
         Assert.Equal(new[] { 0.62, 0.47, 0.71 }, read(json));
+    }
+
+    [Fact]
+    public void TrailingWidthReceiverReadsNumberedPointsAndDirectionLimitsWithoutItemNames()
+    {
+        var process = new TrailingWidthProcess();
+        process.Config.OutputKey = " Near ";
+        string code = ProcessResultCodeExporter.Generate(process);
+        Assert.Contains("\"Near\"", code);
+        Assert.DoesNotContain("DynamicTestResults", code);
+        const string client = """
+            using ArvrResults.TrailingWidthProcess;
+            public static class Client
+            {
+                public static bool Read(string json)
+                {
+                    var result = ProjectARVRResult.Parse(json).Data.TrailingWidthTestResults["Near"];
+                    var p = result.Points[0];
+                    return result.Points.Count == 1 && p.Point == 1 && p.Top.Value == 5 && p.Top.UpLimit == 5 &&
+                        !p.Top.TestResult && p.Bottom.TestResult && p.Left.Value == 1 && p.Right.Value == 2 &&
+                        !result.MaxTrailingWidth.TestResult;
+                }
+            }
+            """;
+        using var image = new MemoryStream();
+        var compilation = Compile([("Width", code), ("Client", client)]).Emit(image);
+        Assert.True(compilation.Success, string.Join(Environment.NewLine, compilation.Diagnostics));
+        var read = Assembly.Load(image.ToArray()).GetType("Client")!.GetMethod("Read")!.CreateDelegate<Func<string, bool>>();
+        ObjectiveTestItem Item(double width) => new() { Value = width, UpLimit = 5, ExclusiveUpperLimit = true };
+        var data = new ObjectiveTestResult();
+        data.TrailingWidthTestResults["Near"] = new(Item(5), [new(1, Item(5), Item(3), Item(1), Item(2))]);
+        Assert.True(read(JsonConvert.SerializeObject(new { EventName = "ProjectARVRResult", Data = data })));
     }
 
     [Fact]

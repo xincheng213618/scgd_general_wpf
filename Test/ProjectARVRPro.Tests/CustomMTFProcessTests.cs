@@ -120,7 +120,7 @@ public sealed class CustomMTFProcessTests
         Assert.False(await process.Execute(context));
         context = files.CreateContext();
         var total = context.ObjectiveTestResult;
-        Assert.Null(JObject.FromObject(total)["CustomMTFTestResults"]);
+        Assert.Empty(Assert.IsType<JObject>(JObject.FromObject(total)["CustomMTFTestResults"]));
         var luxRows = LuxCsvProjector.CollectRows(total, default).Select(row => row.ToCsvLine()).ToArray();
         foreach (string screen in new[] { "S", "T" })
         {

@@ -105,6 +105,21 @@ internal static partial class ProcessResultCodeExporter
                 code.AppendLine($"    // var center = {variable}?.CenterLuminance;")
                     .AppendLine("    // double? nit = center is { MeasurementUnavailable: false } ? center.Value : null;");
             }
+            if (output.PropertyName == nameof(ObjectiveTestResult.TrailingWidthTestResults))
+            {
+                code.AppendLine($"    // var max = {variable}?.MaxTrailingWidth;")
+                    .AppendLine("    // double? maxPx = max is { MeasurementUnavailable: false } ? max.Value : null;")
+                    .AppendLine($"    // foreach (var point in {variable}?.Points ?? new List<TrailingWidthPointResult>())")
+                    .AppendLine("    // {")
+                    .AppendLine("    //     int number = point.Point;")
+                    .AppendLine("    //     double? topPx = point.Top is { MeasurementUnavailable: false } ? point.Top.Value : null;")
+                    .AppendLine("    //     double? topLimit = point.Top?.UpLimit;")
+                    .AppendLine("    //     bool? topPassed = point.Top?.TestResult;")
+                    .AppendLine("    //     double? bottomPx = point.Bottom is { MeasurementUnavailable: false } ? point.Bottom.Value : null;")
+                    .AppendLine("    //     double? leftPx = point.Left is { MeasurementUnavailable: false } ? point.Left.Value : null;")
+                    .AppendLine("    //     double? rightPx = point.Right is { MeasurementUnavailable: false } ? point.Right.Value : null;")
+                    .AppendLine("    // }");
+            }
         }
         code.AppendLine();
     }

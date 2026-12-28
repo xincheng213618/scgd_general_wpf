@@ -74,13 +74,14 @@ namespace ProjectARVRPro
         [DisplayName("五点重影检测（线图）")]
         public Dictionary<string, Process.Ghost.LineGhostTestResult> LineGhostTestResults { get; set; } = new();
 
+        [DisplayName("方块拖尾宽度")]
+        public Dictionary<string, Process.Ghost.TrailingWidthTestResult> TrailingWidthTestResults { get; set; } = new();
+
         [DisplayName("杂散光")]
-        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
-        public Dictionary<string, ObjectiveTestItem>? StrayLightTestResults { get; set; }
+        public Dictionary<string, ObjectiveTestItem> StrayLightTestResults { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
         [DisplayName("拖影亮度比")]
         public Dictionary<string, Process.Ghost.DragGhostTestResult> DragGhostTestResults { get; set; } = new();
-        public bool ShouldSerializeDragGhostTestResults() => DragGhostTestResults is { Count: > 0 };
 
         [DisplayName("亮色度测试")]
         public Dictionary<string, LuminanceChromaticityTestResult> LuminanceChromaticityTestResults { get; set; } = new();
@@ -101,12 +102,10 @@ namespace ProjectARVRPro
         public List<MTFHV048TestResult> MTFHV048TestResults { get; set; } = new List<MTFHV048TestResult>();
 
         [DisplayName("MTFHV 0478_5")]
-        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
-        public Dictionary<string, MTFHV0478_5TestResult>? MTFHV0478_5TestResults { get; set; }
+        public Dictionary<string, MTFHV0478_5TestResult> MTFHV0478_5TestResults { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
         [DisplayName("MTF 自定义组合")]
-        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
-        public Dictionary<string, Dictionary<string, ObjectiveTestItem>>? CustomMTFTestResults { get; set; }
+        public Dictionary<string, Dictionary<string, ObjectiveTestItem>> CustomMTFTestResults { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
         [DisplayName("MTF058")]
         public List<MTFHV058TestResult> MTFHV058TestResults { get; set; } = new List<MTFHV058TestResult>();
@@ -125,14 +124,12 @@ namespace ProjectARVRPro
 
         [DisplayName("畸变测试")]
         public Dictionary<string, DistortionTestResult> DistortionTestResults { get; set; } = new();
-        public bool ShouldSerializeDistortionTestResults() => DistortionTestResults is { Count: > 0 };
 
         [DisplayName("Optical_Center")]
         public OpticCenterTestResult OpticCenterTestResult { get; set; }
 
         [DisplayName("光学中心测试")]
         public Dictionary<string, OpticCenterTestResult> OpticCenterTestResults { get; set; } = new();
-        public bool ShouldSerializeOpticCenterTestResults() => OpticCenterTestResults is { Count: > 0 };
 
         /// <summary>
         /// 动态测试结果字典，Key为测试画面名称，Value为测试项集合。

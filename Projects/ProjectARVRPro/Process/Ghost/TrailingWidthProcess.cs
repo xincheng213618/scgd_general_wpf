@@ -5,7 +5,6 @@ using ColorVision.Engine.Templates.Jsons.TrailingWidth;
 using ColorVision.ImageEditor.Algorithms;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process.KeyedResults;
-using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.IO;
@@ -16,7 +15,7 @@ namespace ProjectARVRPro.Process.Ghost;
 
 public sealed class TrailingWidthRecipeConfig : ViewModelBase, IRecipeConfig
 {
-    [DisplayName("拖尾宽度上限 (px)"), Description("每点取左、右、上、下四边最大值，仅整体 Max 参与判定。上限为 0 时仅测量，填写正数后 Max 须严格小于上限。")]
+    [DisplayName("拖尾宽度上限 (px)"), Description("每点四边和整体 Max 共用此上限。0 表示仅测量，正数要求每个宽度严格小于上限，任一方向达到上限即失败。")]
     public double UpperLimitPx { get => upperLimitPx; set { upperLimitPx = value; OnPropertyChanged(); } }
     private double upperLimitPx;
 }
@@ -31,7 +30,7 @@ public sealed class TrailingWidthProcessConfig : ProcessConfigBase<TrailingWidth
 public sealed class TrailingWidthProcess : ProcessWithRecipeBase<TrailingWidthProcessConfig, TrailingWidthRecipeConfig>
 {
     private sealed record Snapshot(string OutputKey, int? SourceMasterId, TrailingWidthMeasurement? Measurement,
-        ObservableCollection<ObjectiveTestItem> Items, string? Error);
+        ObjectiveTestItem[] Items, string? Error);
 
     internal string OutputKey => KeyedTestResultDictionary.NormalizeKey(Config.OutputKey, "TrailingWidth");
 
@@ -48,26 +47,16 @@ public sealed class TrailingWidthProcess : ProcessWithRecipeBase<TrailingWidthPr
                 throw new InvalidDataException("当前批次须有唯一的四方向拖尾结果，请检查宿主版本、方块拖尾节点和流程入库状态。");
             var master = masters[0];
             var measurement = TrailingWidthHistory.Read(ctx.ReadDetails(DeatilCommonDao.Instance, master.Id), master.Id);
-            var items = new ObservableCollection<ObjectiveTestItem>();
             var maximum = Item("MaxTrailingWidth", measurement.Blocks.Max(b => b.MaxPx!.Value), limit);
-            items.Add(maximum);
-            foreach (var block in measurement.Blocks)
-            {
-                items.Add(Item($"P{block.Point}_L", block.LeftPx!.Value));
-                items.Add(Item($"P{block.Point}_R", block.RightPx!.Value));
-            }
-            // Keep the existing Max and L/R rows in their original export order.
-            foreach (var block in measurement.Blocks)
-            {
-                items.Add(Item($"P{block.Point}_T", block.TopPx!.Value));
-                items.Add(Item($"P{block.Point}_B", block.BottomPx!.Value));
-            }
+            var points = measurement.Blocks.Select(block => new TrailingWidthPointResult(block.Point,
+                Top: Item($"P{block.Point}_T", block.TopPx!.Value, limit), Bottom: Item($"P{block.Point}_B", block.BottomPx!.Value, limit),
+                Left: Item($"P{block.Point}_L", block.LeftPx!.Value, limit), Right: Item($"P{block.Point}_R", block.RightPx!.Value, limit))).ToList();
             ctx.Result.FileName = master.ImgFile;
             ctx.Result.ImageWidth = measurement.ImageWidth;
             ctx.Result.ImageHeight = measurement.ImageHeight;
             ctx.Result.Result &= maximum.TestResult;
             ctx.ObjectiveTestResult.TotalResult &= maximum.TestResult;
-            Save(ctx, new(OutputKey, master.Id, measurement, items, null));
+            Save(ctx, new(maximum, points), master.Id, measurement, null);
             return Task.FromResult(true);
         }
         catch (Exception error)
@@ -77,16 +66,17 @@ public sealed class TrailingWidthProcess : ProcessWithRecipeBase<TrailingWidthPr
         }
     }
 
-    private static ObjectiveTestItem Item(string name, int value, double limit = 0) => new()
+    private static ObjectiveTestItem Item(string name, int value, double limit) => new()
     {
         Name = name, Unit = "px", Value = value, TestValue = value.ToString(CultureInfo.InvariantCulture),
         UpLimit = limit, ExclusiveUpperLimit = limit > 0
     };
 
-    private static void Save(IProcessExecutionContext ctx, Snapshot snapshot)
+    private void Save(IProcessExecutionContext ctx, TrailingWidthTestResult result, int? masterId, TrailingWidthMeasurement? measurement, string? error)
     {
+        var snapshot = new Snapshot(OutputKey, masterId, measurement, [.. result.Items], error);
         ctx.Result.ViewResultJson = JsonConvert.SerializeObject(snapshot);
-        KeyedTestResultDictionary.Set(ctx.ObjectiveTestResult.DynamicTestResults ??= new(), snapshot.OutputKey, snapshot.Items);
+        KeyedTestResultDictionary.Set(ctx.ObjectiveTestResult.TrailingWidthTestResults ??= new(), snapshot.OutputKey, result);
     }
 
     public override Task<bool> ExecuteFailure(IProcessExecutionContext ctx) => ctx?.Result == null || ctx.ObjectiveTestResult == null
@@ -101,7 +91,7 @@ public sealed class TrailingWidthProcess : ProcessWithRecipeBase<TrailingWidthPr
         double limit = Config.RecipeConfig.UpperLimitPx;
         var missing = new ObjectiveTestItem { Name = "MaxTrailingWidth", Unit = "px", MeasurementUnavailable = true,
             UpLimit = double.IsFinite(limit) && limit > 0 ? limit : 0, ExclusiveUpperLimit = true };
-        Save(ctx, new(OutputKey, null, null, [missing], error));
+        Save(ctx, new(missing, []), null, null, error);
         return Task.FromResult(false);
     }
 

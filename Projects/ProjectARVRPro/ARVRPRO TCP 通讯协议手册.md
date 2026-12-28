@@ -2,7 +2,7 @@
 
 本文提供给 ARVRPRO 上位机或产线控制程序的开发人员，说明 ProjectARVRPro 当前对外使用的 TCP/JSON 通讯协议。
 
-编写依据为 `ProjectARVRPro 1.1.8.28` 当前源码。现场接入前仍需核对实际安装的项目包版本。
+现场接入前请核对实际安装的项目包版本。方块拖尾逐点回包适用于 `ProjectARVRPro 1.1.8.166` 及以上版本。
 
 ## 1. 接入条件
 
@@ -391,12 +391,25 @@ AOI 使用本地 Flow 的「外部切图」节点（右键添加节点 → Proje
 
 输出数据有两种模式：
 
-- `UseLegacyARVROutput=false`：`Data` 为标准嵌套结果对象。
+- 关闭 `UseLegacyARVROutput` 时，`Data` 为标准嵌套结果对象。无数据的画面结果字典保留为 `{}`，旧版回包可能省略部分字典。请按画面 Key 取值，并检查实际测量和判定。
 - `UseLegacyARVROutput=true`：`Data` 为旧版扁平结果对象，同时流程外部索引加 `1`。
 
 客户端接入前应与现场确认所用输出模式，并按实际项目包版本取得结果字段定义。无论哪种模式，都必须核对最终 `SerialNumber`、`Code` 和最终判定字段。
 
 断线或发送失败时，ColorVision 界面和本地数据库中可能已经生成结果，但客户端无法收到；当前没有重连后自动补发结果的保证。
+
+### 11.1 方块拖尾宽度
+
+标准嵌套回包只在 `Data.TrailingWidthTestResults[画面 Key]` 提供方块拖尾，默认 Key 为 `TrailingWidth`。每个画面包含整体最大值 `MaxTrailingWidth` 和按 Flow 顺序排列的 `Points` 数组。以该画面为起点，第一点上边的字段如下。
+
+| 字段 | 含义 | 示例 |
+| --- | --- | --- |
+| `Points[0].Point` | 点号，从 1 起 | 1 |
+| `Points[0].Top.Value` | 上边宽度（px） | 1 |
+| `Points[0].Top.UpLimit` | 共用上限（px） | 5 |
+| `Points[0].Top.TestResult` | 上边判定 | true |
+
+下、左、右分别读取 `Bottom`、`Left`、`Right`。各方向与 `MaxTrailingWidth` 共用配方上限。上限为正时，宽度等于或超过上限即失败。上限为 0 时仅测量。缺测时 `MaxTrailingWidth.MeasurementUnavailable=true`、`MaxTrailingWidth.TestResult=false`，`Points` 为空。不要把缺测值当作 0 px。
 
 ## 12. 推荐调用顺序
 

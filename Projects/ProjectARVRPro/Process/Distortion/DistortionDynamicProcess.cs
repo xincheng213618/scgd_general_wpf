@@ -72,7 +72,7 @@ namespace ProjectARVRPro.Process.Distortion
 
             if (string.IsNullOrWhiteSpace(ctx.Result.ViewResultJson)) { AppendPlainText(paragraph, sb.ToString(), foreground, fontSize); return; }
 
-            DistortionDynamicTestResult? testResult = JsonConvert.DeserializeObject<DistortionDynamicTestResult>(ctx.Result.ViewResultJson);
+            DistortionDynamicViewTestResult? testResult = JsonConvert.DeserializeObject<DistortionDynamicViewTestResult>(ctx.Result.ViewResultJson);
             if (testResult == null) { AppendPlainText(paragraph, sb.ToString(), foreground, fontSize); return; }
 
             sb.AppendLine("Name,Value,Unit,LowLimit,UpLimit,Result");
@@ -80,6 +80,9 @@ namespace ProjectARVRPro.Process.Distortion
             {
                 sb.AppendLine($"{item.Name},{item.Value},{item.Unit},{item.LowLimit},{item.UpLimit},{item.TestResult}");
             }
+            if (testResult.DistortionViewTestResult is { } view)
+                foreach (string edge in view.FormatEdges(Config.ShowConfig))
+                    sb.AppendLine(edge);
 
             AppendPlainText(paragraph, sb.ToString(), foreground, fontSize); return;
         }

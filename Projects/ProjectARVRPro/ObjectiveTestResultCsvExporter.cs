@@ -160,6 +160,7 @@ namespace ProjectARVRPro
                     prop.Name == nameof(ObjectiveTestResult.OpticCenterTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.RingGhostTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.LineGhostTestResults) ||
+                    prop.Name == nameof(ObjectiveTestResult.TrailingWidthTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.StrayLightTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.DragGhostTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.ChessboardTestResults))
@@ -242,6 +243,9 @@ namespace ProjectARVRPro
                 rows.AddRange(ObjectiveTestCsvRowCollector.FromObject(source, key, useUniformityDisplayUnits));
             CollectRowsFromKeyedResults(results.RingGhostTestResults, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.LineGhostTestResults, rows, useUniformityDisplayUnits);
+            if (results.TrailingWidthTestResults != null)
+                foreach (var (screen, result) in results.TrailingWidthTestResults)
+                    rows.AddRange(ObjectiveTestCsvRowCollector.FromObject(result, screen));
             if (results.StrayLightTestResults != null)
             {
                 foreach (var (screen, item) in results.StrayLightTestResults)

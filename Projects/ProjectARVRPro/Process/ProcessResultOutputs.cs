@@ -74,7 +74,7 @@ internal static class ProcessResultOutputs
         DetectScreenDefectsProcess p => [new(nameof(Result.DynamicScreenDefectResults), p.GetOutputName())],
         RingGhostProcess p => [new(nameof(Result.RingGhostTestResults), p.OutputKey)],
         LineGhostProcess p => [new(nameof(Result.LineGhostTestResults), p.Config.GetOutputKey())],
-        TrailingWidthProcess p => [Dynamic(p.OutputKey)],
+        TrailingWidthProcess p => [new(nameof(Result.TrailingWidthTestResults), p.OutputKey)],
         AOIProcess p => [Dynamic(p.Config.Name)],
         DemuraAoiProcess p => [Dynamic(p.Config.Name)],
         DemuraProcess p => [new(nameof(Result.DemuraTestResults), p.Config.Name), Dynamic(p.Config.Name)],

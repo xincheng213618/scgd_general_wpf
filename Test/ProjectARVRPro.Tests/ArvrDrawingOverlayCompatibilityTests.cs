@@ -100,7 +100,7 @@ public sealed class ArvrDrawingOverlayCompatibilityTests
 
             context.Result.ViewResultJson = JsonConvert.SerializeObject(new DistortionViewTestResult
             {
-                Points = [new Point(640, 360)],
+                Points = [new DistortionPointResult { Point = 1, X = 640, Y = 360 }],
             });
             new DistortionProcess().Render(context);
 
@@ -216,7 +216,8 @@ public sealed class ArvrDrawingOverlayCompatibilityTests
                 new(90, 600), new(600, 600), new(1110, 600),
                 new(100, 1100), new(600, 1110), new(1100, 1100)
             ];
-            var saved = new DistortionViewTestResult { Points = points };
+            // Historical snapshots serialized WPF points directly, before structured X/Y/D.
+            var saved = new { Points = points };
             using ImageView imageView = new();
             imageView.Config.IsLayoutUpdated = false;
             var context = new IProcessExecutionContext
@@ -225,7 +226,7 @@ public sealed class ArvrDrawingOverlayCompatibilityTests
                 Result = new ProjectARVRReuslt
                 {
                     ViewResultJson = JsonConvert.SerializeObject(dynamic
-                        ? (object)new DistortionDynamicViewTestResult { DistortionViewTestResult = saved }
+                        ? (object)new { DistortionViewTestResult = saved }
                         : saved)
                 }
             };
@@ -275,7 +276,10 @@ public sealed class ArvrDrawingOverlayCompatibilityTests
             {
                 ImageView = imageView,
                 Result = new ProjectARVRReuslt { ViewResultJson = JsonConvert.SerializeObject(new DistortionViewTestResult
-                    { Points = points, GridRows = rows, GridColumns = columns }) }
+                    {
+                        Points = points.Select((p, i) => new DistortionPointResult { Point = i + 1, X = p.X, Y = p.Y }).ToList(),
+                        GridRows = rows, GridColumns = columns
+                    }) }
             };
             var process = new DistortionProcess();
             process.Render(context);

@@ -186,7 +186,7 @@ JSON 文件限制为 32 MiB；解析检查点位数量与配置布局、编号�
 
 同轮同 Key 的圆环鬼影批次宽表取后一步，两项均缺测且状态为 `DATA_ERROR` 时留空。缺处理类型、Key 或状态的旧快照取首次结果。标准步骤 CSV 保留每一步。
 
-**ARVR → 缺陷检测 → 方块拖尾宽度** 读取 Flow 在本批次保存的唯一成功记录 `TrailingWidth` / `TrailingV2`。点位和阈值由 [Flow 拖尾节点](../algorithms/detectors/display-metrology.md#方块拖尾宽度) 确定。使用 POI 时，节点将模板映射到搜索矩形，P1 起按实际点序编号。默认 Key 为 `TrailingWidth`，显示每点四边最大值，可展开左、右、上、下（`P1_L`、`P1_R`、`P1_T`、`P1_B` 等）。仅判定 `MaxTrailingWidth`（px）。上限 0 仅测量，正数要求 Max 严格小于上限。缺测、重复或无效时清除同 Key 旧值并报错。历史 CSV 保留原 Key、限值和方向。
+**ARVR → 缺陷检测 → 方块拖尾宽度** 读取 Flow 在本批次保存的唯一成功记录 `TrailingWidth` / `TrailingV2`。点位和阈值由 [Flow 拖尾节点](../algorithms/detectors/display-metrology.md#方块拖尾宽度) 确定。使用 POI 时，节点将模板映射到搜索矩形，P1 起按实际点序编号。默认 Key 为 `TrailingWidth`，显示每点四边最大值，可展开左、右、上、下（`P1_L`、`P1_R`、`P1_T`、`P1_B` 等）。标准回包使用 `TrailingWidthTestResults[Key]`，按点读取 `Points`。每边和 `MaxTrailingWidth` 共用上限（px），0 仅测量，达到正上限即失败。缺测、重复或无效时清除同 Key 旧值并报错。历史 CSV 保留原 Key、限值和方向。
 
 旧版**拖影亮度比** `DragGhostProcess` 已移除，历史可查看、导出 CSV。旧配置保留但执行会报类型不可用，请停用旧步骤、删除旧步骤与映射或重选处理类型。
 

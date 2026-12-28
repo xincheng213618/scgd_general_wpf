@@ -1,4 +1,6 @@
+using ColorVision.Core;
 using ColorVision.Engine;
+using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Templates.Jsons;
 using ColorVision.SocketProtocol;
 using Newtonsoft.Json;
@@ -44,7 +46,10 @@ public sealed class DistortionProcessTests
         Assert.Equal(0, (double?)fixedResult.SelectToken("VerticalTVDistortion.Value"));
         Assert.Equal(-0.25, (double?)fixedResult.SelectToken("OpticDistortion.Value"));
         Assert.Equal(1.5, (double?)fixedResult.SelectToken("MaximumTiltDegrees.Value"));
-        Assert.Null(fixedResult.Property("Points"));
+        Assert.Equal(20, (double?)fixedResult.SelectToken("Points[0].X"));
+        Assert.Equal(30, (double?)fixedResult.SelectToken("Points[0].Y"));
+        Assert.Equal(JTokenType.Null, fixedResult.SelectToken("Points[0].D")!.Type);
+        Assert.Null(fixedResult.Property("Top"));
         Assert.Null(fixedResult.Property("GridRows"));
         Assert.Null(fixedResult.Property("GridColumns"));
         Assert.Null(data.SelectToken("DynamicTestResults.Distortion"));
@@ -63,7 +68,7 @@ public sealed class DistortionProcessTests
 
         Assert.False(await process.ExecuteFailure(ctx));
         Assert.Null(objective.DistortionTestResult);
-        Assert.Null(SerializeData(objective).Property("DistortionTestResults"));
+        Assert.Empty(Assert.IsType<JObject>(SerializeData(objective)["DistortionTestResults"]));
         Assert.False(LegacyARVRConverter.ToLegacy(objective).FlowDistortionTestReslut);
     }
 
@@ -71,6 +76,111 @@ public sealed class DistortionProcessTests
     {
         var response = new SocketResponse { EventName = "ProjectARVRResult", Data = result };
         return Assert.IsType<JObject>(JObject.Parse(JsonConvert.SerializeObject(response))["Data"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GridDetailsFollowCameraOrderAndOpticalPointIdsWithoutAddingJudgments(bool archived)
+    {
+        var points = Enumerable.Range(0, 35).Select(i =>
+        {
+            double x = (i % 5 - 2) * 60, y = (i / 5 - 3) * 90;
+            double scale = 1 - 1e-7 * (x * x + y * y);
+            return new GridDistortionPoint
+            {
+                Id = i, Row = i / 5, Col = i % 5,
+                X = 500 + (x - y * 0.01) * scale, Y = 700 + (y + x * 0.01) * scale
+            };
+        }).ToArray();
+        double Span(int a, int b) => double.Hypot(points[a].X - points[b].X, points[a].Y - points[b].Y);
+        var grid = new GridDistortionResult
+        {
+            Success = true, ExpectedRows = 7, ExpectedCols = 5, Points = points,
+            ReferencePointIds = [0, 2, 4, 15, 17, 19, 30, 32, 34],
+            Metrics = new() { TopWidth = Span(0, 4), BottomWidth = Span(30, 34), LeftHeight = Span(0, 30), RightHeight = Span(4, 34) }
+        };
+        var analysis = GridDistortionAnalysis.Calculate(grid);
+        Assert.True(analysis.Optical.IsAvailable);
+        var reversed = analysis with { Optical = analysis.Optical with { Samples = analysis.Optical.Samples.Reverse().ToArray() } };
+        using var files = new DistortionFiles(LocalGridDistortionResultPersistence.BuildLegacyResultJson(grid, reversed));
+        var ctx = CreateContext(files.OpenDatabase());
+        IProcess process = archived ? new DistortionDynamicProcess { Config = new() { Name = "Panel" } } : new DistortionProcess();
+        var recipe = Assert.IsType<DistortionRecipeConfig>(process.GetRecipeConfig());
+        recipe.DistortionTop.B = 0.25;
+        Assert.True(await process.Execute(ctx));
+        Assert.True(ctx.Result.Result);
+        var data = SerializeData(ctx.ObjectiveTestResult);
+        var result = Assert.IsType<JObject>(data.SelectToken(archived ? "DistortionTestResults.Panel" : "DistortionTestResults.Distortion"));
+        if (!archived) Assert.True(JToken.DeepEquals(data["DistortionTestResult"], result));
+        Assert.Equal(["Points", "Top", "Bottom", "Left", "Right"], result.Properties().TakeLast(5).Select(p => p.Name));
+        var measured = Assert.IsType<JArray>(result["Points"]);
+        Assert.Equal(35, measured.Count);
+        var expected = analysis.Optical.Samples.ToDictionary(p => p.PointId, p => p.RadialPercent);
+        foreach (var p in points)
+        {
+            var point = measured[p.Id];
+            Assert.Equal((p.Id + 1, p.Row + 1, p.Col + 1), ((int)point["Point"]!, (int)point["Row"]!, (int)point["Column"]!));
+            Assert.Equal((p.X, p.Y), ((double)point["X"]!, (double)point["Y"]!));
+            Assert.Equal(p.Id == 17 ? 0d : expected[p.Id], (double)point["D"]!);
+        }
+        void Edge(string key, double length, double angle, double distortion)
+        {
+            var edge = Assert.IsType<JObject>(result[key]);
+            Assert.Equal(["Length", "Angle", "Distortion"], edge.Properties().Select(p => p.Name));
+            Assert.Equal((length, angle, distortion), ((double)edge["Length"]!, (double)edge["Angle"]!, (double)edge["Distortion"]!));
+        }
+        Edge("Top", Span(0, 4), analysis.Geometry.TopTiltDegrees, analysis.ReferencePoint9.TopPercent);
+        Edge("Bottom", Span(30, 34), analysis.Geometry.BottomTiltDegrees, analysis.ReferencePoint9.BottomPercent);
+        Edge("Left", Span(0, 30), analysis.Geometry.LeftTiltDegrees, analysis.ReferencePoint9.LeftPercent);
+        Edge("Right", Span(4, 34), analysis.Geometry.RightTiltDegrees, analysis.ReferencePoint9.RightPercent);
+        Assert.Equal(analysis.ReferencePoint9.TopPercent + 0.25, (double)result.SelectToken("DistortionTop.Value")!, 10);
+        Assert.Equal(11, process.GetObjectiveCsvRows(ctx.Result).Count);
+        // Archived snapshots also have a separate Items collection. Count the published screen once.
+        Assert.Equal(11, ObjectiveTestItemCollector.CollectFromJson(result.ToString(Formatting.None)).Count);
+    }
+
+    [Fact]
+    public async Task UnavailableFitKeepsPointsAndMeasuredZeroEdgesWithoutFailingTheScreen()
+    {
+        var points = Enumerable.Range(0, 35).Select(id => new { id, x = id % 5 * 10, y = id / 5 * 20 });
+        using var files = new DistortionFiles(JsonConvert.SerializeObject(new
+        {
+            GridDistortion = new { ExpectedRows = 7, ExpectedCols = 5, Metrics = new { TopWidth = 40 } },
+            TV_distortion = new { horizontalRatio = 0, verticalRatio = 0, finalPoints = points },
+            Point9_distortion = new { topRatio = 0 },
+            Analysis = new
+            {
+                Geometry = new { TopTiltDegrees = 0 },
+                Optical = new
+                {
+                    IsAvailable = false,
+                    Samples = new object[]
+                    {
+                        new { PointId = 0, RadialPercent = 99 },
+                        new { PointId = 1, RadialPercent = "NaN" },
+                        new { PointId = 2, RadialPercent = 1 },
+                        new { PointId = 2, RadialPercent = 2 },
+                        new { PointId = 17, RadialPercent = 5 }
+                    }
+                }
+            }
+        }));
+        var ctx = CreateContext(files.OpenDatabase());
+        var process = new DistortionProcess();
+        Assert.True(await process.Execute(ctx));
+        Assert.True(ctx.Result.Result);
+        var result = ctx.ObjectiveTestResult.DistortionTestResult;
+        Assert.Equal(35, result.Points.Count);
+        Assert.Null(result.OpticDistortion);
+        Assert.Equal(99d, result.Points[0].D);
+        Assert.Equal(0d, result.Points[17].D);
+        Assert.All(result.Points.Where(p => p.Point is not (1 or 18)), point => Assert.Null(point.D));
+        Assert.Equal(3, process.GetObjectiveCsvRows(ctx.Result).Count);
+        Assert.True(result.Top is { Length: 40, Angle: 0, Distortion: 0 });
+        Assert.Null(result.Bottom);
+        Assert.Null(result.Left);
+        Assert.Null(result.Right);
     }
 
     [Fact]
@@ -110,7 +220,7 @@ public sealed class DistortionProcessTests
         Assert.True(await process.Execute(ctx));
         var snapshot = JsonConvert.DeserializeObject<DistortionViewTestResult>(ctx.Result.ViewResultJson!)!;
         Assert.Equal((5, 7), (snapshot.GridRows, snapshot.GridColumns));
-        Assert.Equal(points.Select(p => new System.Windows.Point(p.x, p.y)), snapshot.Points);
+        Assert.Equal(points.Select(p => (p.x, p.y)), snapshot.Points.Select(p => (p.X, p.Y)));
         var red = ctx.ObjectiveTestResult.DistortionTestResults["Distortion_R"];
         var rows = process.GetObjectiveCsvRows(ctx.Result);
         Assert.Equal(3, rows.Count);
@@ -362,7 +472,7 @@ public sealed class DistortionProcessTests
 
         string snapshot = Assert.IsType<string>(ctx.Result.ViewResultJson);
         var view = JsonConvert.DeserializeObject<DistortionViewTestResult>(snapshot)!;
-        Assert.Equal(new System.Windows.Point(2, 3), Assert.Single(view.Points));
+        Assert.True(Assert.Single(view.Points) is { X: 2, Y: 3, D: null });
     }
 
     private static IProcessExecutionContext CreateContext(Func<SqlSugarClient> openDatabase) => new(openDatabase)

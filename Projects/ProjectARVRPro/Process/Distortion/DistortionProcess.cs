@@ -88,6 +88,8 @@ namespace ProjectARVRPro.Process.Distortion
 
             foreach (var item in DistortionBatchResults.GetItems(testResult))
                 outtext += $"{item.Name}:{item.TestValue} LowLimit:{item.LowLimit}  UpLimit:{item.UpLimit},Result{(item.TestResult ? "PASS" : "Fail")}{Environment.NewLine}";
+            foreach (string edge in testResult.FormatEdges(Config.ShowConfig))
+                outtext += edge + Environment.NewLine;
             AppendPlainText(paragraph, outtext, foreground, fontSize);
         }
     }
