@@ -164,6 +164,18 @@
     <Resource Include="ToolPlugins\HostBenchmark\BenchmarkOptics.png" />
   </ItemGroup>
 
+  <!-- The relay is needed before a client can reach the download server. Keep it inside the host assembly. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\src\ColorVisionUpdateRelay\bin\x64\Release\ColorVisionUpdateRelay.exe"
+                      LogicalName="ColorVisionUpdateRelay.exe" WithCulture="false" />
+    <UpToDateCheckInput Include="..\src\ColorVisionUpdateRelay\*.cs;..\src\ColorVisionUpdateRelay\Properties\*;..\src\ColorVisionUpdateRelay\*.csproj" />
+  </ItemGroup>
+  <Target Name="BuildUpdateRelayTool" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <MSBuild Projects="..\src\ColorVisionUpdateRelay\ColorVisionUpdateRelay.csproj" Targets="Build"
+             Properties="Configuration=Release;Platform=x64"
+             RemoveProperties="TargetFramework;TargetFrameworks;OutDir;OutputPath;BaseOutputPath;IntermediateOutputPath;BaseIntermediateOutputPath;RuntimeIdentifier;SelfContained" />
+  </Target>
+
   <Target Name="CopyShellExtensionRuntimeFiles" AfterTargets="Build" Condition="'$(IsCrossTargetingBuild)' != 'true'">
     <MSBuild Projects="..\Engine\ColorVision.ShellExtension\ColorVision.ShellExtension.csproj"
              Targets="GetTargetPath"

@@ -60,14 +60,14 @@ namespace ColorVisionUpdateRelay
 
             var clientPage = new TabPage("客户机（不能上外网的电脑）") { Padding = new Padding(10) };
             var clientLayout = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false };
-            clientLayout.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(660, 0), Text = "在每台需要更新的电脑上运行：让 ColorVision 的更新请求经跳板机转发。只修改本机 hosts 中本工具添加的那一行。" });
+            clientLayout.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(660, 0), Text = "先测试输入的 IP。点击“设置跳板”才会修改本机 hosts，使更新、反馈等访问该域名的请求经过跳板机。" });
             var clientRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 8, 0, 0) };
             clientRow.Controls.Add(MakeLabel("跳板机 IP"));
             clientRow.Controls.Add(_relayIpBox);
             var setClient = MakeButton("设置跳板", async (s, e) => await RunAsync("设置跳板", SetClient));
             var removeClient = MakeButton("移除设置", async (s, e) => await RunAsync("移除设置", RemoveClient));
             var testClient = MakeButton("测试连接", async (s, e) => await RunAsync("测试连接", TestClient));
-            clientRow.Controls.AddRange(new Control[] { setClient, removeClient, testClient });
+            clientRow.Controls.AddRange(new Control[] { testClient, setClient, removeClient });
             clientLayout.Controls.Add(clientRow);
             clientLayout.Controls.Add(_clientStatus);
             clientPage.Controls.Add(clientLayout);
@@ -119,10 +119,15 @@ namespace ColorVisionUpdateRelay
 
         // ---------- client ----------
 
+        private string GetRelayInput()
+        {
+            if (!RelayOperations.IsValidRelayAddress(RelayInput)) throw new InvalidOperationException("请填写跳板机的 IPv4 地址，例如 192.168.1.20（在跳板机上运行本工具，顶部会显示）。");
+            return RelayInput;
+        }
+
         private void SetClient()
         {
-            string relay = RelayInput;
-            if (!RelayOperations.IsValidRelayAddress(relay)) throw new InvalidOperationException("请填写跳板机的 IPv4 地址，例如 192.168.1.20（在跳板机上运行本工具，顶部会显示）。");
+            string relay = GetRelayInput();
             if (RelayOperations.FindForward(Port) != null) throw new InvalidOperationException("本机已开启端口 " + Port + " 的转发（是跳板机）。跳板机自己直连服务器即可，不能再设置跳板，否则会转发给自己。");
             if (!RelayOperations.CanConnect(relay, Port, Log) && !Confirm("现在连不上跳板机 " + relay + ":" + Port + "。\n可能跳板机还没开启转发，或防火墙未放行。\n\n仍然写入设置吗？")) return;
             RelayOperations.SetClientRelay(ServerHost, relay, Log);
@@ -138,10 +143,10 @@ namespace ColorVisionUpdateRelay
 
         private void TestClient()
         {
-            string relay = RelayOperations.GetClientRelay(ServerHost);
-            Log(relay == null ? "本机未设置跳板，ColorVision 直连更新服务器。" : "本机跳板：" + relay);
-            Log("解析 " + ServerHost + " → " + RelayOperations.DescribeResolution(ServerHost));
-            RelayOperations.QueryLatestVersion(ServerHost, ServerHost, Port, Log);
+            string relay = GetRelayInput();
+            Log($"正在测试 {relay}:{Port}，本次测试不会修改 hosts。");
+            if (RelayOperations.QueryLatestVersion(relay, ServerHost, Port, Log))
+                Log($"{relay}:{Port} 测试成功。若尚未启用此地址，请点击“设置跳板”。");
         }
 
         // ---------- relay ----------
@@ -178,7 +183,7 @@ namespace ColorVisionUpdateRelay
             _ipBox.Text = ips.Count == 0 ? "未找到已连接的 IPv4 网卡" : string.Join(Environment.NewLine, ips);
             string relay = null;
             try { relay = RelayOperations.GetClientRelay(ServerHost); } catch (Exception ex) { Log("读取 hosts 失败：" + ex.Message); }
-            _clientStatus.Text = relay == null ? "当前状态：未设置跳板（直连更新服务器）" : "当前状态：已设置跳板 " + relay;
+            _clientStatus.Text = relay == null ? "当前未设置跳板。测试通过后，点击“设置跳板”生效。" : "已生效的跳板 IP：" + relay;
             if (relay != null && _relayIpBox.Text.Trim().Length == 0) _relayIpBox.Text = relay;
             PortProxyEntry entry = RelayOperations.FindForward(Port);
             _relayStatus.Text = entry == null ? "当前状态：未开启转发" : "当前状态：已开启转发 " + entry + "；防火墙" + (RelayOperations.FirewallRuleExists() ? "已放行" : "未放行");

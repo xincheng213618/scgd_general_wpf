@@ -2311,6 +2311,7 @@ namespace ColorVision.UI.Desktop.Properties {
         }
 
         public static string FeedbackConfirmed => ResourceManager.GetString("FeedbackConfirmed", resourceCulture);
+        public static string FeedbackViaRelay => ResourceManager.GetString("FeedbackViaRelay", resourceCulture);
         public static string FeedbackDraftReadFailed => ResourceManager.GetString("FeedbackDraftReadFailed", resourceCulture);
         public static string FeedbackFileChanged => ResourceManager.GetString("FeedbackFileChanged", resourceCulture);
         public static string FeedbackForget => ResourceManager.GetString("FeedbackForget", resourceCulture);

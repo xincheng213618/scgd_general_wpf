@@ -20,7 +20,7 @@ ColorVision 桌面宿主使用 Windows WPF、.NET 10 和 x64。运行已交付�
 | 本地知识查询、生成与校验 | Node.js 20+；独立 CLI 不需要安装站点依赖 |
 | 构建文档网页 | Node.js 22+，在仓库根目录执行 `npm ci` 安装依赖；安装会联网，本地构建不会发布 |
 | 运行桌面程序 | 与交付包一致的 Windows x64、.NET 桌面运行时、native DLL、配置和所用设备/服务依赖 |
-| 构建托管项目 | 主程序和共享库使用 .NET 10 SDK、PowerShell 以及项目所需的 native 制品。对外交付的 FlowPoi 客户端和 ARVRPro 接入示例仍使用 `net48` |
+| 构建托管项目 | 主程序和共享库使用 .NET 10 SDK、PowerShell 以及项目所需的 native 制品。主程序构建时会编译并内嵌独立跳板工具，需安装 .NET Framework 4.8 Targeting Pack。对外交付的 FlowPoi 客户端和 ARVRPro 接入示例仍使用 `net48` |
 | 构建 C++ 项目或完整解决方案 | 支持 .NET 10 的 Visual Studio/MSBuild、C++ 工作负载、Windows SDK、对应工具集与项目导入的依赖 |
 
 ## Windows 与 .NET 运行时

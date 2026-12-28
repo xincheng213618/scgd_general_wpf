@@ -426,6 +426,7 @@
   <data name="FeedbackInvalidReceipt" xml:space="preserve">
     <value>The server receipt does not match this upload.</value>
   </data>
+  <data name="FeedbackViaRelay" xml:space="preserve"><value>Uploading via relay {0}</value></data>
   <data name="FeedbackConfirmed" xml:space="preserve">
     <value>Server confirmed {0}</value>
   </data>

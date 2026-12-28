@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text.Json.Serialization;
 
 namespace ColorVision.UI.Desktop.Feedback;
@@ -25,11 +26,35 @@ internal sealed class FeedbackUploadClient(HttpClient http, Uri endpoint, Feedba
     private sealed record Receipt([property: JsonRequired] long Offset, [property: JsonRequired] long Total,
         [property: JsonRequired] bool Complete, string? FeedbackId);
 
-    internal static HttpClient CreateClient() => new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    internal static HttpClient CreateClient(IPEndPoint? relay)
     {
-        Timeout = Timeout.InfiniteTimeSpan,
-        MaxResponseContentBufferSize = 64 * 1024
-    };
+        var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false };
+        if (relay != null)
+        {
+            // The relay forwards TCP. Keep the official URI, Host header and device identity on every request.
+            handler.UseProxy = false;
+            handler.ConnectTimeout = TimeSpan.FromSeconds(6);
+            handler.ConnectCallback = async (_, token) =>
+            {
+                var socket = new Socket(relay.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                try
+                {
+                    await socket.ConnectAsync(relay, token).ConfigureAwait(false);
+                    return new NetworkStream(socket, ownsSocket: true);
+                }
+                catch
+                {
+                    socket.Dispose();
+                    throw;
+                }
+            };
+        }
+        return new HttpClient(handler)
+        {
+            Timeout = Timeout.InfiniteTimeSpan,
+            MaxResponseContentBufferSize = 64 * 1024
+        };
+    }
 
     // null means an older backend rejected the initial route before receiving attachment data.
     public async Task<string?> UploadAsync(FeedbackUploadDraft draft, FeedbackUploadSources sources, string? deviceId,
@@ -154,14 +179,20 @@ internal sealed class FeedbackUploadClient(HttpClient http, Uri endpoint, Feedba
     }
 
     internal static async Task<string> SendLegacyAsync(Uri endpoint, Dictionary<string, string> fields, string[] paths,
-        string? deviceId, CancellationToken token)
+        string? deviceId, IPEndPoint? relay, CancellationToken token)
     {
         using var form = new MultipartFormDataContent();
         foreach (var field in fields)
             form.Add(new StringContent(field.Value), field.Key);
         foreach (string path in paths)
             form.Add(new StreamContent(File.OpenRead(path)), "files", Path.GetFileName(path));
-        using var client = FeedbackUploadDeviceIdentity.CreateClient(deviceId);
+        using var client = relay == null ? FeedbackUploadDeviceIdentity.CreateClient(deviceId) : CreateClient(relay);
+        if (relay != null)
+        {
+            client.Timeout = TimeSpan.FromHours(4);
+            if (deviceId != null && UpdateHistoryDeviceIdentity.IsOfficialFeedbackEndpoint(endpoint))
+                client.DefaultRequestHeaders.Add("X-Update-Device-Id", deviceId);
+        }
         using var response = await client.PostAsync(endpoint, form, token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         var receipt = await response.Content.ReadFromJsonAsync<Dictionary<string, string>>(token).ConfigureAwait(false);

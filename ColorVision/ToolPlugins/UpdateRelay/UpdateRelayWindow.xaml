@@ -12,23 +12,29 @@
         </Style>
     </Window.Resources>
     <StackPanel Margin="20,16,20,14">
-        <TextBlock Text="{display:DisplayText Key='更新跳板'}" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,12" />
+        <DockPanel Margin="0,0,0,12">
+            <Button DockPanel.Dock="Right" Content="{display:DisplayText Key='另存独立工具…'}"
+                    ToolTip="{display:DisplayText Key='无需联网，可将独立 EXE 拷到未安装 ColorVision 的跳板机上运行。'}"
+                    Style="{StaticResource RelayButton}" Click="SaveTool_Click" />
+            <TextBlock Text="{display:DisplayText Key='更新跳板'}" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </DockPanel>
         <TabControl x:Name="RelayTabs" Background="Transparent" BorderThickness="0">
             <TabItem Header="{display:DisplayText Key='客户机'}" Padding="18,7">
                 <StackPanel Margin="2,12,2,4">
-                    <TextBlock Text="{display:DisplayText Key='在需要更新的电脑上填写跳板机地址。添加后，ColorVision 会按更新源列表的顺序尝试连接。'}"
+                    <TextBlock Text="{display:DisplayText Key='启用后，更新按更新源顺序尝试。反馈和诊断附件将通过此跳板上传，请只使用可信的地址。'}"
                                TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}" />
                     <TextBlock Text="{display:DisplayText Key='跳板机 IPv4 地址'}" Margin="0,14,0,4" FontWeight="SemiBold" />
                     <ComboBox x:Name="ClientAddress" IsEditable="True" MinHeight="34" VerticalContentAlignment="Center"
                               AutomationProperties.Name="{display:DisplayText Key='跳板机 IPv4 地址'}" />
-                    <TextBlock Text="{display:DisplayText Key='默认使用 9998 端口，也可填写 IP:端口。下拉列表显示已配置的地址。'}"
+                    <TextBlock Text="{display:DisplayText Key='默认端口为 9998，也可填写 IP:端口。测试连接只检查输入的地址，不保存设置。'}"
                                Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}" />
                     <WrapPanel Margin="0,14,0,0">
-                        <Button Content="{display:DisplayText Key='添加更新源'}" Style="{StaticResource ButtonPrimary}"
-                                MinHeight="32" Padding="12,4" Click="AddSource_Click" Margin="0,0,8,0" />
                         <Button Content="{display:DisplayText Key='测试连接'}" Style="{StaticResource RelayButton}" Click="TestSource_Click" Margin="0,0,8,0" />
-                        <Button Content="{display:DisplayText Key='移除更新源'}" Style="{StaticResource RelayButton}" Click="RemoveSource_Click" />
+                        <Button Content="{display:DisplayText Key='启用跳板'}" Style="{StaticResource ButtonPrimary}"
+                                MinHeight="32" Padding="12,4" Click="AddSource_Click" Margin="0,0,8,0" />
+                        <Button Content="{display:DisplayText Key='移除跳板'}" Style="{StaticResource RelayButton}" Click="RemoveSource_Click" />
                     </WrapPanel>
+                    <TextBlock x:Name="FeedbackStatus" Margin="0,10,0,0" TextWrapping="Wrap" FontWeight="SemiBold" />
                 </StackPanel>
             </TabItem>
             <TabItem Header="{display:DisplayText Key='跳板机'}" Padding="18,7">

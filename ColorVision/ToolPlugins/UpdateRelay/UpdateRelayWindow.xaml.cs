@@ -5,6 +5,7 @@ using ColorVision.ToolPlugins.ThirdPartyApps;
 using ColorVision.UI;
 using ColorVision.UI.Authorizations;
 using ColorVision.UI.Marketplace;
+using ColorVision.Update;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -80,6 +81,10 @@ public partial class UpdateRelayWindow : Window
     private void RefreshClientAddresses()
     {
         string text = ClientAddress.Text;
+        IPEndPoint? relay = UpdateNetworkConfig.Instance.GetFeedbackRelay();
+        FeedbackStatus.Text = relay == null ? DisplayText.Get("反馈上传使用官方地址") : DisplayText.Format($"反馈上传经由跳板 {relay}");
+        if (string.IsNullOrWhiteSpace(text) && relay != null)
+            text = relay.Port == UpdateRelayConfiguration.DefaultPort ? relay.Address.ToString() : relay.ToString();
         string[] addresses = MarketplaceConfig.ServiceBaseUrls
             .Select(source => new Uri(source))
             .Where(uri => uri.Scheme == Uri.UriSchemeHttp && uri.HostNameType == UriHostNameType.IPv4 && uri.AbsolutePath == "/")
@@ -109,6 +114,29 @@ public partial class UpdateRelayWindow : Window
 
     private void Refresh_Click(object sender, RoutedEventArgs e) => RefreshMachineState();
 
+    private void SaveTool_Click(object sender, RoutedEventArgs e)
+    {
+        const string fileName = "ColorVisionUpdateRelay.exe";
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = DisplayText.Get("另存独立工具…"),
+            FileName = fileName,
+            DefaultExt = ".exe",
+            Filter = "ColorVision Update Relay (*.exe)|*.exe"
+        };
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        RunLocalAction(() =>
+        {
+            using Stream source = typeof(UpdateRelayWindow).Assembly.GetManifestResourceStream(fileName)
+                ?? throw new FileNotFoundException(DisplayText.Format($"未找到内置文件 {fileName}"));
+            using Stream output = dialog.OpenFile();
+            source.CopyTo(output);
+            return DisplayText.Format($"独立工具已保存到 {dialog.FileName}");
+        });
+    }
+
     private void CopyAddress_Click(object sender, RoutedEventArgs e) => RunLocalAction(() =>
     {
         string address = GetSelectedLocalAddress();
@@ -121,7 +149,7 @@ public partial class UpdateRelayWindow : Window
         string url = GetEnteredClientUrl();
         bool added = UpdateRelayConfiguration.AddClientSource(url);
         RefreshClientAddresses();
-        return added ? DisplayText.Format($"已添加更新源 {url}") : DisplayText.Format($"更新源列表已包含 {url}");
+        return added ? DisplayText.Format($"已启用跳板 {url}，可用于更新和反馈上传。") : DisplayText.Format($"已启用此跳板 {url}");
     });
 
     private void RemoveSource_Click(object sender, RoutedEventArgs e) => RunLocalAction(() =>
@@ -129,7 +157,7 @@ public partial class UpdateRelayWindow : Window
         string url = GetEnteredClientUrl();
         bool removed = UpdateRelayConfiguration.RemoveClientSource(url);
         RefreshClientAddresses();
-        return removed ? DisplayText.Format($"已移除更新源 {url}") : DisplayText.Format($"更新源列表没有 {url}");
+        return removed ? DisplayText.Format($"已移除跳板 {url}") : DisplayText.Format($"更新源列表没有 {url}");
     });
 
     private async void TestSource_Click(object sender, RoutedEventArgs e) => await RunAsync(() => TestConnectionAsync(GetEnteredClientUrl()));
@@ -156,7 +184,7 @@ public partial class UpdateRelayWindow : Window
     private async Task<string> TestConnectionAsync(string url)
     {
         string version = await UpdateRelayConfiguration.TestSourceAsync(url, _lifetime.Token);
-        return DisplayText.Format($"连接正常，更新服务版本 {version}");
+        return DisplayText.Format($"{url} 连接正常，更新服务版本 {version}");
     }
 
     private async Task<string> ChangeForwardAsync(bool enable)

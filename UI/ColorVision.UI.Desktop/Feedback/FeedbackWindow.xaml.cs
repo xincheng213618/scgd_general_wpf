@@ -9,6 +9,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -93,6 +94,11 @@ namespace ColorVision.UI.Desktop.Feedback
         {
             InitializeComponent();
             this.ApplyCaption();
+            Activated += (_, _) =>
+            {
+                if (_uploadCancellation == null)
+                    RefreshRelay();
+            };
             Closed += (_, _) =>
             {
                 _closed = true;
@@ -573,6 +579,14 @@ namespace ColorVision.UI.Desktop.Feedback
             StatusText.Text = status;
         }
 
+        private IPEndPoint? RefreshRelay()
+        {
+            var relay = ConfigService.Instance?.GetRequiredService<UpdateNetworkConfig>().GetFeedbackRelay();
+            RelayText.Visibility = relay == null ? Visibility.Collapsed : Visibility.Visible;
+            RelayText.Text = relay == null ? string.Empty : string.Format(Properties.Resources.FeedbackViaRelay, relay);
+            return relay;
+        }
+
         private async void Send_Click(object sender, RoutedEventArgs e)
         {
             string message = MessageTextBox.Text.Trim();
@@ -626,6 +640,7 @@ namespace ColorVision.UI.Desktop.Feedback
             try
             {
                 Uri endpoint = UpdateHistoryDeviceIdentity.OfficialFeedbackEndpoint;
+                IPEndPoint? relay = RefreshRelay();
                 string? deviceId = await FeedbackUploadDeviceIdentity.TryGetAsync(endpoint, token);
                 if (paths.Length != 0)
                 {
@@ -644,7 +659,7 @@ namespace ColorVision.UI.Desktop.Feedback
                         if (_uploadCancellation == cancellation && !token.IsCancellationRequested && _pending != null)
                             ShowProgress(transfer);
                     });
-                    using var http = FeedbackUploadClient.CreateClient();
+                    using var http = FeedbackUploadClient.CreateClient(relay);
                     var client = new FeedbackUploadClient(http, endpoint, store: FeedbackUploadStore.Default);
                     feedbackId = await client.UploadAsync(draft, sources, deviceId, resuming, progress, token);
                     if (feedbackId == null)
@@ -655,7 +670,7 @@ namespace ColorVision.UI.Desktop.Feedback
                         StatusText.Text = Properties.Resources.FeedbackLegacy;
                     }
                 }
-                feedbackId ??= await FeedbackUploadClient.SendLegacyAsync(endpoint, fields, paths, deviceId, token);
+                feedbackId ??= await FeedbackUploadClient.SendLegacyAsync(endpoint, fields, paths, deviceId, relay, token);
 
                 _uploadCancellation = null;
                 if (_pending != null)

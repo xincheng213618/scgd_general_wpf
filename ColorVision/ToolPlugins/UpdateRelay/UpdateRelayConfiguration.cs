@@ -16,6 +16,12 @@ namespace ColorVision.ToolPlugins.UpdateRelay;
 internal static class UpdateRelayConfiguration
 {
     private static readonly Uri OfficialSource = new(MarketplaceConfig.DefaultServiceBaseUrl);
+    private static readonly HttpClient ProbeClient = new(new HttpClientHandler
+    {
+        UseProxy = false,
+        UseCookies = false,
+        AllowAutoRedirect = false
+    });
 
     internal static int DefaultPort => OfficialSource.Port;
     internal static string OfficialHost => OfficialSource.Host;
@@ -43,16 +49,21 @@ internal static class UpdateRelayConfiguration
     {
         UpdateNetworkConfig config = UpdateNetworkConfig.Instance;
         string? setting = BuildClientSourceSetting(MarketplaceConfig.ServiceBaseUrls, url, add);
-        if (setting == null)
+        string? previousRelay = config.FeedbackRelayUrl;
+        if (setting == null && (!add || url == previousRelay))
             return false;
 
         string previousSetting = config.UpdateServerUrls;
         string previousSource = MarketplaceConfig.UpdateSourceUrl;
-        config.UpdateServerUrls = setting;
+        if (setting != null)
+            config.UpdateServerUrls = setting;
+        if (add)
+            config.FeedbackRelayUrl = url;
         if (ConfigHandler.GetInstance().TrySave(config, out string error))
             return true;
 
         config.UpdateServerUrls = previousSetting;
+        config.FeedbackRelayUrl = previousRelay;
         MarketplaceConfig.SetActiveServiceBaseUrl(previousSource);
         throw new InvalidOperationException($"保存更新源失败。{error}");
     }
@@ -84,8 +95,9 @@ internal static class UpdateRelayConfiguration
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
         try
         {
-            using HttpResponseMessage response = await UpdateHttpClientProvider.GetClient()
-                .GetAsync($"{url.TrimEnd('/')}/api/app/latest-version", timeout.Token).ConfigureAwait(false);
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"{url.TrimEnd('/')}/api/app/latest-version");
+            request.Headers.Host = OfficialSource.Authority;
+            using HttpResponseMessage response = await ProbeClient.SendAsync(request, timeout.Token).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             string payload = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
             if (UpdateSourceSelector.TryParseLatestVersion(payload, out Version? version))

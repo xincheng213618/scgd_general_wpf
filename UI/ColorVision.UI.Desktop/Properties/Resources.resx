@@ -406,6 +406,7 @@
   <data name="FeedbackInvalidReceipt" xml:space="preserve">
     <value>服务器回执与上传内容不符。</value>
   </data>
+  <data name="FeedbackViaRelay" xml:space="preserve"><value>通过跳板 {0} 上传</value></data>
   <data name="FeedbackConfirmed" xml:space="preserve">
     <value>服务器已确认 {0}</value>
   </data>

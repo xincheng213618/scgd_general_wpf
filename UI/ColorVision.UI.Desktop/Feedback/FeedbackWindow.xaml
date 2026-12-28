@@ -292,10 +292,13 @@
                     </DockPanel>
                     <ProgressBar x:Name="UploadProgressBar" Height="16" Minimum="0" Maximum="100" Value="0"/>
                 </StackPanel>
-                <TextBlock x:Name="StatusText" Grid.Row="1" Margin="0,0,16,0" MaxHeight="40"
-                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
-                           AutomationProperties.LiveSetting="Polite"
-                           Style="{StaticResource FeedbackSecondaryTextBlockStyle}"/>
+                <StackPanel Grid.Row="1" Margin="0,0,16,0" VerticalAlignment="Center">
+                    <TextBlock x:Name="RelayText" Visibility="Collapsed" Style="{StaticResource FeedbackSecondaryTextBlockStyle}"/>
+                    <TextBlock x:Name="StatusText" MaxHeight="40"
+                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                               AutomationProperties.LiveSetting="Polite"
+                               Style="{StaticResource FeedbackSecondaryTextBlockStyle}"/>
+                </StackPanel>
                 <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal">
                     <Button x:Name="ForgetButton" Content="{x:Static properties:Resources.FeedbackForget}"
                             Click="Forget_Click" Padding="12,6" Margin="0,0,10,0" Visibility="Collapsed"/>

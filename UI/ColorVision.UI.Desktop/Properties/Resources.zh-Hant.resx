@@ -479,6 +479,7 @@
   <data name="FeedbackInvalidReceipt" xml:space="preserve">
     <value>伺服器回執與上傳內容不符。</value>
   </data>
+  <data name="FeedbackViaRelay" xml:space="preserve"><value>透過跳板 {0} 上傳</value></data>
   <data name="FeedbackConfirmed" xml:space="preserve">
     <value>伺服器已確認 {0}</value>
   </data>

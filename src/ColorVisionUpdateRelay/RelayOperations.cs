@@ -244,6 +244,7 @@ namespace ColorVisionUpdateRelay
                 var request = (HttpWebRequest)WebRequest.Create(url);
                 request.Proxy = null;
                 request.Host = serverHost + ":" + port;
+                request.AllowAutoRedirect = false;
                 request.KeepAlive = false;
                 request.Timeout = 10000;
                 request.ReadWriteTimeout = 10000;
@@ -252,7 +253,12 @@ namespace ColorVisionUpdateRelay
                 {
                     string body = reader.ReadToEnd().Trim();
                     Match match = Regex.Match(body, "\"version\"\\s*:\\s*\"([^\"]+)\"", RegexOptions.IgnoreCase);
-                    string version = match.Success ? match.Groups[1].Value : (body.Length > 80 ? body.Substring(0, 80) + "…" : body);
+                    string version = match.Success ? match.Groups[1].Value.Trim() : body;
+                    if ((int)response.StatusCode >= 300 || !Version.TryParse(version, out Version parsed) || parsed <= new Version())
+                    {
+                        log("访问 " + url + " 失败，未返回有效的 ColorVision 版本。");
+                        return false;
+                    }
                     log("更新服务器响应正常，最新版本：" + version);
                     return true;
                 }

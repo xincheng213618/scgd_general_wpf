@@ -3507,12 +3507,12 @@
   <data name="供应商名称" xml:space="preserve"><value>供應商名稱</value></data>
   <data name="发送内容" xml:space="preserve"><value>傳送內容</value></data>
   <data name="在能访问官方更新服务的电脑上开启转发。把客户机能访问的本机地址发给对方。" xml:space="preserve"><value>在可存取官方更新服務的電腦上啟用轉送。將用戶端可存取的本機位址提供給對方。</value></data>
-  <data name="在需要更新的电脑上填写跳板机地址。添加后，ColorVision 会按更新源列表的顺序尝试连接。" xml:space="preserve"><value>在需要更新的電腦上填寫中繼主機位址。新增後，ColorVision 會依更新來源清單的順序嘗試連線。</value></data>
+  <data name="启用后，更新按更新源顺序尝试。反馈和诊断附件将通过此跳板上传，请只使用可信的地址。" xml:space="preserve"><value>啟用後，更新依更新來源順序嘗試。意見回饋和診斷附件將透過此跳板上傳，請只使用可信任的位址。</value></data>
   <data name="复制地址" xml:space="preserve"><value>複製位址</value></data>
   <data name="客户机" xml:space="preserve"><value>用戶端電腦</value></data>
   <data name="已复制本机地址 {0}" xml:space="preserve"><value>已複製本機位址 {0}</value></data>
-  <data name="已添加更新源 {0}" xml:space="preserve"><value>已新增更新來源 {0}</value></data>
-  <data name="已移除更新源 {0}" xml:space="preserve"><value>已移除更新來源 {0}</value></data>
+  <data name="已启用跳板 {0}，可用于更新和反馈上传。" xml:space="preserve"><value>已啟用跳板 {0}，可用於更新及上傳意見回饋。</value></data>
+  <data name="已移除跳板 {0}" xml:space="preserve"><value>已移除跳板 {0}</value></data>
   <data name="已配置 TCP {0} 转发" xml:space="preserve"><value>已設定 TCP {0} 連接埠轉送</value></data>
   <data name="开启和移除转发时，Windows 会请求管理员授权。" xml:space="preserve"><value>啟用或移除轉送時，Windows 會要求系統管理員授權。</value></data>
   <data name="开启转发" xml:space="preserve"><value>啟用轉送</value></data>
@@ -3520,7 +3520,7 @@
   <data name="操作" xml:space="preserve"><value>操作</value></data>
   <data name="支持视觉（图片输入）" xml:space="preserve"><value>支援視覺（圖片輸入）</value></data>
   <data name="无法启动更新跳板配置。" xml:space="preserve"><value>無法啟動更新中繼設定。</value></data>
-  <data name="更新源列表已包含 {0}" xml:space="preserve"><value>更新來源清單已包含 {0}</value></data>
+  <data name="已启用此跳板 {0}" xml:space="preserve"><value>已啟用此跳板 {0}</value></data>
   <data name="更新源列表没有 {0}" xml:space="preserve"><value>更新來源清單沒有 {0}</value></data>
   <data name="更新跳板" xml:space="preserve"><value>更新中繼</value></data>
   <data name="最大输出 Token" xml:space="preserve"><value>輸出權杖上限</value></data>
@@ -3539,8 +3539,8 @@
   <data name="添加供应商" xml:space="preserve"><value>新增供應商</value></data>
   <data name="添加供应商以开始配置模型" xml:space="preserve"><value>新增供應商以開始設定模型</value></data>
   <data name="添加并打开 SSCOM" xml:space="preserve"><value>新增並開啟 SSCOM</value></data>
-  <data name="添加更新源" xml:space="preserve"><value>新增更新來源</value></data>
-  <data name="移除更新源" xml:space="preserve"><value>移除更新來源</value></data>
+  <data name="启用跳板" xml:space="preserve"><value>啟用跳板</value></data>
+  <data name="移除跳板" xml:space="preserve"><value>移除跳板</value></data>
   <data name="移除转发" xml:space="preserve"><value>移除轉送</value></data>
   <data name="端口" xml:space="preserve"><value>連接埠</value></data>
   <data name="管理模型" xml:space="preserve"><value>管理模型</value></data>
@@ -3551,7 +3551,7 @@
   <data name="跳板机" xml:space="preserve"><value>中繼主機</value></data>
   <data name="跳板机 IPv4 地址" xml:space="preserve"><value>中繼主機 IPv4 位址</value></data>
   <data name="转发配置失败（退出码 {0}）。" xml:space="preserve"><value>轉送設定失敗（結束代碼 {0}）。</value></data>
-  <data name="连接正常，更新服务版本 {0}" xml:space="preserve"><value>連線正常，更新服務版本 {0}</value></data>
+  <data name="{0} 连接正常，更新服务版本 {1}" xml:space="preserve"><value>{0} 連線正常，更新服務版本 {1}</value></data>
   <data name="选择指令预设" xml:space="preserve"><value>選擇指令預設</value></data>
   <data name="通用传感器 · PG 常用指令" xml:space="preserve"><value>通用感測器 · PG 常用指令</value></data>
   <data name="通用传感器 · {0}" xml:space="preserve"><value>通用感測器 · {0}</value></data>
@@ -3559,7 +3559,13 @@
   <data name="预设会添加到 SSCOM 的「多条字符串发送」列表。" xml:space="preserve"><value>預設會新增至 SSCOM 的「多條字串傳送」清單。</value></data>
   <data name="首段内容超时（秒）" xml:space="preserve"><value>首段內容逾時（秒）</value></data>
   <data name="高级配置" xml:space="preserve"><value>進階設定</value></data>
-  <data name="默认使用 9998 端口，也可填写 IP:端口。下拉列表显示已配置的地址。" xml:space="preserve"><value>預設使用 9998 連接埠，也可填寫 IP:連接埠。下拉清單會顯示已設定的位址。</value></data>
+  <data name="默认端口为 9998，也可填写 IP:端口。测试连接只检查输入的地址，不保存设置。" xml:space="preserve"><value>預設連接埠為 9998，也可填寫 IP:連接埠。測試連線只檢查輸入的位址，不儲存設定。</value></data>
+  <data name="反馈上传使用官方地址" xml:space="preserve"><value>意見回饋上傳至官方位址</value></data>
+  <data name="反馈上传经由跳板 {0}" xml:space="preserve"><value>意見回饋經由跳板 {0} 上傳</value></data>
+  <data name="另存独立工具…" xml:space="preserve"><value>另存獨立工具…</value></data>
+  <data name="无需联网，可将独立 EXE 拷到未安装 ColorVision 的跳板机上运行。" xml:space="preserve"><value>無需連網，可將獨立 EXE 複製到未安裝 ColorVision 的跳板機上執行。</value></data>
+  <data name="未找到内置文件 {0}" xml:space="preserve"><value>找不到內嵌檔案 {0}</value></data>
+  <data name="独立工具已保存到 {0}" xml:space="preserve"><value>獨立工具已儲存至 {0}</value></data>
   <data name="已开启转发。可测试连接后复制地址。" xml:space="preserve"><value>已啟用轉送。可測試連線後複製位址。</value></data>
   <data name="已移除转发。" xml:space="preserve"><value>已移除轉送。</value></data>
   <data name="开启更新转发失败" xml:space="preserve"><value>無法啟用更新轉送</value></data>

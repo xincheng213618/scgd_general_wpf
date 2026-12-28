@@ -1,6 +1,7 @@
 using ColorVision.Common.MVVM;
 using ColorVision.UI;
 using ColorVision.UI.Marketplace;
+using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
 using System.Net;
@@ -34,11 +35,29 @@ namespace ColorVision.Update
             {
                 _updateServerUrls = value?.Trim() ?? string.Empty;
                 MarketplaceConfig.ConfigureUpdateSources(_updateServerUrls);
+                if (FeedbackRelayUrl != null && !MarketplaceConfig.ServiceBaseUrls.Contains(FeedbackRelayUrl, StringComparer.OrdinalIgnoreCase))
+                    FeedbackRelayUrl = null;
                 UpdateSourceSelector.Invalidate();
                 OnPropertyChanged();
             }
         }
         private string _updateServerUrls = string.Empty;
+
+        // An update mirror alone must never receive diagnostics. Only the relay tool opts an address in.
+        [Browsable(false)]
+        public string? FeedbackRelayUrl { get; set; }
+
+        public IPEndPoint? GetFeedbackRelay()
+        {
+            string? url = FeedbackRelayUrl;
+            if (url == null || !MarketplaceConfig.ServiceBaseUrls.Contains(url, StringComparer.OrdinalIgnoreCase)
+                || !Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
+                || uri.Scheme != Uri.UriSchemeHttp || uri.HostNameType != UriHostNameType.IPv4
+                || uri.GetLeftPart(UriPartial.Authority) != url || uri.Port <= 0)
+                return null;
+
+            return new IPEndPoint(IPAddress.Parse(uri.Host), uri.Port);
+        }
 
         [ConfigSetting(Order = 520, Section = ConfigSettingConstants.SectionUpdates)]
         [Display(Name = nameof(SharedResources.DisableSystemProxyForUpdates), Description = nameof(SharedResources.DisableSystemProxyForUpdatesDescription), ResourceType = typeof(SharedResources))]

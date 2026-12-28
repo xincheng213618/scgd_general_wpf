@@ -41,7 +41,7 @@ public sealed class FeedbackReceiptTests
         listener.Start();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var endpoint = new Uri($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/api/feedback");
-        var upload = FeedbackUploadClient.SendLegacyAsync(endpoint, new() { ["message"] = "Offline" }, [], null, timeout.Token);
+        var upload = FeedbackUploadClient.SendLegacyAsync(endpoint, new() { ["message"] = "Offline" }, [], null, null, timeout.Token);
 
         using var client = await listener.AcceptTcpClientAsync(timeout.Token);
         using var stream = client.GetStream();
