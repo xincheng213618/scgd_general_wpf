@@ -2,7 +2,7 @@
 
 这个目录是给外部系统、客户 MES、PLC 上位机或自动化中控使用的最小对接示例。它是 .NET Framework 4.8 + WPF 窗口项目，不依赖 ColorVision、ARVRPro 内部项目、算法 DLL、数据库、流程配置或 NuGet 包，只保留可以公开给客户的通信和结果契约。
 
-Demo 版本为 `1.0.6`，使用 ProjectARVRPro 的标准嵌套结果。Socket 协议版本仍为 `1.0`。ZIP 内的 `package-info.json` 记录打包时的插件版本，现场联调结果需单独核对。
+Demo 版本为 `1.0.8`，使用 ProjectARVRPro 的标准嵌套结果。Socket 协议版本仍为 `1.0`。ZIP 内的 `package-info.json` 记录打包时的插件版本，现场联调结果需单独核对。
 
 它演示五件事：
 
@@ -12,25 +12,61 @@ Demo 版本为 `1.0.6`，使用 ProjectARVRPro 的标准嵌套结果。Socket �
 4. 用 WPF 窗口查看 `ProjectARVRResult`、测试项表格和 `W51TestResult`。
 5. 收到最终 `ProjectARVRResult` 后自动保存原始 JSON 并导出扁平 CSV。
 
+## 读取 35 点畸变
+
+[畸变专用样例](Samples/distortion-35-points.json) 用 7 行 5 列合成点阵生成。中心为第 18 点，坐标为 (500, 700) px，D 为 0。第 19 点的 D 约为 −0.036%。样例含 11 个判定项，逐点和四边明细直接从 [DistortionTestResult](Contracts/Process/Distortion/DistortionTestResult.cs) 读取。
+
+在本项目内，可用以下代码解析收到的完整报文 `json`。样例使用默认画面，现场请按实际 Key 读取。
+
+```csharp
+var data = ResultParser.Parse(json).Data;
+if (data?.DistortionTestResults != null &&
+    data.DistortionTestResults.TryGetValue("Distortion", out var grid))
+{
+    foreach (var p in grid.Points)
+    {
+        string d = p.D.HasValue ? p.D.Value.ToString("F5") + "%" : "缺测";
+        Console.WriteLine($"P{p.Point} ({p.Row}, {p.Column})  X={p.X}  Y={p.Y}  D={d}");
+    }
+    foreach (var (name, edge) in new[] { ("Top", grid.Top), ("Bottom", grid.Bottom),
+                                        ("Left", grid.Left), ("Right", grid.Right) })
+    {
+        if (edge != null)
+            Console.WriteLine($"{name}  {edge.Length} px  {edge.Angle}°  {edge.Distortion}%");
+    }
+}
+```
+
 ## 读取方块拖尾和五点重影（鬼影）
 
 启动 Demo 后会自动加载 `Samples/project-arvr-result.json`。在测试项表格或导出 CSV 的 `Screen` 列查找下面的默认画面名。现场改过输出 Key 时，请使用实际名称。
 
 | 项目 | 标准回包中的位置 | 样例核对 |
 | --- | --- | --- |
-| 方块拖尾 | `Data.DynamicTestResults["TrailingWidth"]` 是数组，按 `Name` 查找测试项 | `MaxTrailingWidth` 为 4 px，来自第 8 点上边 `P8_T`。9 个点共 36 项方向值，另有 1 项整体最大值 |
+| 方块拖尾 | `Data.TrailingWidthTestResults["TrailingWidth"]` | `MaxTrailingWidth.Value` 为 4 px，来自第 8 点上边 `Points[7].Top.Value`。上限 5 px，判定通过 |
 | 五点重影，竖线测 X | `Data.LineGhostTestResults["LineGhostV"]` | 中心 `P3.Value` 为 0 px，表示未分辨出稳定副线 |
 | 五点重影，横线测 Y | `Data.LineGhostTestResults["LineGhostH"]` | 中心 `P3.Value` 为 0.75 px |
 
-拖尾的 `_L`、`_R`、`_T`、`_B` 分别表示左、右、上、下。仅整体最大值参与上限判定，旧记录可能只有左右两边。`DragGhostTestResults` 保存历史拖影亮度比。五点重影的 `P1`～`P5` 依次为左上、右上、中心、左下、右下。
+方块拖尾使用 [TrailingWidthTestResult.cs](Contracts/Process/Ghost/TrailingWidthTestResult.cs)。从 ProjectARVRPro 1.1.8.166 起，遍历 `Points` 即可读取所有点。`Point` 是从 1 开始的点号，`Top`、`Bottom`、`Left`、`Right` 分别对应上、下、左、右。点数由 Flow 决定，九点样例共 37 项。CSV 保留 `P1_T` 等项名。
 
-以下代码在 Demo 内使用 `System.Linq`。取值前检查 `MeasurementUnavailable`，缺测或缺项时返回 `null`，有效零值保留。整机判定仍须检查最终回包的 `Code` 和 `Data.TotalResult`。
+每边和整体最大值共用 `UpLimit`。例如 `Points[0].Top` 的 `Value` 为 1 px，`UpLimit` 为 5 px，`TestResult` 为 true。达到或超过正上限即失败，0 表示仅测量。缺测时 `MaxTrailingWidth.MeasurementUnavailable` 为 true，`Points` 为空。整机放行仍须核对 `Code` 和 `Data.TotalResult`。
+
+五点重影的 `P1`～`P5` 依次为左上、右上、中心、左下、右下。`DragGhostTestResults` 保存历史拖影亮度比。
 
 ```csharp
 var data = ResultParser.Parse(json).Data;
-double? maxPx = null, centerXPx = null, centerYPx = null;
-if (data?.DynamicTestResults?.TryGetValue("TrailingWidth", out var items) == true)
-    maxPx = items?.FirstOrDefault(x => x?.Name == "MaxTrailingWidth" && !x.MeasurementUnavailable)?.Value;
+double? Px(ObjectiveTestItem item) => item?.MeasurementUnavailable == false ? (double?)item.Value : null;
+if (data?.TrailingWidthTestResults?.TryGetValue("TrailingWidth", out var width) == true && width != null)
+{
+    double? maxPx = Px(width.MaxTrailingWidth);
+    foreach (var p in width.Points)
+    {
+        Console.WriteLine($"POI{p.Point} 上 {Px(p.Top)} 下 {Px(p.Bottom)} 左 {Px(p.Left)} 右 {Px(p.Right)} px");
+        double? topLimit = p.Top?.UpLimit;
+        bool? topPassed = p.Top?.TestResult;
+    }
+}
+double? centerXPx = null, centerYPx = null;
 if (data?.LineGhostTestResults?.TryGetValue("LineGhostV", out var vertical) == true &&
     vertical?.P3?.MeasurementUnavailable == false)
     centerXPx = vertical.P3.Value;
@@ -87,11 +123,13 @@ public class W51TestResult : ViewModelBase
 
 | 类型 | 顶层字段 | 说明 |
 | --- | --- | --- |
-| 键化结果 | `BlackTestResults`、`FieldOfViewTestResults`、`DistortionTestResults`、`OpticCenterTestResults`、`LuminanceChromaticityTestResults`、`LuminanceChromaticityYWTestResults`、`ChessboardTestResults`、`LineGhostTestResults`、`RingGhostTestResults`、`StrayLightTestResults`、`DragGhostTestResults`、`MTFHV0478_5TestResults`、`DynamicMTFHV058TestResults`、`MTFH07TestResults`、`MTFV07TestResults` | 第一层 Key 是流程配置的输出名称，应枚举实际返回的画面。YW 结果内分别保存 12X7、8X7 两组 POI，以及各组平均亮度、亮度均匀性和色度均匀性。 |
+| 键化结果 | `BlackTestResults`、`FieldOfViewTestResults`、`DistortionTestResults`、`OpticCenterTestResults`、`LuminanceChromaticityTestResults`、`LuminanceChromaticityYWTestResults`、`ChessboardTestResults`、`LineGhostTestResults`、`TrailingWidthTestResults`、`RingGhostTestResults`、`StrayLightTestResults`、`DragGhostTestResults`、`MTFHV0478_5TestResults`、`DynamicMTFHV058TestResults`、`MTFH07TestResults`、`MTFV07TestResults` | 第一层 Key 是流程配置的输出名称，应枚举实际返回的画面。YW 结果内分别保存 12X7、8X7 两组 POI，以及各组平均亮度、亮度均匀性和色度均匀性。 |
 | 动态结果 | `DynamicTestResults`、`DynamicPoixyuvDatas`、`DynamicScreenDefectResults`、`DynamicRgbCrossResults` | 分别承载动态 `ObjectiveTestItem`、POI 光色数据、屏幕缺陷汇总/缺陷框，以及十字 RGB 边缘和 G 基准通道对比结果。 |
 | 固定与兼容结果 | `W51TestResult`、`W255TestResult`、`BlackTestResult`、`ChessboardTestResult`、`MTFHVTestResult`、`MTFHV048TestResults`、`MTFHV058TestResults`、`DistortionTestResult`、`OpticCenterTestResult` | 默认画面保留兼容字段。只返回旧字段的历史报文仍可解析。 |
 
 按实际画面 Key 读取 `Data.DistortionTestResults` 和 `Data.OpticCenterTestResults`。仅默认 `Distortion`、`Optical_Center` 同步写入旧单值字段。自定义 Key 只写专属字典，旧报文的动态数组仍可读取。实测十字中心位于 `OptCenterX` 和 `OptCenterY`（px）。
+
+从 `DistortionTestResults[Key].Points` 按原图顺序读取 `Point`、`Row`、`Column`（从 1 开始）、`X`、`Y`（px）和 `D`（径向偏差百分比，中心点为 0，其他点缺测时为空）。`Top`、`Bottom`、`Left`、`Right` 的 `Length`、`Angle`、`Distortion` 分别是原始边长（px）、倾斜角（°）、九点畸变（%）。上述明细仅供强类型读取，不参与判定或测试项展开。旧报文可能缺少这些字段。
 
 旧 `OpticCenterTestResult` 使用自身的 `Key`，为空或缺省时按 `Optical_Center` 读取。样例中默认画面同时包含光学中心和图像中心的 X 倾角、Y 倾角、旋转角，`Optical_Center_G` 只包含光学中心三轴。
 

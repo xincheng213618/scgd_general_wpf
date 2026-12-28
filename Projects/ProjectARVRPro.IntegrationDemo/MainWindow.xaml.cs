@@ -498,6 +498,14 @@ namespace ProjectARVRPro.IntegrationDemo
                    "double? averageNit = data?.W255TestResult?.AverageLuminance?.Value;\r\n" +
                    "double? maximumNit = data?.W255TestResult?.MaximumLuminance?.Value;\r\n" +
                    "double? minimumNit = data?.W255TestResult?.MinimumLuminance?.Value;\r\n\r\n" +
+                   "// Contracts/Process/Ghost/TrailingWidthTestResult.cs\r\n" +
+                   "double? Px(ObjectiveTestItem item) => item?.MeasurementUnavailable == false ? (double?)item.Value : null;\r\n" +
+                   "if (data?.TrailingWidthTestResults?.TryGetValue(\"TrailingWidth\", out var width) == true && width != null)\r\n" +
+                   "{\r\n" +
+                   "    double? maxPx = Px(width.MaxTrailingWidth);\r\n" +
+                   "    foreach (var p in width.Points)\r\n" +
+                   "        Console.WriteLine($\"POI{p.Point}  上 {Px(p.Top)}  下 {Px(p.Bottom)}  左 {Px(p.Left)}  右 {Px(p.Right)} px\");\r\n" +
+                   "}\r\n\r\n" +
                    "public class ObjectiveTestResult : ViewModelBase\r\n" +
                    "{\r\n" +
                    "    public W51TestResult W51TestResult { get; set; }\r\n" +
@@ -505,6 +513,7 @@ namespace ProjectARVRPro.IntegrationDemo
                    "    public BlackTestResult BlackTestResult { get; set; }\r\n" +
                    "    public Dictionary<string, BlackTestResult> BlackTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, LineGhostTestResult> LineGhostTestResults { get; set; }\r\n" +
+                   "    public Dictionary<string, TrailingWidthTestResult> TrailingWidthTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, DemuraTestResult> DemuraTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, RingGhostTestResult> RingGhostTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, DragGhostTestResult> DragGhostTestResults { get; set; }\r\n" +

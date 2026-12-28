@@ -48,6 +48,10 @@ namespace ProjectARVRPro
         [DisplayName("五点重影间距")]
         public Dictionary<string, LineGhostTestResult> LineGhostTestResults { get; set; } = new Dictionary<string, LineGhostTestResult>();
 
+        /// <summary>按画面输出方块拖尾的整体最大宽度和逐点四边宽度。</summary>
+        [DisplayName("方块拖尾宽度")]
+        public Dictionary<string, TrailingWidthTestResult> TrailingWidthTestResults { get; set; } = new Dictionary<string, TrailingWidthTestResult>();
+
         /// <summary>Demura W128 源文件的文件名和文本内容。</summary>
         [DisplayName("Demura")]
         public Dictionary<string, DemuraTestResult> DemuraTestResults { get; set; } = new Dictionary<string, DemuraTestResult>();

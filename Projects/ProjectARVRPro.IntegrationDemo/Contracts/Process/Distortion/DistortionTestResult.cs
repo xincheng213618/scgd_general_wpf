@@ -1,4 +1,5 @@
 using ColorVision.Common.MVVM;
+using System.Collections.Generic;
 using System.Web.Script.Serialization;
 
 namespace ProjectARVRPro.Process.Distortion
@@ -39,5 +40,31 @@ namespace ProjectARVRPro.Process.Distortion
             get { return OpticDistortion; }
             set { if (OpticDistortion == null) OpticDistortion = value; }
         }
+
+        /// <summary>按原图逐行排列的实测点和四边明细，仅供读取，不参与判定。</summary>
+        public List<DistortionPointResult> Points { get; set; } = new List<DistortionPointResult>();
+        public DistortionEdgeResult Top { get; set; }
+        public DistortionEdgeResult Bottom { get; set; }
+        public DistortionEdgeResult Left { get; set; }
+        public DistortionEdgeResult Right { get; set; }
+    }
+
+    /// <summary>点号、行、列从 1 开始。X/Y 为原图像素坐标，D 为有符号的径向偏差百分比，中心点为 0，其他点缺测时为空。</summary>
+    public sealed class DistortionPointResult
+    {
+        public int Point { get; set; }
+        public int? Row { get; set; }
+        public int? Column { get; set; }
+        public double X { get; set; }
+        public double Y { get; set; }
+        public double? D { get; set; }
+    }
+
+    /// <summary>原始边长（px）、倾斜角（°）和九点畸变（%），缺测为空。</summary>
+    public sealed class DistortionEdgeResult
+    {
+        public double? Length { get; set; }
+        public double? Angle { get; set; }
+        public double? Distortion { get; set; }
     }
 }

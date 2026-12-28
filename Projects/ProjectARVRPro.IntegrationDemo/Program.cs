@@ -732,6 +732,7 @@ namespace ProjectARVRPro.IntegrationDemo
         {
             return propertyName == "BlackTestResults" ||
                    propertyName == "LineGhostTestResults" ||
+                   propertyName == "TrailingWidthTestResults" ||
                    propertyName == "DistortionTestResults" ||
                    propertyName == "OpticCenterTestResults" ||
                    propertyName == "FieldOfViewTestResults" ||
@@ -757,8 +758,34 @@ namespace ProjectARVRPro.IntegrationDemo
             foreach (KeyValuePair<string, object> result in results)
             {
                 string path = propertyName + "[\"" + EscapePathKey(result.Key) + "\"]";
-                foreach (ResultItem item in FlattenElement(result.Key, path, result.Value))
+                var items = FlattenElement(result.Key, path, result.Value);
+                if (propertyName == "TrailingWidthTestResults")
+                    items = FormatTrailingWidths(items);
+                foreach (ResultItem item in items)
                     yield return item;
+            }
+        }
+
+        // JSON 按点分组，表格和 CSV 仍按整体 Max、各点左右、各点上下排列。
+        private static IEnumerable<ResultItem> FormatTrailingWidths(IEnumerable<ResultItem> items)
+        {
+            foreach (var item in items.OrderBy(i => LastPathSegment(i.Path) switch
+            {
+                "MaxTrailingWidth" => 0,
+                "Left" or "Right" => 1,
+                _ => 2
+            }))
+            {
+                item.Description = LastPathSegment(item.Path) switch
+                {
+                    "Top" => "方块上边拖尾宽度（px）",
+                    "Bottom" => "方块下边拖尾宽度（px）",
+                    "Left" => "方块左边拖尾宽度（px）",
+                    "Right" => "方块右边拖尾宽度（px）",
+                    "MaxTrailingWidth" => "所有测点四边拖尾宽度的最大值（px）",
+                    _ => item.Description
+                };
+                yield return item;
             }
         }
 
@@ -1170,7 +1197,8 @@ namespace ProjectARVRPro.IntegrationDemo
         {
             return "常用光学参数说明\r\n" +
                    "\r\n" +
-                   "方块拖尾从 Data.DynamicTestResults[\"TrailingWidth\"] 按 Name 取值。MaxTrailingWidth 为整体最大宽度，P1_L、P1_R、P1_T、P1_B 分别为第 1 点左、右、上、下宽度（px）。\r\n" +
+                   "方块拖尾从 Data.TrailingWidthTestResults[\"TrailingWidth\"] 读取。MaxTrailingWidth 是整体最大宽度。遍历 Points，Point 从 1 开始，Top、Bottom、Left、Right 分别为上、下、左、右宽度（px）。\r\n" +
+                   "Points[0].Top.Value、UpLimit、TestResult 分别为第一点上边宽度、上限和判定。各边与整体共用上限，达到正上限即失败，0 表示仅测量。\r\n" +
                    "五点重影（线图）从 Data.LineGhostTestResults 读取。LineGhostV 测 X，LineGhostH 测 Y。P1～P5 依次为左上、右上、中心、左下、右下的间距（px）。\r\n" +
                    "以上为默认输出 Key，请按流程配置取值。MeasurementUnavailable 为 true 时按缺测处理，实测 0 px 保留。\r\n\r\n" +
                    "FOV / Field Of View: 视场角，Horizontal/Vertical/Diagonal 分别表示水平、垂直、对角方向，单位 degree。\r\n" +

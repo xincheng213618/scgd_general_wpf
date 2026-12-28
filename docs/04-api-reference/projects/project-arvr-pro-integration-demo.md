@@ -14,7 +14,7 @@ related: ["projects.arvr-pro","projects.arvr-pro-protocol","projects.index"]
 
 ## 项目定位
 
-这是一个独立的 .NET Framework 4.8 WPF + CLI 示例。Demo 版本为 `1.0.6`，使用 ProjectARVRPro 的标准嵌套结果。交付时从 `Projects/ProjectARVRPro/ProjectARVRPro.csproj` 读取插件 `VersionPrefix`，另行记录实际联调版本。
+这是一个独立的 .NET Framework 4.8 WPF + CLI 示例。Demo 版本为 `1.0.8`，使用 ProjectARVRPro 的标准嵌套结果。交付时从 `Projects/ProjectARVRPro/ProjectARVRPro.csproj` 读取插件 `VersionPrefix`，另行记录实际联调版本。
 
 ## 主要能力
 
@@ -32,7 +32,7 @@ related: ["projects.arvr-pro","projects.arvr-pro-protocol","projects.index"]
 
 | 结果类别 | 顶层字段 | 维护要点 |
 | --- | --- | --- |
-| 键化结果 | `FieldOfViewTestResults`、`BlackTestResults`、`DistortionTestResults`、`OpticCenterTestResults`、`LuminanceChromaticityTestResults`、`LuminanceChromaticityYWTestResults`、`ChessboardTestResults`、`LineGhostTestResults`、`RingGhostTestResults`、`StrayLightTestResults`、`DragGhostTestResults`、`MTFHV0478_5TestResults`、`DynamicMTFHV058TestResults`、`MTFH07TestResults`、`MTFV07TestResults` | 第一层 Key 来自流程配置，应枚举实际返回值。 |
+| 键化结果 | `FieldOfViewTestResults`、`BlackTestResults`、`DistortionTestResults`、`OpticCenterTestResults`、`LuminanceChromaticityTestResults`、`LuminanceChromaticityYWTestResults`、`ChessboardTestResults`、`LineGhostTestResults`、`TrailingWidthTestResults`、`RingGhostTestResults`、`StrayLightTestResults`、`DragGhostTestResults`、`MTFHV0478_5TestResults`、`DynamicMTFHV058TestResults`、`MTFH07TestResults`、`MTFV07TestResults` | 第一层 Key 来自流程配置，应枚举实际返回值。 |
 | 动态结果 | `DynamicTestResults`、`DynamicPoixyuvDatas`、`DynamicScreenDefectResults`、`DynamicRgbCrossResults` | 分别承载动态测试项、POI 光色数据、屏幕缺陷汇总/缺陷框和十字 RGB 分离结果。 |
 | 固定/兼容结果 | W51、W255、Black、Chessboard、MTF、Distortion、OpticCenter 等结果 | 默认画面 `W51` 和 `White` 的视场角共用 W51 兼容字段，`Black` 和亮色度 `White` 分别保留 Black、W255 兼容字段。 |
 
@@ -40,9 +40,11 @@ related: ["projects.arvr-pro","projects.arvr-pro-protocol","projects.index"]
 
 畸变和光学中心读取 `Data.DistortionTestResults[画面 Key]` 和 `Data.OpticCenterTestResults[画面 Key]`。仅默认画面同步写入 `Data.DistortionTestResult` 或 `Data.OpticCenterTestResult`。自定义画面只写对应字典，旧动态数组仍可读。有效的十字中心从 `OptCenterX`、`OptCenterY` 读取（px）。
 
+从 `DistortionTestResults[Key].Points` 按原图顺序读取 `Point`、`Row`、`Column`（从 1 开始）、`X`、`Y`（px）和 `D`（径向偏差百分比，中心点为 0，其他点缺测时为空）。`Top`、`Bottom`、`Left`、`Right` 的 `Length`、`Angle`、`Distortion` 分别是原始边长（px）、倾斜角（°）、九点畸变（%）。上述明细仅供强类型读取，不参与判定或测试项展开。旧报文可能缺少这些字段。
+
 默认样例 `Samples/project-arvr-result.json` 包含方块拖尾和五点重影。以下为默认输出 Key，自定义画面请按实际 Key 读取。缺测时 `MeasurementUnavailable` 为真，表格和 CSV 数值留空。
 
-- 方块拖尾在 `Data.DynamicTestResults["TrailingWidth"]` 数组中按 `Name` 查找。`MaxTrailingWidth` 为整体最大宽度，`P1_L`、`P1_R`、`P1_T`、`P1_B` 为第一点左、右、上、下宽度。样例中九点共 37 项，最大值为 `P8_T` 的 4 px。
+- 方块拖尾从 `Data.TrailingWidthTestResults["TrailingWidth"]` 读取 `MaxTrailingWidth` 和 `Points`。按数字点号 `Point` 读取每点 `Top`、`Bottom`、`Left`、`Right` 的 `Value`、`UpLimit` 和 `TestResult`。九点样例共 37 项，第 8 点上边 `Points[7].Top.Value` 为整体最大值 4 px，低于 5 px 上限。
 - 五点重影从 `Data.LineGhostTestResults` 的 `LineGhostV`（竖线测 X）和 `LineGhostH`（横线测 Y）读取 `P1`～`P5`。样例中中心 `P3` 分别为 0 px 和 0.75 px。
 
 固定 W255 的亮度字段位于 `Data.W255TestResult`。按 Key 亮色度从 `Data.LuminanceChromaticityTestResults[画面 Key]` 读取。两者均支持 `AverageLuminance`、`MaximumLuminance`、`MinimumLuminance`，单位为 nit。三项中与 `White` 对应项完全相同的兼容副本只在测试项表格和 CSV 中显示一次，原始 JSON 与强类型对象保留两份。旧报文缺项时保留 `null`，实测零值照常读取。
@@ -113,6 +115,8 @@ TCP reader以UTF-8增量解码、字符串/转义感知的大括号配平处理�
 WPF 的接收缓存和自动确认去重状态随连接独立创建。终态写入文件和更新窗口摘要前再次核对当前连接。断开或重连会使旧连接尚未处理的回调失效。
 
 主动启动被服务端拒绝时，WPF 按原请求事件和 `MsgID` 核对负 `Code`，清除本轮暂存终态，在摘要显示错误码和原因。
+
+使用随包的 `Samples/distortion-35-points.json` 离线核对 7 行 5 列的合成点阵。中心为第 18 点，`Points[17].D` 为 0，下一点的 D 约为 −0.036%。画面仍有 11 个判定项。两个客户端的 README 均提供逐点和四边读取示例。
 
 ## 离线验证与客户产物
 

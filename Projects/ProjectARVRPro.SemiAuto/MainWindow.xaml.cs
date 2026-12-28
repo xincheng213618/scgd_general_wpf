@@ -1560,6 +1560,7 @@ namespace ProjectARVRPro.SemiAuto
                    "    public BlackTestResult BlackTestResult { get; set; }\r\n" +
                    "    public Dictionary<string, BlackTestResult> BlackTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, LineGhostTestResult> LineGhostTestResults { get; set; }\r\n" +
+                   "    public Dictionary<string, TrailingWidthTestResult> TrailingWidthTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, FieldOfViewTestResult> FieldOfViewTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, LuminanceChromaticityTestResult> LuminanceChromaticityTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, LuminanceChromaticityYWTestResult> LuminanceChromaticityYWTestResults { get; set; }\r\n" +

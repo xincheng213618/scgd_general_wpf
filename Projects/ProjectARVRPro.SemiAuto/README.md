@@ -7,6 +7,31 @@
 - `IntegrationDemo`：提供给外部客户的轻量协议和结果解析示例。
 - `SemiAuto`：面向操作员的半自动软件，包含真实 PG 指令、配置持久化、执行门禁和结果查看。
 
+## 读取 35 点畸变
+
+[畸变专用样例](Samples/distortion-35-points.json) 用 7 行 5 列合成点阵生成。中心为第 18 点，坐标为 (500, 700) px，D 为 0。第 19 点的 D 约为 −0.036%。样例含 11 个判定项，逐点和四边明细直接从 [DistortionTestResult](Contracts/Process/Distortion/DistortionTestResult.cs) 读取。
+
+在本项目内，可用以下代码解析收到的完整报文 `json`。样例使用默认画面，现场请按实际 Key 读取。
+
+```csharp
+var data = ResultParser.Parse(json).Data;
+if (data?.DistortionTestResults != null &&
+    data.DistortionTestResults.TryGetValue("Distortion", out var grid))
+{
+    foreach (var p in grid.Points)
+    {
+        string d = p.D.HasValue ? p.D.Value.ToString("F5") + "%" : "缺测";
+        Console.WriteLine($"P{p.Point} ({p.Row}, {p.Column})  X={p.X}  Y={p.Y}  D={d}");
+    }
+    foreach (var (name, edge) in new[] { ("Top", grid.Top), ("Bottom", grid.Bottom),
+                                        ("Left", grid.Left), ("Right", grid.Right) })
+    {
+        if (edge != null)
+            Console.WriteLine($"{name}  {edge.Length} px  {edge.Angle}°  {edge.Distortion}%");
+    }
+}
+```
+
 ## 运行
 
 ```powershell
@@ -28,7 +53,11 @@ dotnet run --project Projects/ProjectARVRPro.SemiAuto
 
 按实际画面 Key 读取 `Data.DistortionTestResults` 和 `Data.OpticCenterTestResults`。仅默认 `Distortion`、`Optical_Center` 同步写入旧单值字段。自定义 Key 只写专属字典，旧报文的动态数组仍可读取。实测十字中心位于 `OptCenterX` 和 `OptCenterY`（px）。五点重影从 `Data.LineGhostTestResults[Key]` 读取 `P1`～`P5`，`MeasurementUnavailable` 为真表示缺测。
 
+从 `DistortionTestResults[Key].Points` 按原图顺序读取 `Point`、`Row`、`Column`（从 1 开始）、`X`、`Y`（px）和 `D`（径向偏差百分比，中心点为 0，其他点缺测时为空）。`Top`、`Bottom`、`Left`、`Right` 的 `Length`、`Angle`、`Distortion` 分别是原始边长（px）、倾斜角（°）、九点畸变（%）。上述明细仅供强类型读取，不参与判定或测试项展开。旧报文可能缺少这些字段。
+
 旧 `OpticCenterTestResult` 使用自身的 `Key`，为空或缺省时按 `Optical_Center` 读取。样例中默认画面同时包含光学中心和图像中心的 X 倾角、Y 倾角、旋转角，`Optical_Center_G` 只包含光学中心三轴。
+
+方块拖尾从 ProjectARVRPro 1.1.8.166 的 `Data.TrailingWidthTestResults[画面 Key]` 读取。每点 `Point` 从 1 起，`Top`、`Bottom`、`Left`、`Right` 分别提供上、下、左、右宽度（px）。各方向与 `MaxTrailingWidth` 共用上限，达到正上限即失败，0 表示仅测量。缺测时点列为空，最大值留空。
 
 ## 半自动流程
 

@@ -580,46 +580,77 @@
         }
       }
     },
+    "TrailingWidthTestResults": {
+      "TrailingWidth": {
+        "MaxTrailingWidth": {"Name":"MaxTrailingWidth","TestValue":"4","Value":4,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+        "Points": [
+          {
+            "Point": 1,
+            "Top": {"Name":"P1_T","TestValue":"1","Value":1,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Bottom": {"Name":"P1_B","TestValue":"2","Value":2,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Left": {"Name":"P1_L","TestValue":"2","Value":2,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Right": {"Name":"P1_R","TestValue":"3","Value":3,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true}
+          },
+          {
+            "Point": 2,
+            "Top": {"Name":"P2_T","TestValue":"2","Value":2,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Bottom": {"Name":"P2_B","TestValue":"3","Value":3,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Left": {"Name":"P2_L","TestValue":"1","Value":1,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Right": {"Name":"P2_R","TestValue":"2","Value":2,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true}
+          },
+          {
+            "Point": 3,
+            "Top": {"Name":"P3_T","TestValue":"1","Value":1,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Bottom": {"Name":"P3_B","TestValue":"2","Value":2,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Left": {"Name":"P3_L","TestValue":"3","Value":3,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Right": {"Name":"P3_R","TestValue":"1","Value":1,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true}
+          },
+          {
+            "Point": 4,
+            "Top": {"Name":"P4_T","TestValue":"2","Value":2,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Bottom": {"Name":"P4_B","TestValue":"2","Value":2,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Left": {"Name":"P4_L","TestValue":"1","Value":1,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Right": {"Name":"P4_R","TestValue":"2","Value":2,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true}
+          },
+          {
+            "Point": 5,
+            "Top": {"Name":"P5_T","TestValue":"1","Value":1,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Bottom": {"Name":"P5_B","TestValue":"0","Value":0,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Left": {"Name":"P5_L","TestValue":"1","Value":1,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Right": {"Name":"P5_R","TestValue":"1","Value":1,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true}
+          },
+          {
+            "Point": 6,
+            "Top": {"Name":"P6_T","TestValue":"1","Value":1,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Bottom": {"Name":"P6_B","TestValue":"3","Value":3,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Left": {"Name":"P6_L","TestValue":"3","Value":3,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Right": {"Name":"P6_R","TestValue":"2","Value":2,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true}
+          },
+          {
+            "Point": 7,
+            "Top": {"Name":"P7_T","TestValue":"3","Value":3,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Bottom": {"Name":"P7_B","TestValue":"2","Value":2,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Left": {"Name":"P7_L","TestValue":"1","Value":1,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Right": {"Name":"P7_R","TestValue":"2","Value":2,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true}
+          },
+          {
+            "Point": 8,
+            "Top": {"Name":"P8_T","TestValue":"4","Value":4,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Bottom": {"Name":"P8_B","TestValue":"2","Value":2,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Left": {"Name":"P8_L","TestValue":"2","Value":2,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Right": {"Name":"P8_R","TestValue":"1","Value":1,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true}
+          },
+          {
+            "Point": 9,
+            "Top": {"Name":"P9_T","TestValue":"1","Value":1,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Bottom": {"Name":"P9_B","TestValue":"1","Value":1,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Left": {"Name":"P9_L","TestValue":"2","Value":2,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true},
+            "Right": {"Name":"P9_R","TestValue":"3","Value":3,"LowLimit":0,"UpLimit":5,"ExclusiveUpperLimit":true,"Unit":"px","TestResult":true}
+          }
+        ]
+      }
+    },
     "DynamicTestResults": {
-      "TrailingWidth": [
-        { "Name": "MaxTrailingWidth", "TestValue": "4", "Value": 4, "LowLimit": 0, "UpLimit": 5, "ExclusiveUpperLimit": true, "Unit": "px", "TestResult": true },
-        { "Name": "P1_L", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P1_R", "TestValue": "3", "Value": 3, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P2_L", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P2_R", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P3_L", "TestValue": "3", "Value": 3, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P3_R", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P4_L", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P4_R", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P5_L", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P5_R", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P6_L", "TestValue": "3", "Value": 3, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P6_R", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P7_L", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P7_R", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P8_L", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P8_R", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P9_L", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P9_R", "TestValue": "3", "Value": 3, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P1_T", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P1_B", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P2_T", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P2_B", "TestValue": "3", "Value": 3, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P3_T", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P3_B", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P4_T", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P4_B", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P5_T", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P5_B", "TestValue": "0", "Value": 0, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P6_T", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P6_B", "TestValue": "3", "Value": 3, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P7_T", "TestValue": "3", "Value": 3, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P7_B", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P8_T", "TestValue": "4", "Value": 4, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P8_B", "TestValue": "2", "Value": 2, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P9_T", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true },
-        { "Name": "P9_B", "TestValue": "1", "Value": 1, "LowLimit": 0, "UpLimit": 0, "Unit": "px", "TestResult": true }
-      ],
       "Optical_Center_G": [
         {"Name": "OptCenterXTilt", "TestValue": "0.0800", "Value": 0.08, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
         {"Name": "OptCenterYTilt", "TestValue": "-0.0100", "Value": -0.01, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},

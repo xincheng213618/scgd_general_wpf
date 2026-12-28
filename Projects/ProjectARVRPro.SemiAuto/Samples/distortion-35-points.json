@@ -1,0 +1,821 @@
+{
+  "Version": "1.0",
+  "MsgID": "",
+  "EventName": "ProjectARVRResult",
+  "SerialNumber": "DEMO-GRID-35",
+  "Code": 0,
+  "Msg": "ARVR Test Completed",
+  "Data": {
+    "DistortionTestResult": {
+      "HorizontalTVDistortion": {
+        "Name": "HorizontalTVDistortion",
+        "TestValue": "-0.73005%",
+        "Value": -0.7300512738342928,
+        "LowLimit": 0.0,
+        "UpLimit": 2.1,
+        "Unit": null,
+        "TestResult": true
+      },
+      "VerticalTVDistortion": {
+        "Name": "VerticalTVDistortion",
+        "TestValue": "-0.14506%",
+        "Value": -0.14505746894865104,
+        "LowLimit": 0.0,
+        "UpLimit": 2.1,
+        "Unit": null,
+        "TestResult": true
+      },
+      "OpticDistortion": {
+        "Name": "OpticDistortion",
+        "TestValue": "-0.87300%",
+        "Value": -0.8729999999857394,
+        "LowLimit": 0.0,
+        "UpLimit": 0.0,
+        "Unit": null,
+        "TestResult": true
+      },
+      "DistortionTop": {
+        "Name": "DistortionTop",
+        "TestValue": "-0.07263%",
+        "Value": -0.07263409565506941,
+        "LowLimit": 0.0,
+        "UpLimit": 0.0,
+        "Unit": null,
+        "TestResult": true
+      },
+      "DistortionBottom": {
+        "Name": "DistortionBottom",
+        "TestValue": "-0.07263%",
+        "Value": -0.07263409565506945,
+        "LowLimit": 0.0,
+        "UpLimit": 0.0,
+        "Unit": null,
+        "TestResult": true
+      },
+      "DistortionLeft": {
+        "Name": "DistortionLeft",
+        "TestValue": "-0.36771%",
+        "Value": -0.36771010925378284,
+        "LowLimit": 0.0,
+        "UpLimit": 0.0,
+        "Unit": null,
+        "TestResult": true
+      },
+      "DistortionRight": {
+        "Name": "DistortionRight",
+        "TestValue": "-0.36771%",
+        "Value": -0.36771010925375897,
+        "LowLimit": 0.0,
+        "UpLimit": 0.0,
+        "Unit": null,
+        "TestResult": true
+      },
+      "KeystoneHoriz": {
+        "Name": "KeystoneHoriz",
+        "TestValue": "0.00000%",
+        "Value": 4.2474937241383973E-14,
+        "LowLimit": 0.0,
+        "UpLimit": 0.0,
+        "Unit": null,
+        "TestResult": true
+      },
+      "KeystoneVert": {
+        "Name": "KeystoneVert",
+        "TestValue": "0.00000%",
+        "Value": 0.0,
+        "LowLimit": 0.0,
+        "UpLimit": 0.0,
+        "Unit": null,
+        "TestResult": true
+      },
+      "MaximumTiltDegrees": {
+        "Name": "MaximumTiltDegrees",
+        "TestValue": "0.57294°",
+        "Value": 0.5729386976834887,
+        "LowLimit": 0.0,
+        "UpLimit": 0.0,
+        "Unit": "°",
+        "TestResult": true
+      },
+      "MaximumEdgeLengthDifferencePercent": {
+        "Name": "MaximumEdgeLengthDifferencePercent",
+        "TestValue": "0.00000%",
+        "Value": 4.2474937241383973E-14,
+        "LowLimit": 0.0,
+        "UpLimit": 0.0,
+        "Unit": "%",
+        "TestResult": true
+      },
+      "Points": [
+        {
+          "Point": 1,
+          "Row": 1,
+          "Column": 1,
+          "X": 383.724029,
+          "Y": 431.167576,
+          "D": -0.8729999999857202
+        },
+        {
+          "Point": 2,
+          "Row": 1,
+          "Column": 2,
+          "X": 443.138345,
+          "Y": 431.47008999999997,
+          "D": -0.7649999999851612
+        },
+        {
+          "Point": 3,
+          "Row": 1,
+          "Column": 3,
+          "X": 502.680317,
+          "Y": 431.9683,
+          "D": -0.7289999999849454
+        },
+        {
+          "Point": 4,
+          "Row": 1,
+          "Column": 4,
+          "X": 562.220345,
+          "Y": 432.66091000000006,
+          "D": -0.7649999999852023
+        },
+        {
+          "Point": 5,
+          "Row": 1,
+          "Column": 5,
+          "X": 621.628829,
+          "Y": 433.546624,
+          "D": -0.8729999999857394
+        },
+        {
+          "Point": 6,
+          "Row": 2,
+          "Column": 1,
+          "X": 382.353176,
+          "Y": 519.648016,
+          "D": -0.4679999999863374
+        },
+        {
+          "Point": 7,
+          "Row": 2,
+          "Column": 2,
+          "X": 442.00952,
+          "Y": 520.05016,
+          "D": -0.3599999999853711
+        },
+        {
+          "Point": 8,
+          "Row": 2,
+          "Column": 3,
+          "X": 501.794168,
+          "Y": 520.5832,
+          "D": -0.3239999999849104
+        },
+        {
+          "Point": 9,
+          "Row": 2,
+          "Column": 4,
+          "X": 561.57752,
+          "Y": 521.24584,
+          "D": -0.3599999999853711
+        },
+        {
+          "Point": 10,
+          "Row": 2,
+          "Column": 5,
+          "X": 621.229976,
+          "Y": 522.036784,
+          "D": -0.4679999999863244
+        },
+        {
+          "Point": 11,
+          "Row": 3,
+          "Column": 1,
+          "X": 381.167975,
+          "Y": 609.0052,
+          "D": -0.2249999999878042
+        },
+        {
+          "Point": 12,
+          "Row": 3,
+          "Column": 2,
+          "X": 440.969147,
+          "Y": 609.506002,
+          "D": -0.11699999998628142
+        },
+        {
+          "Point": 13,
+          "Row": 3,
+          "Column": 3,
+          "X": 500.899271,
+          "Y": 610.0729,
+          "D": -0.08099999998486739
+        },
+        {
+          "Point": 14,
+          "Row": 3,
+          "Column": 4,
+          "X": 560.828747,
+          "Y": 610.704598,
+          "D": -0.11699999998626834
+        },
+        {
+          "Point": 15,
+          "Row": 3,
+          "Column": 5,
+          "X": 620.627975,
+          "Y": 611.3998,
+          "D": -0.2249999999878421
+        },
+        {
+          "Point": 16,
+          "Row": 4,
+          "Column": 1,
+          "X": 380.1728,
+          "Y": 698.801728,
+          "D": -0.1439999999894388
+        },
+        {
+          "Point": 17,
+          "Row": 4,
+          "Column": 2,
+          "X": 440.0216,
+          "Y": 699.400216,
+          "D": -0.03599999998938425
+        },
+        {
+          "Point": 18,
+          "Row": 4,
+          "Column": 3,
+          "X": 500.0,
+          "Y": 700.0,
+          "D": 0.0
+        },
+        {
+          "Point": 19,
+          "Row": 4,
+          "Column": 4,
+          "X": 559.9784,
+          "Y": 700.599784,
+          "D": -0.03599999998947899
+        },
+        {
+          "Point": 20,
+          "Row": 4,
+          "Column": 5,
+          "X": 619.8272,
+          "Y": 701.198272,
+          "D": -0.14399999998948615
+        },
+        {
+          "Point": 21,
+          "Row": 5,
+          "Column": 1,
+          "X": 379.372025,
+          "Y": 788.6002,
+          "D": -0.2249999999878421
+        },
+        {
+          "Point": 22,
+          "Row": 5,
+          "Column": 2,
+          "X": 439.171253,
+          "Y": 789.295402,
+          "D": -0.11699999998626834
+        },
+        {
+          "Point": 23,
+          "Row": 5,
+          "Column": 3,
+          "X": 499.100729,
+          "Y": 789.9271,
+          "D": -0.08099999998486739
+        },
+        {
+          "Point": 24,
+          "Row": 5,
+          "Column": 4,
+          "X": 559.030853,
+          "Y": 790.493998,
+          "D": -0.11699999998628142
+        },
+        {
+          "Point": 25,
+          "Row": 5,
+          "Column": 5,
+          "X": 618.832025,
+          "Y": 790.9948,
+          "D": -0.22499999998776632
+        },
+        {
+          "Point": 26,
+          "Row": 6,
+          "Column": 1,
+          "X": 378.770024,
+          "Y": 877.963216,
+          "D": -0.46799999998629815
+        },
+        {
+          "Point": 27,
+          "Row": 6,
+          "Column": 2,
+          "X": 438.42248,
+          "Y": 878.75416,
+          "D": -0.35999999998538607
+        },
+        {
+          "Point": 28,
+          "Row": 6,
+          "Column": 3,
+          "X": 498.205832,
+          "Y": 879.4168,
+          "D": -0.3239999999849104
+        },
+        {
+          "Point": 29,
+          "Row": 6,
+          "Column": 4,
+          "X": 557.99048,
+          "Y": 879.94984,
+          "D": -0.3599999999853561
+        },
+        {
+          "Point": 30,
+          "Row": 6,
+          "Column": 5,
+          "X": 617.646824,
+          "Y": 880.351984,
+          "D": -0.46799999998632424
+        },
+        {
+          "Point": 31,
+          "Row": 7,
+          "Column": 1,
+          "X": 378.371171,
+          "Y": 966.453376,
+          "D": -0.8729999999857202
+        },
+        {
+          "Point": 32,
+          "Row": 7,
+          "Column": 2,
+          "X": 437.779655,
+          "Y": 967.3390899999999,
+          "D": -0.7649999999852023
+        },
+        {
+          "Point": 33,
+          "Row": 7,
+          "Column": 3,
+          "X": 497.319683,
+          "Y": 968.0317,
+          "D": -0.7289999999849454
+        },
+        {
+          "Point": 34,
+          "Row": 7,
+          "Column": 4,
+          "X": 556.861655,
+          "Y": 968.52991,
+          "D": -0.7649999999851818
+        },
+        {
+          "Point": 35,
+          "Row": 7,
+          "Column": 5,
+          "X": 616.275971,
+          "Y": 968.832424,
+          "D": -0.8729999999857394
+        }
+      ],
+      "Top": {
+        "Length": 237.91669494263388,
+        "Angle": 0.5729386976834887,
+        "Distortion": -0.07263409565506941
+      },
+      "Bottom": {
+        "Length": 237.91669494263388,
+        "Angle": 0.5729386976834613,
+        "Distortion": -0.07263409565506945
+      },
+      "Left": {
+        "Length": 535.3125636209263,
+        "Angle": 0.5729386976834825,
+        "Distortion": -0.36771010925378284
+      },
+      "Right": {
+        "Length": 535.3125636209261,
+        "Angle": 0.5729386976834828,
+        "Distortion": -0.36771010925375897
+      }
+    },
+    "DistortionTestResults": {
+      "Distortion": {
+        "HorizontalTVDistortion": {
+          "Name": "HorizontalTVDistortion",
+          "TestValue": "-0.73005%",
+          "Value": -0.7300512738342928,
+          "LowLimit": 0.0,
+          "UpLimit": 2.1,
+          "Unit": null,
+          "TestResult": true
+        },
+        "VerticalTVDistortion": {
+          "Name": "VerticalTVDistortion",
+          "TestValue": "-0.14506%",
+          "Value": -0.14505746894865104,
+          "LowLimit": 0.0,
+          "UpLimit": 2.1,
+          "Unit": null,
+          "TestResult": true
+        },
+        "OpticDistortion": {
+          "Name": "OpticDistortion",
+          "TestValue": "-0.87300%",
+          "Value": -0.8729999999857394,
+          "LowLimit": 0.0,
+          "UpLimit": 0.0,
+          "Unit": null,
+          "TestResult": true
+        },
+        "DistortionTop": {
+          "Name": "DistortionTop",
+          "TestValue": "-0.07263%",
+          "Value": -0.07263409565506941,
+          "LowLimit": 0.0,
+          "UpLimit": 0.0,
+          "Unit": null,
+          "TestResult": true
+        },
+        "DistortionBottom": {
+          "Name": "DistortionBottom",
+          "TestValue": "-0.07263%",
+          "Value": -0.07263409565506945,
+          "LowLimit": 0.0,
+          "UpLimit": 0.0,
+          "Unit": null,
+          "TestResult": true
+        },
+        "DistortionLeft": {
+          "Name": "DistortionLeft",
+          "TestValue": "-0.36771%",
+          "Value": -0.36771010925378284,
+          "LowLimit": 0.0,
+          "UpLimit": 0.0,
+          "Unit": null,
+          "TestResult": true
+        },
+        "DistortionRight": {
+          "Name": "DistortionRight",
+          "TestValue": "-0.36771%",
+          "Value": -0.36771010925375897,
+          "LowLimit": 0.0,
+          "UpLimit": 0.0,
+          "Unit": null,
+          "TestResult": true
+        },
+        "KeystoneHoriz": {
+          "Name": "KeystoneHoriz",
+          "TestValue": "0.00000%",
+          "Value": 4.2474937241383973E-14,
+          "LowLimit": 0.0,
+          "UpLimit": 0.0,
+          "Unit": null,
+          "TestResult": true
+        },
+        "KeystoneVert": {
+          "Name": "KeystoneVert",
+          "TestValue": "0.00000%",
+          "Value": 0.0,
+          "LowLimit": 0.0,
+          "UpLimit": 0.0,
+          "Unit": null,
+          "TestResult": true
+        },
+        "MaximumTiltDegrees": {
+          "Name": "MaximumTiltDegrees",
+          "TestValue": "0.57294°",
+          "Value": 0.5729386976834887,
+          "LowLimit": 0.0,
+          "UpLimit": 0.0,
+          "Unit": "°",
+          "TestResult": true
+        },
+        "MaximumEdgeLengthDifferencePercent": {
+          "Name": "MaximumEdgeLengthDifferencePercent",
+          "TestValue": "0.00000%",
+          "Value": 4.2474937241383973E-14,
+          "LowLimit": 0.0,
+          "UpLimit": 0.0,
+          "Unit": "%",
+          "TestResult": true
+        },
+        "Points": [
+          {
+            "Point": 1,
+            "Row": 1,
+            "Column": 1,
+            "X": 383.724029,
+            "Y": 431.167576,
+            "D": -0.8729999999857202
+          },
+          {
+            "Point": 2,
+            "Row": 1,
+            "Column": 2,
+            "X": 443.138345,
+            "Y": 431.47008999999997,
+            "D": -0.7649999999851612
+          },
+          {
+            "Point": 3,
+            "Row": 1,
+            "Column": 3,
+            "X": 502.680317,
+            "Y": 431.9683,
+            "D": -0.7289999999849454
+          },
+          {
+            "Point": 4,
+            "Row": 1,
+            "Column": 4,
+            "X": 562.220345,
+            "Y": 432.66091000000006,
+            "D": -0.7649999999852023
+          },
+          {
+            "Point": 5,
+            "Row": 1,
+            "Column": 5,
+            "X": 621.628829,
+            "Y": 433.546624,
+            "D": -0.8729999999857394
+          },
+          {
+            "Point": 6,
+            "Row": 2,
+            "Column": 1,
+            "X": 382.353176,
+            "Y": 519.648016,
+            "D": -0.4679999999863374
+          },
+          {
+            "Point": 7,
+            "Row": 2,
+            "Column": 2,
+            "X": 442.00952,
+            "Y": 520.05016,
+            "D": -0.3599999999853711
+          },
+          {
+            "Point": 8,
+            "Row": 2,
+            "Column": 3,
+            "X": 501.794168,
+            "Y": 520.5832,
+            "D": -0.3239999999849104
+          },
+          {
+            "Point": 9,
+            "Row": 2,
+            "Column": 4,
+            "X": 561.57752,
+            "Y": 521.24584,
+            "D": -0.3599999999853711
+          },
+          {
+            "Point": 10,
+            "Row": 2,
+            "Column": 5,
+            "X": 621.229976,
+            "Y": 522.036784,
+            "D": -0.4679999999863244
+          },
+          {
+            "Point": 11,
+            "Row": 3,
+            "Column": 1,
+            "X": 381.167975,
+            "Y": 609.0052,
+            "D": -0.2249999999878042
+          },
+          {
+            "Point": 12,
+            "Row": 3,
+            "Column": 2,
+            "X": 440.969147,
+            "Y": 609.506002,
+            "D": -0.11699999998628142
+          },
+          {
+            "Point": 13,
+            "Row": 3,
+            "Column": 3,
+            "X": 500.899271,
+            "Y": 610.0729,
+            "D": -0.08099999998486739
+          },
+          {
+            "Point": 14,
+            "Row": 3,
+            "Column": 4,
+            "X": 560.828747,
+            "Y": 610.704598,
+            "D": -0.11699999998626834
+          },
+          {
+            "Point": 15,
+            "Row": 3,
+            "Column": 5,
+            "X": 620.627975,
+            "Y": 611.3998,
+            "D": -0.2249999999878421
+          },
+          {
+            "Point": 16,
+            "Row": 4,
+            "Column": 1,
+            "X": 380.1728,
+            "Y": 698.801728,
+            "D": -0.1439999999894388
+          },
+          {
+            "Point": 17,
+            "Row": 4,
+            "Column": 2,
+            "X": 440.0216,
+            "Y": 699.400216,
+            "D": -0.03599999998938425
+          },
+          {
+            "Point": 18,
+            "Row": 4,
+            "Column": 3,
+            "X": 500.0,
+            "Y": 700.0,
+            "D": 0.0
+          },
+          {
+            "Point": 19,
+            "Row": 4,
+            "Column": 4,
+            "X": 559.9784,
+            "Y": 700.599784,
+            "D": -0.03599999998947899
+          },
+          {
+            "Point": 20,
+            "Row": 4,
+            "Column": 5,
+            "X": 619.8272,
+            "Y": 701.198272,
+            "D": -0.14399999998948615
+          },
+          {
+            "Point": 21,
+            "Row": 5,
+            "Column": 1,
+            "X": 379.372025,
+            "Y": 788.6002,
+            "D": -0.2249999999878421
+          },
+          {
+            "Point": 22,
+            "Row": 5,
+            "Column": 2,
+            "X": 439.171253,
+            "Y": 789.295402,
+            "D": -0.11699999998626834
+          },
+          {
+            "Point": 23,
+            "Row": 5,
+            "Column": 3,
+            "X": 499.100729,
+            "Y": 789.9271,
+            "D": -0.08099999998486739
+          },
+          {
+            "Point": 24,
+            "Row": 5,
+            "Column": 4,
+            "X": 559.030853,
+            "Y": 790.493998,
+            "D": -0.11699999998628142
+          },
+          {
+            "Point": 25,
+            "Row": 5,
+            "Column": 5,
+            "X": 618.832025,
+            "Y": 790.9948,
+            "D": -0.22499999998776632
+          },
+          {
+            "Point": 26,
+            "Row": 6,
+            "Column": 1,
+            "X": 378.770024,
+            "Y": 877.963216,
+            "D": -0.46799999998629815
+          },
+          {
+            "Point": 27,
+            "Row": 6,
+            "Column": 2,
+            "X": 438.42248,
+            "Y": 878.75416,
+            "D": -0.35999999998538607
+          },
+          {
+            "Point": 28,
+            "Row": 6,
+            "Column": 3,
+            "X": 498.205832,
+            "Y": 879.4168,
+            "D": -0.3239999999849104
+          },
+          {
+            "Point": 29,
+            "Row": 6,
+            "Column": 4,
+            "X": 557.99048,
+            "Y": 879.94984,
+            "D": -0.3599999999853561
+          },
+          {
+            "Point": 30,
+            "Row": 6,
+            "Column": 5,
+            "X": 617.646824,
+            "Y": 880.351984,
+            "D": -0.46799999998632424
+          },
+          {
+            "Point": 31,
+            "Row": 7,
+            "Column": 1,
+            "X": 378.371171,
+            "Y": 966.453376,
+            "D": -0.8729999999857202
+          },
+          {
+            "Point": 32,
+            "Row": 7,
+            "Column": 2,
+            "X": 437.779655,
+            "Y": 967.3390899999999,
+            "D": -0.7649999999852023
+          },
+          {
+            "Point": 33,
+            "Row": 7,
+            "Column": 3,
+            "X": 497.319683,
+            "Y": 968.0317,
+            "D": -0.7289999999849454
+          },
+          {
+            "Point": 34,
+            "Row": 7,
+            "Column": 4,
+            "X": 556.861655,
+            "Y": 968.52991,
+            "D": -0.7649999999851818
+          },
+          {
+            "Point": 35,
+            "Row": 7,
+            "Column": 5,
+            "X": 616.275971,
+            "Y": 968.832424,
+            "D": -0.8729999999857394
+          }
+        ],
+        "Top": {
+          "Length": 237.91669494263388,
+          "Angle": 0.5729386976834887,
+          "Distortion": -0.07263409565506941
+        },
+        "Bottom": {
+          "Length": 237.91669494263388,
+          "Angle": 0.5729386976834613,
+          "Distortion": -0.07263409565506945
+        },
+        "Left": {
+          "Length": 535.3125636209263,
+          "Angle": 0.5729386976834825,
+          "Distortion": -0.36771010925378284
+        },
+        "Right": {
+          "Length": 535.3125636209261,
+          "Angle": 0.5729386976834828,
+          "Distortion": -0.36771010925375897
+        }
+      }
+    },
+    "TotalResult": true,
+    "Msg": "",
+    "TotalResultString": "Pass"
+  }
+}

@@ -46,6 +46,10 @@ namespace ProjectARVRPro
         [DisplayName("五点重影间距")]
         public Dictionary<string, LineGhostTestResult> LineGhostTestResults { get; set; } = new Dictionary<string, LineGhostTestResult>();
 
+        /// <summary>按画面输出方块拖尾的整体最大宽度和逐点四边宽度。</summary>
+        [DisplayName("方块拖尾宽度")]
+        public Dictionary<string, TrailingWidthTestResult> TrailingWidthTestResults { get; set; } = new Dictionary<string, TrailingWidthTestResult>();
+
         /// <summary>按配置名称输出的视场角测试结果。</summary>
         [DisplayName("视场角测试")]
         public Dictionary<string, FieldOfViewTestResult> FieldOfViewTestResults { get; set; } = new Dictionary<string, FieldOfViewTestResult>();
