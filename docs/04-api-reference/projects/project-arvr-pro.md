@@ -4,7 +4,7 @@ knowledge_type: "reference"
 status: "current"
 summary: "ARVRPro 项目入口、Socket 自动化、输出与历史结果查询；流程组、实例 Recipe 和 Demura 各有对应操作主题。"
 aliases: ["现场数据库离线查看", "打开现场数据", "打开资料文件夹", "ArvrOfflineDataSource", "ARVR 历史原图删了还能看结果吗", "保存结果图会不会重复画标记", "ProjectARVRPro", "ResultImageFileCandidates", "SavedSourceImageFileName", "SavedResultImageFileName", "结果统计", "平均单侧运行时间", "平均全批次运行时间", "统计日期记忆", "CycleTimeStatisticsWindow", "ARVR 项目", "算法实证", "同图算法比对"]
-code_paths: ["Projects/ProjectARVRPro/Offline/", "Projects/ProjectARVRPro/ARVRWindow.xaml", "Projects/ProjectARVRPro/TestResultViewWindow.xaml", "Projects/ProjectARVRPro/ThunderbirdSerialDebugWindow.xaml", "Projects/ProjectARVRPro/ARVRWindow.xaml.cs", "Projects/ProjectARVRPro/ArvrFlowBatchReceipt.cs", "Projects/ProjectARVRPro/FlowRuntimeEstimateCache.cs", "Projects/ProjectARVRPro/FlowRunningNodeTracker.cs", "Projects/ProjectARVRPro/ResultImagePresentation.cs", "Projects/ProjectARVRPro/ProjectARVRReuslt.cs", "Projects/ProjectARVRPro/ViewResultManager.cs", "Projects/ProjectARVRPro/Services/SocketControl.cs", "Projects/ProjectARVRPro/Services/SwitchGroupSocket.cs", "Projects/ProjectARVRPro/Services/RunAllSocket.cs", "Projects/ProjectARVRPro/Flow/ExternalImageSwitchNode.cs", "Projects/ProjectARVRPro/CycleTimeStatisticsWindow.xaml", "Projects/ProjectARVRPro/CycleTimeStatisticsWindow.xaml.cs", "Projects/ProjectARVRPro/ResultStatisticsTheme.xaml", "Projects/ProjectARVRPro/ResultStatistics.cs", "Projects/ProjectARVRPro/ResultTimeline.cs", "Projects/ProjectARVRPro/ProjectARVRProConfig.cs", "Projects/ProjectARVRPro/AlgorithmEvidence", "UI/ColorVision.ImageEditor/Algorithms/Evidence"]
+code_paths: ["Projects/ProjectARVRPro/Offline/", "Projects/ProjectARVRPro/ARVRWindow.xaml", "Projects/ProjectARVRPro/TestResultViewWindow.xaml", "Projects/ProjectARVRPro/ThunderbirdSerialDebugWindow.xaml", "Projects/ProjectARVRPro/ARVRWindow.xaml.cs", "Projects/ProjectARVRPro/ARVRWindow.StatusBar.cs", "Projects/ProjectARVRPro/ArvrFlowBatchReceipt.cs", "Projects/ProjectARVRPro/FlowRuntimeEstimateCache.cs", "Projects/ProjectARVRPro/FlowRunningNodeTracker.cs", "Projects/ProjectARVRPro/ResultImagePresentation.cs", "Projects/ProjectARVRPro/ResultImageUploadMenu.cs", "Projects/ProjectARVRPro/ProjectARVRReuslt.cs", "Projects/ProjectARVRPro/ViewResultManager.cs", "Projects/ProjectARVRPro/Services/SocketControl.cs", "Projects/ProjectARVRPro/Services/SwitchGroupSocket.cs", "Projects/ProjectARVRPro/Services/RunAllSocket.cs", "Projects/ProjectARVRPro/Flow/ExternalImageSwitchNode.cs", "Projects/ProjectARVRPro/CycleTimeStatisticsWindow.xaml", "Projects/ProjectARVRPro/CycleTimeStatisticsWindow.xaml.cs", "Projects/ProjectARVRPro/ResultStatisticsTheme.xaml", "Projects/ProjectARVRPro/ResultStatistics.cs", "Projects/ProjectARVRPro/ResultTimeline.cs", "Projects/ProjectARVRPro/ProjectARVRProConfig.cs", "Projects/ProjectARVRPro/AlgorithmEvidence", "UI/ColorVision.ImageEditor/Algorithms/Evidence"]
 related: ["projects.index","projects.arvr-pro-demo","projects.arvr-pro-protocol","projects.arvr-pro-processes","projects.arvr-pro-demura","projects.capabilities"]
 ---
 
@@ -29,7 +29,9 @@ related: ["projects.index","projects.arvr-pro-demo","projects.arvr-pro-protocol"
 | Demura 烧录失败 | [PG 连接、GECS 指令及烧录诊断](./project-arvr-pro-demura.md) |
 | 重启后配置丢失 | `%APPDATA%/ColorVision/Config/ProjectARVRProProcessGroups.json` 和 Recipe 配置；升级时核对旧共享文件迁移日志 |
 
-结果工具栏的“缓存管理”打开进程级总览，并标记当前窗口的截图缓存。可释放当前窗口或全部缓存，已保存文件与在用帧受保护。结果图片按数据库路径查缓存，命中时可直接加载，无需原文件仍在磁盘。 [缓存与图像读取](../engine-components/ColorVision.FileIO.md)
+状态栏右侧依次打开物理相机管理（需管理权限）、Socket 连接管理器、文件管理和图像保存目录。悬停 Socket 图标查看服务状态与监听地址，未启用时仍可进入管理器。宿主未提供文件管理时，文件夹图标打开结果输出目录。中间的图像摘要只跟随本窗口，点击可查看详情，有文件路径时可定位原图。
+
+结果工具栏的“缓存管理”显示进程缓存并标记本窗口的截图缓存。可释放当前窗口或全部缓存，已保存文件与在用帧受保护。结果图片按数据库路径命中缓存时无需原文件仍在磁盘。 [缓存与图像读取](../engine-components/ColorVision.FileIO.md)
 
 ## 项目边界和版本
 
@@ -162,6 +164,8 @@ W255 和 `LuminanceChromaticityTestResults[配置 Key]` 输出 `ColorUniformity`
 `ARVRWindow.xaml.cs` 负责实际加载、请求版本仲裁和 `RenderResultImage` / `ShowSavedResultImage` 分流。选中结果时先记录三个图片路径。每张候选图的存在性检查在后台执行，当前候选缺失或打开失败时才检查下一张。快速切换时，已取消的请求等正在执行的文件检查返回后即停止，随后处理当前选择。两个保存路径是 `ProjectARVRReuslt` 的可空列；`ViewResultManager` 通过现有 `CodeFirst.InitTables<ProjectARVRReuslt, ObjectiveTestResultRecord>()` 为旧库补列，不能要求用户删库或手工编辑 SQLite。旧磁盘 PNG 不会被自动扫描回填；只有实际成功导出的通道才更新对应路径。
 
 内置解析器复用当前批次已经读到的图像尺寸，需要时仍回查数据库兼容外部解析器和历史缺失值。查不到宽高仍可保存结果。实现见 `IProcessExecutionContext` 和 `ViewResultManager.Save`。
+
+在主窗口历史记录或本机 PG 明细上右键，选 **上传原图并分享（公开 24 小时）**。请先确认允许外发。悬停可核对路径，点击后只上传该行原图，原图缺失时使用无标记备用图。仅有标记图、缓存与磁盘版本不符或文件已变化时不上传。云盘忙时自动排队接续。完成后在云盘的文件所在行复制链接。离线资料窗口不提供此命令。
 
 在主窗口结果工具栏、右键菜单或本机 PG 明细打开“算法实证”。项目包需与宿主 Engine、FileIO、图像编辑器和云盘组件配套。现场资料只读窗口不开放该功能。历史图按照原图、无标记备用图的顺序读取，跳过缺图。也可拖入本地图像或用 Ctrl+O 多选。
 

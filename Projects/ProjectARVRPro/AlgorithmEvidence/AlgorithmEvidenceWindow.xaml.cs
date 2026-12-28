@@ -461,7 +461,6 @@ public partial class AlgorithmEvidenceWindow : Window
         _browse?.Cancel();
         _validation?.Cancel();
         if (_transfer != null) _transfer.PropertyChanged -= TransferChanged;
-        if (_uploading) _cloud?.Pause();
         EvidenceImage.EditorContext.DrawEditorContext.Zoombox.ContentMatrixChanged -= OverlayZoomChanged;
         EvidenceImage.ClearImageEventHandler -= ImageCleared;
         ClearResults();

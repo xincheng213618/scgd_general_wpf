@@ -1729,4 +1729,11 @@
   <data name="请先结束 ARVRPro 测试，保存并关闭流程编辑器。" xml:space="preserve"><value>请先结束 ARVRPro 测试，保存并关闭流程编辑器。</value></data>
   <data name="检测到旧流程文件，请先在 ARVRPro 中确认并保存流程组。" xml:space="preserve"><value>检测到旧流程文件，请先在 ARVRPro 中确认并保存流程组。</value></data>
   <data name="包内的前后处理和设备运行设置会整体替换。外部校正文件和 ColorVision.Local.db 需另迁。" xml:space="preserve"><value>包内的前后处理和设备运行设置会整体替换。外部校正文件和 ColorVision.Local.db 需另迁。</value></data>
+  <data name="在文件夹中显示原图" xml:space="preserve"><value>在文件夹中显示原图</value></data>
+  <data name="上传原图并分享（公开 24 小时）" xml:space="preserve"><value>上传原图并分享（公开 24 小时）</value></data>
+  <data name="上传原图失败：{0}" xml:space="preserve"><value>上传原图失败：{0}</value></data>
+  <data name="打开结果输出目录" xml:space="preserve"><value>打开结果输出目录</value></data>
+  <data name="打开图像保存目录" xml:space="preserve"><value>打开图像保存目录</value></data>
+  <data name="当前用户没有物理相机管理权限。" xml:space="preserve"><value>当前用户没有物理相机管理权限。</value></data>
+  <data name="目录不存在或无法访问。{0}{1}" xml:space="preserve"><value>目录不存在或无法访问。{0}{1}</value></data>
 </root>

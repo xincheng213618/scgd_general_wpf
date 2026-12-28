@@ -2051,7 +2051,9 @@ namespace ProjectARVRPro
             var contextMenu = new ContextMenu();
             contextMenu.Items.Add(new MenuItem { Command = ApplicationCommands.Copy, CommandTarget = detailGrid, Header = LocalizedText.Get("复制") });
             contextMenu.Items.Add(new Separator());
-            contextMenu.Items.Add(new MenuItem { Command = openFolderCommand, Header = "OpenFolderAndSelectFile" });
+            contextMenu.Items.Add(new MenuItem { Command = openFolderCommand, Header = LocalizedText.Get("在文件夹中显示原图") });
+            if (_offlineSource == null)
+                contextMenu.Items.Add(ResultImageUploadMenu.Create(detailGrid));
             contextMenu.Items.Add(new MenuItem { Command = batchHistoryCommand, Header = LocalizedText.Get("流程结果查询") });
             contextMenu.Items.Add(new MenuItem { Command = flowExecutionAnalysisCommand, Header = LocalizedText.Get("流程分析") });
             contextMenu.Items.Add(new MenuItem { Command = viewTestResultCommand, Header = LocalizedText.Get("查看测试结果") });

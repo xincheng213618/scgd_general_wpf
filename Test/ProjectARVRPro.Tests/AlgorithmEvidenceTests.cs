@@ -6,6 +6,7 @@ using ColorVision.ImageEditor.Algorithms.Evidence;
 using ProjectARVRPro.AlgorithmEvidence;
 using System.Globalization;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -160,6 +161,54 @@ public sealed class AlgorithmEvidenceTests
     }
 
     private static AlgorithmResult Success(string id) => new() { AlgorithmId = new AlgorithmId(id), Status = AlgorithmResultStatus.Succeeded };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HistoryShareUsesTheRightClickedRowEvenWhenSelectionChangesAndIgnoresAnnotatedImages(bool details)
+    {
+        WithSource(path =>
+        {
+            ProjectARVRReuslt row = new() { FileName = path + ".missing", SavedSourceImageFileName = path };
+            ProjectARVRReuslt other = new() { SavedResultImageFileName = path };
+            System.Windows.Controls.Primitives.Selector list = details ? new DataGrid { IsReadOnly = true } : new ListView();
+            list.ItemsSource = new[] { row, other };
+            list.SelectedItem = other;
+            var share = ResultImageUploadMenu.Create(list);
+            list.ContextMenu = new ContextMenu { Items = { share } };
+            var window = new System.Windows.Window
+            {
+                Content = list, Width = 500, Height = 300, ShowActivated = false, ShowInTaskbar = false, Opacity = 0
+            };
+
+            void OpenRow(int index)
+            {
+                var container = Assert.IsAssignableFrom<Control>(list.ItemContainerGenerator.ContainerFromIndex(index));
+                var opening = (ContextMenuEventArgs)RuntimeHelpers.GetUninitializedObject(typeof(ContextMenuEventArgs));
+                opening.RoutedEvent = ContextMenuService.ContextMenuOpeningEvent;
+                container.RaiseEvent(opening);
+            }
+
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                var enabled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                share.IsEnabledChanged += (_, _) => { if (share.IsEnabled) enabled.TrySetResult(); };
+                OpenRow(0);
+                list.SelectedItem = row;
+                Complete(enabled.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+                Assert.Contains(path, Assert.IsType<string>(share.ToolTip));
+                list.SelectedItem = other;
+                Assert.True(share.IsEnabled);
+                list.SelectedItem = row;
+                OpenRow(1);
+                Assert.False(share.IsEnabled);
+                Assert.DoesNotContain(path, Assert.IsType<string>(share.ToolTip));
+            }
+            finally { window.Close(); }
+        });
+    }
 
     [Fact]
     public void MemoryOnlyFrameShadowsAnOlderDiskFileAndKeepsItsReviewUntilReplaced()

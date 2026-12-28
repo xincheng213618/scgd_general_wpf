@@ -31,10 +31,13 @@ public partial class AlgorithmEvidenceWindow
 
     private void Queue_Click(object sender, RoutedEventArgs e) => QueueCurrentImage();
 
-    private void TransferChanged(object? sender, PropertyChangedEventArgs e)
+    private void TransferChanged(object? sender, PropertyChangedEventArgs e) => RefreshUploadStatus();
+
+    private void RefreshUploadStatus()
     {
         if (_closed || _transfer is not { } item) return;
         CopyLinkButton.Visibility = item.CanShare ? Visibility.Visible : Visibility.Collapsed;
+        PauseUploadButton.Visibility = _uploading && item.HasUploadProgress ? Visibility.Visible : Visibility.Collapsed;
         UploadProgress.Visibility = item.HasUploadProgress ? Visibility.Visible : Visibility.Collapsed;
         UploadProgress.Value = item.Progress;
         if (item.IsComplete)
@@ -66,10 +69,7 @@ public partial class AlgorithmEvidenceWindow
             // Also follow a queued file if the operator starts or resumes it from Cloud Drive.
             item.PropertyChanged += TransferChanged;
             UploadPanel.Visibility = Visibility.Visible;
-            UploadProgress.Visibility = CopyLinkButton.Visibility = Visibility.Collapsed;
-            UploadStatus.Text = _cloud.IsBusy
-                ? DisplayText.Format($"云盘忙，{item.DisplayName} 已在队列中。当前任务结束后可在云盘继续上传。")
-                : DisplayText.Format($"已在云盘队列中 · {item.DisplayName}") + $"  ·  {item.SizeText}";
+            RefreshUploadStatus();
             return true;
         }
         catch (Exception ex)
@@ -81,12 +81,10 @@ public partial class AlgorithmEvidenceWindow
 
     private async void UploadCurrentImage_Click(object sender, RoutedEventArgs e)
     {
-        if (!QueueCurrentImage() || _cloud is not { IsIdle: true } manager || _transfer is not { } item) return;
+        if (!QueueCurrentImage() || _cloud is not { } manager || _transfer is not { } item) return;
         _uploading = true;
         UpdateUploadActions();
-        PauseUploadButton.Visibility = Visibility.Visible;
         DismissUploadButton.Visibility = Visibility.Collapsed;
-        UploadStatus.Text = DisplayText.Format($"正在连接云盘 · {item.DisplayName}");
 
         try
         {
@@ -109,7 +107,7 @@ public partial class AlgorithmEvidenceWindow
 
     private void PauseUpload_Click(object sender, RoutedEventArgs e)
     {
-        if (_uploading) _cloud?.Pause();
+        if (_uploading && _transfer?.HasUploadProgress == true) _cloud?.Pause();
     }
 
     private void CopyLink_Click(object sender, RoutedEventArgs e)

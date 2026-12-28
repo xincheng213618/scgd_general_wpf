@@ -1735,4 +1735,11 @@ Source: {0}</value>
   <data name="请先结束 ARVRPro 测试，保存并关闭流程编辑器。" xml:space="preserve"><value>End ARVRPro tests, save your changes and close the flow editor.</value></data>
   <data name="检测到旧流程文件，请先在 ARVRPro 中确认并保存流程组。" xml:space="preserve"><value>Legacy flows found. Review and save them in ARVRPro first.</value></data>
   <data name="包内的前后处理和设备运行设置会整体替换。外部校正文件和 ColorVision.Local.db 需另迁。" xml:space="preserve"><value>Preprocessing, postprocessing and device settings in the backup replace their local counterparts. Transfer calibration files and ColorVision.Local.db separately.</value></data>
+  <data name="在文件夹中显示原图" xml:space="preserve"><value>Show original image in folder</value></data>
+  <data name="上传原图并分享（公开 24 小时）" xml:space="preserve"><value>Upload and share original image (public for 24 hours)</value></data>
+  <data name="上传原图失败：{0}" xml:space="preserve"><value>Could not upload the original image: {0}</value></data>
+  <data name="打开结果输出目录" xml:space="preserve"><value>Open results folder</value></data>
+  <data name="打开图像保存目录" xml:space="preserve"><value>Open image output folder</value></data>
+  <data name="当前用户没有物理相机管理权限。" xml:space="preserve"><value>You do not have permission to manage physical cameras.</value></data>
+  <data name="目录不存在或无法访问。{0}{1}" xml:space="preserve"><value>This folder does not exist or cannot be accessed.{0}{1}</value></data>
 </root>

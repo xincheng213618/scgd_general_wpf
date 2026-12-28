@@ -1749,4 +1749,11 @@
   <data name="请先结束 ARVRPro 测试，保存并关闭流程编辑器。" xml:space="preserve"><value>請先結束 ARVRPro 測試，儲存並關閉流程編輯器。</value></data>
   <data name="检测到旧流程文件，请先在 ARVRPro 中确认并保存流程组。" xml:space="preserve"><value>偵測到舊流程檔，請先在 ARVRPro 中確認並儲存流程群組。</value></data>
   <data name="包内的前后处理和设备运行设置会整体替换。外部校正文件和 ColorVision.Local.db 需另迁。" xml:space="preserve"><value>套件內的前後處理和裝置執行設定會整體取代本機設定。外部校正檔案和 ColorVision.Local.db 需另遷。</value></data>
+  <data name="在文件夹中显示原图" xml:space="preserve"><value>在資料夾中顯示原圖</value></data>
+  <data name="上传原图并分享（公开 24 小时）" xml:space="preserve"><value>上傳原圖並分享（公開 24 小時）</value></data>
+  <data name="上传原图失败：{0}" xml:space="preserve"><value>上傳原圖失敗：{0}</value></data>
+  <data name="打开结果输出目录" xml:space="preserve"><value>開啟結果輸出目錄</value></data>
+  <data name="打开图像保存目录" xml:space="preserve"><value>開啟影像儲存目錄</value></data>
+  <data name="当前用户没有物理相机管理权限。" xml:space="preserve"><value>目前使用者沒有管理實體相機的權限。</value></data>
+  <data name="目录不存在或无法访问。{0}{1}" xml:space="preserve"><value>目錄不存在或無法存取。{0}{1}</value></data>
 </root>
