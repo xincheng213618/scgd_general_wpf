@@ -1,6 +1,7 @@
 import base64
 import copy
 import http.client
+from hashlib import sha256
 import tempfile
 import threading
 import unittest
@@ -18,7 +19,8 @@ from transfer_files import (
     ANONYMOUS_TRANSFER_OWNER_TYPE,
     ANONYMOUS_TRANSFER_FILE_TTL_SECONDS,
     TransferFileError,
-    append_transfer_upload,
+    complete_transfer_upload,
+    put_transfer_part,
     create_or_resume_transfer_upload,
     delete_transfer_file,
     get_transfer_upload_session,
@@ -77,235 +79,171 @@ class TransferFileServiceTests(unittest.TestCase):
         self.assertEqual(shares["third.bin"], transfer_files.get_or_create_transfer_share(self.root, "third.bin").share_url)
         self.assertEqual(records, list_transfer_files(self.root))
 
-    def test_resumable_upload_continues_from_persisted_offset(self):
-        fingerprint = "a" * 64
-        session = create_or_resume_transfer_upload(
-            self.root,
-            "resume.bin",
-            10,
-            fingerprint,
-            owner_type="user",
-            owner_id="alice",
+    owner = {"owner_type": "user", "owner_id": "alice"}
+
+    def _put(self, session, number, data):
+        return put_transfer_part(
+            self.root, session.upload_id, number, BytesIO(data), sha256(data).hexdigest(),
+            owner_type=session.owner_type, owner_id=session.owner_id,
         )
 
-        first = append_transfer_upload(
-            self.root,
-            session.upload_id,
-            0,
-            BytesIO(b"abcd"),
-            owner_type="user",
-            owner_id="alice",
-        )
-        resumed = create_or_resume_transfer_upload(
-            self.root,
-            "resume.bin",
-            10,
-            fingerprint,
-            owner_type="user",
-            owner_id="alice",
-        )
-        completed = append_transfer_upload(
-            self.root,
-            resumed.upload_id,
-            resumed.offset,
-            BytesIO(b"efghij"),
-            owner_type="user",
-            owner_id="alice",
-        )
-
-        self.assertEqual(first.session.offset, 4)
+    def test_independent_parts_resume_without_treating_a_hole_as_complete(self):
+        first = b"a" * (1 << 20)
+        name, size = "resume.bin", len(first) + 4
+        session = create_or_resume_transfer_upload(self.root, name, size, "a" * 64, **self.owner)
+        self._put(session, 2, b"tail")
+        resumed = create_or_resume_transfer_upload(self.root, name, size, "a" * 64, **self.owner)
         self.assertEqual(resumed.upload_id, session.upload_id)
-        self.assertEqual(resumed.offset, 4)
-        self.assertTrue(completed.session.complete)
-        self.assertTrue(completed.session.share_url.startswith("/transfer/share/"))
-        self.assertEqual(completed.session.expires_at, 0)
-        self.assertEqual((self.root / "resume.bin").read_bytes(), b"abcdefghij")
+        self.assertEqual(resumed.parts, {2: sha256(b"tail").hexdigest()})
+        with self.assertRaises(TransferFileError) as error:
+            complete_transfer_upload(self.root, session.upload_id, **self.owner)
+        self.assertEqual(error.exception.status_code, 409)
+        self.assertFalse(list_transfer_files(self.root))
+        self._put(session, 1, first)
+        self.assertFalse((self.root / name).exists())
+        with self.assertRaises(TransferFileError) as error:
+            complete_transfer_upload(self.root, session.upload_id, sha256="0" * 64, **self.owner)
+        self.assertEqual(error.exception.status_code, 422)
+        self.assertFalse((self.root / name).exists())
+        digest = sha256(first + b"tail").hexdigest()
+        result = complete_transfer_upload(self.root, session.upload_id, sha256=digest, **self.owner)
+        self.assertEqual(result.session.sha256, digest)
+        self.assertTrue(result.newly_completed)
+        self.assertEqual(result.session.expires_at, 0)
+        self.assertEqual((self.root / name).read_bytes(), first + b"tail")
+        self.assertFalse(list((self.root / ".transfer_uploads").glob("*.part")))
 
-    def test_resumable_upload_rejects_wrong_offset_without_losing_progress(self):
-        session = create_or_resume_transfer_upload(
-            self.root,
-            "offset.bin",
-            8,
-            "b" * 64,
-            owner_type="user",
-            owner_id="alice",
-        )
-        append_transfer_upload(
-            self.root,
-            session.upload_id,
-            0,
-            BytesIO(b"abcd"),
-            owner_type="user",
-            owner_id="alice",
-        )
+    def test_absent_or_corrupt_staged_data_only_invalidates_that_part(self):
+        session = create_or_resume_transfer_upload(self.root, "check.bin", (1 << 20) + 4, "d" * 64, **self.owner)
+        self._put(session, 1, b"a" * (1 << 20))
+        self._put(session, 2, b"tail")
+        tail = self.root / ".transfer_uploads" / f"{session.upload_id}.2.part"
+        tail.unlink()
+        self.assertEqual(set(get_transfer_upload_session(self.root, session.upload_id, **self.owner).parts), {1})
+        self._put(session, 2, b"tail")
+        tail.write_bytes(b"oops")
+        with self.assertRaises(TransferFileError) as rejected:
+            complete_transfer_upload(self.root, session.upload_id, **self.owner)
+        self.assertEqual(rejected.exception.status_code, 409)
+        self.assertFalse((self.root / "check.bin").exists())
+        self.assertEqual(set(get_transfer_upload_session(self.root, session.upload_id, **self.owner).parts), {1})
+        self._put(session, 2, b"tail")
+        self.assertTrue(complete_transfer_upload(self.root, session.upload_id, **self.owner).session.complete)
 
-        with self.assertRaises(TransferFileError) as context:
-            append_transfer_upload(
-                self.root,
-                session.upload_id,
-                0,
-                BytesIO(b"efgh"),
-                owner_type="user",
-                owner_id="alice",
-            )
-
-        status = get_transfer_upload_session(
-            self.root,
-            session.upload_id,
-            owner_type="user",
-            owner_id="alice",
-        )
-        self.assertEqual(context.exception.status_code, 409)
-        self.assertEqual(status.offset, 4)
-
-    def test_resumable_upload_session_is_private_to_its_owner(self):
-        session = create_or_resume_transfer_upload(
-            self.root,
-            "private.bin",
-            4,
-            "c" * 64,
-            owner_type="user",
-            owner_id="alice",
-        )
-
-        with self.assertRaises(TransferFileError) as context:
-            get_transfer_upload_session(
-                self.root,
-                session.upload_id,
-                owner_type="user",
-                owner_id="bob",
-            )
-
-        self.assertEqual(context.exception.status_code, 404)
-
-    def test_interrupted_chunk_keeps_last_confirmed_offset_and_can_retry(self):
-        class InterruptedStream:
-            def __init__(self):
-                self.read_count = 0
-
-            def read(self, _size):
-                self.read_count += 1
-                if self.read_count == 1:
-                    return b"partial"
-                raise ConnectionError("client disconnected")
-
-        session = create_or_resume_transfer_upload(
-            self.root,
-            "interrupted.bin",
-            8,
-            "e" * 64,
-            owner_type="user",
-            owner_id="alice",
-        )
-
-        with self.assertRaises(TransferFileError) as interrupted:
-            append_transfer_upload(
-                self.root,
-                session.upload_id,
-                0,
-                InterruptedStream(),
-                owner_type="user",
-                owner_id="alice",
-            )
-
-        status = get_transfer_upload_session(
-            self.root,
-            session.upload_id,
-            owner_type="user",
-            owner_id="alice",
-        )
-        completed = append_transfer_upload(
-            self.root,
-            session.upload_id,
-            status.offset,
-            BytesIO(b"complete"),
-            owner_type="user",
-            owner_id="alice",
-        )
-        self.assertEqual(interrupted.exception.status_code, 500)
-        self.assertEqual(status.offset, 0)
-        self.assertTrue(completed.session.complete)
-        self.assertEqual((self.root / "interrupted.bin").read_bytes(), b"complete")
-
-    def test_resumable_upload_retry_advances_while_previous_body_is_blocked(self):
+    def test_interrupted_body_is_invisible_and_retry_can_overtake_a_stalled_request(self):
         reading = threading.Event()
-        allow_read = threading.Event()
+        release = threading.Event()
+
+        class InterruptedStream(BytesIO):
+            def read(self, size=-1):
+                if self.tell():
+                    raise ConnectionError("client disconnected")
+                return super().read(2)
 
         class BlockedStream(BytesIO):
             def read(self, size=-1):
                 reading.set()
-                if not allow_read.wait(timeout=10):
+                if not release.wait(timeout=10):
                     raise TimeoutError("test did not release the request body")
                 return super().read(size)
 
-        owner = {"owner_type": "user", "owner_id": "alice"}
-        session = create_or_resume_transfer_upload(self.root, "concurrent.bin", 8, "a" * 64, **owner)
+        session = create_or_resume_transfer_upload(self.root, "concurrent.bin", 4, "a" * 64, **self.owner)
+        digest = sha256(b"old!").hexdigest()
+        with self.assertRaises(TransferFileError) as interrupted:
+            put_transfer_part(self.root, session.upload_id, 1, InterruptedStream(b"old!"), digest, **self.owner)
+        self.assertEqual(interrupted.exception.status_code, 500)
+        self.assertFalse(get_transfer_upload_session(self.root, session.upload_id, **self.owner).parts)
         with ThreadPoolExecutor(max_workers=2) as pool:
             previous = pool.submit(
-                append_transfer_upload, self.root, session.upload_id, 0, BlockedStream(b"old!"), **owner
+                put_transfer_part, self.root, session.upload_id, 1, BlockedStream(b"old!"), digest, **self.owner
             )
             try:
                 self.assertTrue(reading.wait(timeout=5))
-                retry = pool.submit(
-                    append_transfer_upload, self.root, session.upload_id, 0, BytesIO(b"new!"), **owner
-                )
-                self.assertEqual(retry.result(timeout=5).session.offset, 4)
+                self.assertEqual(pool.submit(self._put, session, 1, b"new!").result(5), sha256(b"new!").hexdigest())
             finally:
-                allow_read.set()
-
+                release.set()
             with self.assertRaises(TransferFileError) as stale:
                 previous.result(timeout=5)
             self.assertEqual(stale.exception.status_code, 409)
-
-        completed = append_transfer_upload(self.root, session.upload_id, 4, BytesIO(b"tail"), **owner)
+        self._put(session, 1, b"new!")
+        completed = complete_transfer_upload(self.root, session.upload_id, **self.owner)
         self.assertTrue(completed.session.complete)
-        self.assertEqual((self.root / "concurrent.bin").read_bytes(), b"new!tail")
+        self.assertEqual((self.root / "concurrent.bin").read_bytes(), b"new!")
 
-    def test_staged_upload_chunk_preserves_size_limits(self):
-        owner = {"owner_type": "user", "owner_id": "alice"}
-        session = create_or_resume_transfer_upload(self.root, "bounded.bin", 8, "b" * 64, **owner)
-
-        with patch("transfer_files.TRANSFER_CHUNK_SIZE", 4):
-            for body, limit, status in ((b"", 8, 400), (b"oversized", 8, 413), (b"oversized", 12, 409)):
-                with self.subTest(status=status):
-                    with self.assertRaises(TransferFileError) as rejected:
-                        append_transfer_upload(
-                            self.root, session.upload_id, 0, BytesIO(body), max_chunk_size=limit, **owner
-                        )
-                    self.assertEqual(rejected.exception.status_code, status)
-                    self.assertEqual(get_transfer_upload_session(self.root, session.upload_id, **owner).offset, 0)
-
-            completed = append_transfer_upload(
-                self.root, session.upload_id, 0, BytesIO(b"complete"), max_chunk_size=8, **owner
-            )
-
-        self.assertTrue(completed.session.complete)
-        self.assertEqual((self.root / "bounded.bin").read_bytes(), b"complete")
+    def test_invalid_part_never_changes_the_manifest(self):
+        session = create_or_resume_transfer_upload(self.root, "bounded.bin", 4, "b" * 64, **self.owner)
+        for number, body, status in ((0, b"data", 400), (2, b"data", 400), (1, b"", 400),
+                                     (1, b"abc", 400), (1, b"long!", 413), (1, b"oops", 422)):
+            with self.subTest(number=number, body=body), self.assertRaises(TransferFileError) as rejected:
+                put_transfer_part(self.root, session.upload_id, number, BytesIO(body), sha256(b"data").hexdigest(), **self.owner)
+            self.assertEqual(rejected.exception.status_code, status)
+            self.assertFalse(get_transfer_upload_session(self.root, session.upload_id, **self.owner).parts)
+        self.assertFalse(list((self.root / ".transfer_uploads").glob("*.tmp")))
 
     def test_anonymous_upload_does_not_replace_file_created_during_upload(self):
-        session = create_or_resume_transfer_upload(
-            self.root,
-            "race.bin",
-            4,
-            "f" * 64,
-            owner_type=ANONYMOUS_TRANSFER_OWNER_TYPE,
-            owner_id="11111111-1111-4111-8111-111111111111",
-        )
+        owner = dict(owner_type=ANONYMOUS_TRANSFER_OWNER_TYPE, owner_id="11111111-1111-4111-8111-111111111111")
+        session = create_or_resume_transfer_upload(self.root, "race.bin", 4, "a" * 64, **owner)
+        self._put(session, 1, b"data")
         target = self.root / "race.bin"
-        target.write_bytes(b"original")
+        target.write_bytes(b"same")
+        with self.assertRaises(TransferFileError) as error:
+            complete_transfer_upload(self.root, session.upload_id, **owner)
+        self.assertEqual(error.exception.status_code, 409)
+        self.assertEqual(target.read_bytes(), b"same")
+        self.assertFalse(get_transfer_upload_session(self.root, session.upload_id, **owner).complete)
 
-        with self.assertRaises(TransferFileError) as context:
-            append_transfer_upload(
-                self.root,
-                session.upload_id,
-                0,
-                BytesIO(b"data"),
-                owner_type=ANONYMOUS_TRANSFER_OWNER_TYPE,
-                owner_id="11111111-1111-4111-8111-111111111111",
-            )
+    def test_publish_recovery_requires_a_verified_target_and_preserves_temporary_sharing(self):
+        owner = dict(owner_type=ANONYMOUS_TRANSFER_OWNER_TYPE, owner_id="11111111-1111-4111-8111-111111111111")
+        session = create_or_resume_transfer_upload(self.root, "crash.bin", 4, "b" * 64, **owner)
+        self._put(session, 1, b"data")
+        write = transfer_files._write_upload_session
 
-        self.assertEqual(context.exception.status_code, 409)
-        self.assertEqual(target.read_bytes(), b"original")
+        def fail_receipt(metadata, state):
+            if state.complete:
+                raise OSError("interrupted before saving receipt")
+            write(metadata, state)
+
+        with patch.object(transfer_files, "_write_upload_session", fail_receipt):
+            with self.assertRaises(TransferFileError):
+                complete_transfer_upload(self.root, session.upload_id, **owner)
+        listed = list_transfer_files(self.root)
+        self.assertTrue(listed[0].temporary)
+        target = self.root / "crash.bin"
+        self.assertEqual(target.read_bytes(), b"data")
+        target.write_bytes(b"oops")
+        with self.assertRaises(TransferFileError) as rejected:
+            complete_transfer_upload(self.root, session.upload_id, **owner)
+        self.assertEqual(rejected.exception.status_code, 409)
+        target.write_bytes(b"data")
+        recovered = complete_transfer_upload(self.root, session.upload_id, **owner).session
+        self.assertTrue(get_transfer_share(self.root, recovered.share_token).temporary)
+        self.assertEqual(listed[0].share_url, recovered.share_url)
+
+    def test_expiring_an_incomplete_session_removes_only_its_staging_files(self):
+        session = create_or_resume_transfer_upload(self.root, "abandoned.bin", 4, "d" * 64, **self.owner)
+        self._put(session, 1, b"data")
+        other = create_or_resume_transfer_upload(self.root, "fresh.bin", 4, "a" * 64, **self.owner)
+        future = session.updated_at + transfer_files.TRANSFER_UPLOAD_SESSION_TTL_SECONDS + 60
+        with patch("transfer_files.time.time", return_value=future):
+            self._put(other, 1, b"more")
+            create_or_resume_transfer_upload(self.root, "trigger.bin", 0, "c" * 64, **self.owner)
+        with self.assertRaises(TransferFileError) as expired:
+            get_transfer_upload_session(self.root, session.upload_id, **self.owner)
+        self.assertEqual(expired.exception.status_code, 404)
+        self.assertFalse(list((self.root / ".transfer_uploads").glob(session.upload_id + ".*")))
+        self.assertTrue(complete_transfer_upload(self.root, other.upload_id, **self.owner).session.complete)
+        self.assertEqual((self.root / other.filename).read_bytes(), b"more")
+
+    def test_zero_byte_completion_is_explicit_and_idempotent(self):
+        session = create_or_resume_transfer_upload(self.root, "empty.bin", 0, "e" * 64, **self.owner)
+        self.assertFalse(session.complete)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            jobs = [pool.submit(complete_transfer_upload, self.root, session.upload_id, **self.owner) for _ in range(2)]
+            receipts = [job.result(3) for job in jobs]
+        self.assertEqual(sum(r.newly_completed for r in receipts), 1)
+        self.assertEqual(receipts[0].session, receipts[1].session)
+        self.assertTrue(receipts[0].session.share_url)
+        self.assertEqual((self.root / "empty.bin").read_bytes(), b"")
 
     def test_expired_anonymous_share_is_hidden_without_deleting_file(self):
         session = create_or_resume_transfer_upload(
@@ -316,13 +254,9 @@ class TransferFileServiceTests(unittest.TestCase):
             owner_type=ANONYMOUS_TRANSFER_OWNER_TYPE,
             owner_id="11111111-1111-4111-8111-111111111111",
         )
-        completed = append_transfer_upload(
-            self.root,
-            session.upload_id,
-            0,
-            BytesIO(b"data"),
-            owner_type=ANONYMOUS_TRANSFER_OWNER_TYPE,
-            owner_id="11111111-1111-4111-8111-111111111111",
+        self._put(session, 1, b"data")
+        completed = complete_transfer_upload(
+            self.root, session.upload_id, owner_type=session.owner_type, owner_id=session.owner_id,
         ).session
         share = get_transfer_share(self.root, completed.share_token)
         list_transfer_files(self.root)
@@ -360,9 +294,8 @@ class TransferFileServiceTests(unittest.TestCase):
             self.assertEqual(context.exception.status_code, 409)
         # Cleaning old upload receipts must not resurrect the retained expired share.
         with patch("transfer_files.time.time", return_value=completed.expires_at + 1):
-            create_or_resume_transfer_upload(
-                self.root, "new.bin", 0, "2" * 64, owner_type="user", owner_id="alice",
-            )
+            empty = create_or_resume_transfer_upload(self.root, "new.bin", 0, "2" * 64, **self.owner)
+            complete_transfer_upload(self.root, empty.upload_id, **self.owner)
             self.assertEqual([item.name for item in list_transfer_files(self.root)], ["new.bin", "permanent.bin"])
             with self.assertRaises(TransferFileError) as context:
                 get_transfer_share(self.root, completed.share_token)
@@ -381,13 +314,9 @@ class TransferFileServiceTests(unittest.TestCase):
             owner_type=ANONYMOUS_TRANSFER_OWNER_TYPE,
             owner_id="11111111-1111-4111-8111-111111111111",
         )
-        completed = append_transfer_upload(
-            self.root,
-            session.upload_id,
-            0,
-            BytesIO(b"data"),
-            owner_type=ANONYMOUS_TRANSFER_OWNER_TYPE,
-            owner_id="11111111-1111-4111-8111-111111111111",
+        self._put(session, 1, b"data")
+        completed = complete_transfer_upload(
+            self.root, session.upload_id, owner_type=session.owner_type, owner_id=session.owner_id,
         ).session
 
         with patch("transfer_files.time.time", return_value=completed.expires_at + 1):
@@ -492,6 +421,40 @@ class TransferRouteTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 401)
 
+    def _put_part(self, url, number, data, headers):
+        return self.client.put(
+            f"{url}/parts/{number}", headers={**headers, "X-Part-SHA256": sha256(data).hexdigest()},
+            data=data, content_type="application/octet-stream",
+        )
+
+    def test_reverse_order_parts_and_duplicate_completion_publish_once(self):
+        marketplace_app.CONFIG["anonymous_transfer_upload_enabled"] = True
+        headers = self._anonymous_upload_headers()
+        first, middle, last = b"a" * (1 << 20), b"b" * (1 << 20), b"tail"
+        whole = first + middle + last
+        marketplace_app.CONFIG["anonymous_transfer_max_bytes"] = len(whole)
+        session = self.client.post("/api/transfer/uploads", headers=headers, json={
+            "filename": "parallel.bin", "total_size": len(whole), "fingerprint": "a" * 64,
+        }).get_json()
+        self.assertGreater(session["max_parallel_parts"], 1)
+        self.assertEqual(session["part_size"], len(first))
+        url = f"/api/transfer/uploads/{session['upload_id']}"
+        self.assertEqual(self._put_part(url, 3, last, headers).status_code, 200)
+        self.assertEqual(self._put_part(url, 2, middle, headers).status_code, 200)
+        self.assertEqual(self._put_part(url, 3, last, headers).get_json()["sha256"], sha256(last).hexdigest())
+        self.assertEqual(self._put_part(url, 3, b"bad!", headers).status_code, 409)
+        self.assertEqual(set(self.client.get(url, headers=headers).get_json()["parts"]), {"2", "3"})
+        self.assertEqual(self.client.post(url + "/complete", headers=headers, json={}).status_code, 409)
+        self.assertFalse((self.storage / "Transfer" / "parallel.bin").exists())
+        self.assertEqual(self._put_part(url, 1, first, headers).status_code, 200)
+        with patch("routes.transfer._write_audit") as audit:
+            receipts = [self.client.post(url + "/complete", headers=headers, json={}).get_json() for _ in range(2)]
+        self.assertEqual(len(audit.call_args_list), 1)
+        self.assertEqual(receipts[0], receipts[1])
+        self.assertTrue(receipts[0]["complete"])
+        self.assertEqual(receipts[0]["sha256"], sha256(whole).hexdigest())
+        self.assertEqual((self.storage / "Transfer" / "parallel.bin").read_bytes(), whole)
+
     def test_anonymous_user_can_resume_upload_but_cannot_browse_or_manage_files(self):
         marketplace_app.CONFIG["anonymous_transfer_upload_enabled"] = True
         headers = self._anonymous_upload_headers()
@@ -504,32 +467,22 @@ class TransferRouteTests(unittest.TestCase):
 
         created = self.client.post("/api/transfer/uploads", headers=headers, json=create_body)
         upload_id = created.get_json()["upload_id"]
-        first_chunk = self.client.patch(
-            f"/api/transfer/uploads/{upload_id}",
-            headers={**headers, "Upload-Offset": "0"},
-            data=b"half",
-            content_type="application/offset+octet-stream",
-        )
+        url = f"/api/transfer/uploads/{upload_id}"
+        first_part = self._put_part(url, 1, b"halfdone", headers)
         resumed = self.client.post("/api/transfer/uploads", headers=headers, json=create_body)
-        other_client = self.client.get(
-            f"/api/transfer/uploads/{upload_id}",
-            headers=self._anonymous_upload_headers("22222222-2222-4222-8222-222222222222"),
-        )
-        completed = self.client.patch(
-            f"/api/transfer/uploads/{upload_id}",
-            headers={**headers, "Upload-Offset": "4"},
-            data=b"done",
-            content_type="application/offset+octet-stream",
-        )
+        other = self._anonymous_upload_headers("22222222-2222-4222-8222-222222222222")
+        self.assertEqual(self.client.get(url, headers=other).status_code, 404)
+        self.assertEqual(self._put_part(url, 1, b"halfdone", other).status_code, 404)
+        self.assertEqual(self.client.post(url + "/complete", headers=other, json={}).status_code, 404)
+        completed = self.client.post(url + "/complete", headers=headers, json={})
 
         self.assertFalse(session_payload["authenticated"])
         self.assertTrue(session_payload["anonymous_transfer_upload_enabled"])
         self.assertEqual(session_payload["anonymous_transfer_max_bytes"], 8)
         self.assertEqual(created.status_code, 201)
-        self.assertEqual(first_chunk.get_json()["offset"], 4)
+        self.assertEqual(first_part.get_json()["part_number"], 1)
         self.assertEqual(resumed.get_json()["upload_id"], upload_id)
-        self.assertEqual(resumed.get_json()["offset"], 4)
-        self.assertEqual(other_client.status_code, 404)
+        self.assertEqual(resumed.get_json()["parts"], {"1": sha256(b"halfdone").hexdigest()})
         self.assertTrue(completed.get_json()["complete"])
         self.assertTrue(completed.get_json()["temporary"])
         self.assertTrue(completed.get_json()["share_url"].startswith("/transfer/share/"))
@@ -559,12 +512,9 @@ class TransferRouteTests(unittest.TestCase):
             headers=headers,
             json={"filename": "expires.bin", "total_size": 4, "fingerprint": "9" * 64},
         ).get_json()
-        completed = self.client.patch(
-            f"/api/transfer/uploads/{created['upload_id']}",
-            headers={**headers, "Upload-Offset": "0"},
-            data=b"data",
-            content_type="application/offset+octet-stream",
-        ).get_json()
+        url = f"/api/transfer/uploads/{created['upload_id']}"
+        self.assertEqual(self._put_part(url, 1, b"data", headers).status_code, 200)
+        completed = self.client.post(url + "/complete", headers=headers, json={}).get_json()
         share_token = completed["share_url"].rsplit("/", 1)[-1]
         expires_at = datetime.fromisoformat(completed["expires_at"]).timestamp()
 
@@ -714,27 +664,15 @@ class TransferRouteTests(unittest.TestCase):
             json=create_body,
         )
         upload_id = accepted_create.get_json()["upload_id"]
-        chunk_headers = {
-            **browser_headers,
-            "Upload-Offset": "0",
-            "Content-Type": "application/offset+octet-stream",
-        }
-        rejected_chunk = self.client.patch(
-            f"/api/transfer/uploads/{upload_id}",
-            headers=chunk_headers,
-            data=b"data",
-        )
-        accepted_chunk = self.client.patch(
-            f"/api/transfer/uploads/{upload_id}",
-            headers={**chunk_headers, "X-CSRF-Token": token},
-            data=b"data",
-        )
-
+        url = f"/api/transfer/uploads/{upload_id}"
+        verified = {**browser_headers, "X-CSRF-Token": token}
         self.assertEqual(rejected_create.status_code, 403)
         self.assertEqual(accepted_create.status_code, 201)
-        self.assertEqual(rejected_chunk.status_code, 403)
-        self.assertEqual(accepted_chunk.status_code, 200)
-        self.assertTrue(accepted_chunk.get_json()["complete"])
+        self.assertEqual(self._put_part(url, 1, b"data", browser_headers).status_code, 403)
+        self.assertEqual(self._put_part(url, 1, b"data", verified).status_code, 200)
+        self.assertEqual(self.client.post(url + "/complete", headers=browser_headers, json={}).status_code, 403)
+        completed = self.client.post(url + "/complete", headers=verified, json={})
+        self.assertTrue(completed.get_json()["complete"])
 
     def test_transfer_upload_download_list_and_delete_with_basic_auth(self):
         response = self.client.put(
@@ -763,59 +701,27 @@ class TransferRouteTests(unittest.TestCase):
         self.assertEqual(delete_response.status_code, 200)
         self.assertFalse(target.exists())
 
-    def test_resumable_transfer_api_persists_offset_and_completes(self):
-        create_response = self.client.post(
-            "/api/transfer/uploads",
-            headers=self._auth_headers(),
-            json={
-                "filename": "resumable.bin",
-                "total_size": 10,
-                "fingerprint": "d" * 64,
-            },
-        )
-        self.assertEqual(create_response.status_code, 201)
-        upload_id = create_response.get_json()["upload_id"]
-
-        first_chunk = self.client.patch(
-            f"/api/transfer/uploads/{upload_id}",
-            headers={**self._auth_headers(), "Upload-Offset": "0"},
-            data=b"abcd",
-            content_type="application/offset+octet-stream",
-        )
-        self.assertEqual(first_chunk.status_code, 200)
-        self.assertEqual(first_chunk.get_json()["offset"], 4)
-        self.assertFalse(first_chunk.get_json()["complete"])
-
-        status = self.client.get(
-            f"/api/transfer/uploads/{upload_id}",
-            headers=self._auth_headers(),
-        )
-        self.assertEqual(status.status_code, 200)
-        self.assertEqual(status.get_json()["offset"], 4)
-
-        resumed_create = self.client.post(
-            "/api/transfer/uploads",
-            headers=self._auth_headers(),
-            json={
-                "filename": "resumable.bin",
-                "total_size": 10,
-                "fingerprint": "d" * 64,
-            },
-        )
-        self.assertEqual(resumed_create.status_code, 200)
-        self.assertEqual(resumed_create.get_json()["upload_id"], upload_id)
-        self.assertEqual(resumed_create.get_json()["offset"], 4)
-
-        final_chunk = self.client.patch(
-            f"/api/transfer/uploads/{upload_id}",
-            headers={**self._auth_headers(), "Upload-Offset": "4"},
-            data=b"efghij",
-            content_type="application/offset+octet-stream",
-        )
-        self.assertEqual(final_chunk.status_code, 200)
-        self.assertTrue(final_chunk.get_json()["complete"])
-        self.assertEqual(final_chunk.get_json()["offset"], 10)
-        self.assertEqual((self.storage / "Transfer" / "resumable.bin").read_bytes(), b"abcdefghij")
+    def test_authorized_resume_replaces_target_only_after_explicit_verified_completion(self):
+        headers = self._auth_headers()
+        target = self.storage / "Transfer" / "resumable.bin"
+        target.parent.mkdir()
+        target.write_bytes(b"old")
+        body = {"filename": target.name, "total_size": 4, "fingerprint": "d" * 64}
+        created = self.client.post("/api/transfer/uploads", headers=headers, json=body)
+        self.assertEqual(created.status_code, 201)
+        upload_id = created.get_json()["upload_id"]
+        url = f"/api/transfer/uploads/{upload_id}"
+        self.assertEqual(self.client.put(url + "/parts/1", headers=headers, data=b"data").status_code, 400)
+        self.assertEqual(self._put_part(url, 1, b"data", headers).status_code, 200)
+        resumed = self.client.post("/api/transfer/uploads", headers=headers, json=body)
+        self.assertEqual(resumed.status_code, 200)
+        self.assertEqual(resumed.get_json()["upload_id"], upload_id)
+        self.assertEqual(resumed.get_json()["parts"], {"1": sha256(b"data").hexdigest()})
+        self.assertEqual(target.read_bytes(), b"old")
+        response = self.client.post(url + "/complete", headers=headers, json={"sha256": sha256(b"data").hexdigest()})
+        self.assertTrue(response.get_json()["replaced"])
+        self.assertFalse(response.get_json()["temporary"])
+        self.assertEqual(target.read_bytes(), b"data")
 
     def test_transfer_file_head_does_not_delete_the_file(self):
         target = transfer_root(self.storage, marketplace_app.CONFIG) / "head-check.bin"

@@ -1,40 +1,41 @@
 from __future__ import annotations
 
-import os
+import hashlib
 import json
+import os
 import re
-import shutil
 import threading
 import time
 from collections.abc import Iterator
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from tempfile import SpooledTemporaryFile
 from typing import IO, Any
 from urllib.parse import quote
 from uuid import uuid4
+from weakref import WeakValueDictionary
 
 DEFAULT_TRANSFER_UPLOAD_DIR = "Transfer"
 ANONYMOUS_TRANSFER_OWNER_TYPE = "anonymous_transfer"
 DEFAULT_ANONYMOUS_TRANSFER_MAX_BYTES = 2 * 1024 * 1024 * 1024
 TRANSFER_FILE_SCOPE = "file:transfer"
 TRANSFER_CHUNK_SIZE = 1024 * 1024
-TRANSFER_RESUME_CHUNK_SIZE = 8 * 1024 * 1024
-TRANSFER_RESUME_MAX_CHUNK_SIZE = 16 * 1024 * 1024
+TRANSFER_PART_SIZES = (1 << 20, 4 << 20, 8 << 20)
+TRANSFER_MAX_PART_SIZE = max(TRANSFER_PART_SIZES)
+TRANSFER_PARALLEL_PARTS = 4
 TRANSFER_UPLOAD_SESSION_DIR = ".transfer_uploads"
 TRANSFER_SHARE_DIR = ".transfer_shares"
 ANONYMOUS_TRANSFER_FILE_TTL_SECONDS = 24 * 60 * 60
 TRANSFER_UPLOAD_SESSION_TTL_SECONDS = 7 * 24 * 60 * 60
 TRANSFER_UPLOAD_COMPLETED_TTL_SECONDS = 24 * 60 * 60
-TRANSFER_UPLOAD_FINGERPRINT_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 TRANSFER_UPLOAD_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 TRANSFER_SHARE_TOKEN_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 
 _session_locks_guard = threading.Lock()
-_session_locks: dict[str, threading.Lock] = {}
+_session_locks: WeakValueDictionary[str, threading.RLock] = WeakValueDictionary()
 _session_create_lock = threading.Lock()
-_share_lock = threading.Lock()
+_share_lock = threading.RLock()
 
 
 class TransferFileError(Exception):
@@ -69,16 +70,27 @@ class TransferUploadSession:
     upload_id: str
     filename: str
     total_size: int
-    offset: int
+    part_size: int
     fingerprint: str
     owner_type: str
     owner_id: str
     created_at: float
     updated_at: float
+    parts: dict[int, str] = field(default_factory=dict)
+    sha256: str = ""
     complete: bool = False
     replaced: bool = False
     share_token: str = ""
     expires_at: float = 0.0
+
+    @property
+    def part_count(self) -> int:
+        return (self.total_size + self.part_size - 1) // self.part_size
+
+    def part_length(self, number: int) -> int:
+        if not 1 <= number <= self.part_count:
+            raise TransferFileError("Invalid upload part number", 400)
+        return min(self.part_size, self.total_size - (number - 1) * self.part_size)
 
     @property
     def download_url(self) -> str:
@@ -120,7 +132,7 @@ class TransferShareRecord:
 
 
 @dataclass(frozen=True)
-class TransferUploadAppendResult:
+class TransferCompletion:
     session: TransferUploadSession
     newly_completed: bool
 
@@ -419,23 +431,17 @@ def _validate_upload_id(upload_id: str) -> str:
     return value
 
 
-def _validate_upload_fingerprint(fingerprint: str) -> str:
-    value = (fingerprint or "").strip().lower()
-    if not TRANSFER_UPLOAD_FINGERPRINT_PATTERN.fullmatch(value):
-        raise TransferFileError("Invalid upload fingerprint", 400)
+def _validate_sha256(digest: str) -> str:
+    value = (digest or "").strip().lower()
+    if not SHA256_PATTERN.fullmatch(value):
+        raise TransferFileError("Invalid SHA-256 digest", 400)
     return value
 
 
 def _validate_upload_size(total_size: int) -> int:
-    if isinstance(total_size, bool):
+    if type(total_size) is not int or not 0 <= total_size <= 0x7FFF_FFFF_FFFF_FFFF:
         raise TransferFileError("Invalid upload size", 400)
-    try:
-        value = int(total_size)
-    except (TypeError, ValueError) as exc:
-        raise TransferFileError("Invalid upload size", 400) from exc
-    if value < 0 or value > 0x7FFF_FFFF_FFFF_FFFF:
-        raise TransferFileError("Invalid upload size", 400)
-    return value
+    return total_size
 
 
 def _upload_session_root(root: Path) -> Path:
@@ -451,32 +457,28 @@ def _upload_session_paths(root: Path, upload_id: str) -> tuple[Path, Path]:
     return session_root / f"{validated_id}.json", session_root / f"{validated_id}.part"
 
 
-def _session_to_payload(session: TransferUploadSession) -> dict[str, Any]:
-    return {
-        "upload_id": session.upload_id,
-        "filename": session.filename,
-        "total_size": session.total_size,
-        "offset": session.offset,
-        "fingerprint": session.fingerprint,
-        "owner_type": session.owner_type,
-        "owner_id": session.owner_id,
-        "created_at": session.created_at,
-        "updated_at": session.updated_at,
-        "complete": session.complete,
-        "replaced": session.replaced,
-        "share_token": session.share_token,
-        "expires_at": session.expires_at,
-    }
-
-
 def _session_from_payload(payload: dict[str, Any]) -> TransferUploadSession:
     upload_id = _validate_upload_id(str(payload.get("upload_id", "")))
     filename = validate_transfer_filename(str(payload.get("filename", "")))
     total_size = _validate_upload_size(payload.get("total_size", -1))
-    offset = _validate_upload_size(payload.get("offset", -1))
-    if offset > total_size:
-        raise TransferFileError("Invalid upload session offset", 500)
-    fingerprint = _validate_upload_fingerprint(str(payload.get("fingerprint", "")))
+    # A legacy contiguous offset is not proof of any complete multipart part.
+    if "part_size" not in payload:
+        raise TransferFileError("Upload session not found", 404)
+    part_size = payload["part_size"]
+    if type(part_size) is not int or part_size not in TRANSFER_PART_SIZES:
+        raise TransferFileError("Invalid upload part size", 500)
+    raw_parts = payload.get("parts")
+    if not isinstance(raw_parts, dict):
+        raise TransferFileError("Invalid upload manifest", 500)
+    parts = {}
+    for key, digest in raw_parts.items():
+        if not re.fullmatch(r"[1-9][0-9]{0,18}", key) or (int(key) - 1) * part_size >= total_size:
+            raise TransferFileError("Invalid upload part number", 500)
+        parts[int(key)] = _validate_sha256(str(digest))
+    sha256 = payload.get("sha256", "")
+    if sha256:
+        sha256 = _validate_sha256(str(sha256))
+    fingerprint = _validate_sha256(str(payload.get("fingerprint", "")))
     try:
         created_at = float(payload.get("created_at", 0))
         updated_at = float(payload.get("updated_at", 0))
@@ -491,7 +493,9 @@ def _session_from_payload(payload: dict[str, Any]) -> TransferUploadSession:
         upload_id=upload_id,
         filename=filename,
         total_size=total_size,
-        offset=offset,
+        part_size=part_size,
+        parts=parts,
+        sha256=sha256,
         fingerprint=fingerprint,
         owner_type=str(payload.get("owner_type", "") or "system"),
         owner_id=str(payload.get("owner_id", "") or "system"),
@@ -509,7 +513,7 @@ def _write_upload_session(metadata_path: Path, session: TransferUploadSession) -
     temp_path = metadata_path.with_name(f".{metadata_path.name}.{uuid4().hex}.tmp")
     try:
         with open(temp_path, "w", encoding="utf-8", newline="\n") as output:
-            json.dump(_session_to_payload(session), output, ensure_ascii=False, separators=(",", ":"))
+            json.dump(asdict(session), output, ensure_ascii=False, separators=(",", ":"))
             output.flush()
             os.fsync(output.fileno())
         os.replace(temp_path, metadata_path)
@@ -522,92 +526,60 @@ def _load_upload_session(metadata_path: Path) -> TransferUploadSession:
     try:
         with open(metadata_path, "r", encoding="utf-8") as source:
             payload = json.load(source)
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise TransferFileError("Upload session not found", 404) from exc
     if not isinstance(payload, dict):
         raise TransferFileError("Upload session not found", 404)
     return _session_from_payload(payload)
 
 
-def _get_session_lock(upload_id: str) -> threading.Lock:
+def _get_session_lock(upload_id: str) -> threading.RLock:
     with _session_locks_guard:
-        return _session_locks.setdefault(upload_id, threading.Lock())
+        return _session_locks.setdefault(upload_id, threading.RLock())
 
 
 def _owner_matches(session: TransferUploadSession, owner_type: str, owner_id: str) -> bool:
     return session.owner_type == (owner_type or "system") and session.owner_id == (owner_id or "system")
 
 
-def _reconcile_upload_session(
-    root: Path,
-    metadata_path: Path,
-    session: TransferUploadSession,
-) -> TransferUploadSession:
-    if session.complete:
-        target = resolve_transfer_file(root, session.filename)
-        if target.is_file() and not session.share_token:
-            expiry = session.expires_at
-            if session.owner_type == ANONYMOUS_TRANSFER_OWNER_TYPE and expiry <= 0:
-                expiry = session.updated_at + ANONYMOUS_TRANSFER_FILE_TTL_SECONDS
-            share = get_or_create_transfer_share(root, session.filename, expires_at=expiry)
-            session = replace(session, share_token=share.token, expires_at=share.expires_at)
-            _write_upload_session(metadata_path, session)
-        return session
-    _, part_path = _upload_session_paths(root, session.upload_id)
-    if part_path.is_file():
-        try:
-            committed_size = min(part_path.stat().st_size, session.offset, session.total_size)
-        except OSError:
-            return session
-        if committed_size != session.offset:
-            session = replace(session, offset=committed_size, updated_at=time.time())
-            _write_upload_session(metadata_path, session)
-        return session
-
-    target = resolve_transfer_file(root, session.filename)
-    if session.offset == session.total_size and target.is_file():
-        try:
-            if target.stat().st_size == session.total_size:
-                completed_at = time.time()
-                expiry = completed_at + ANONYMOUS_TRANSFER_FILE_TTL_SECONDS \
-                    if session.owner_type == ANONYMOUS_TRANSFER_OWNER_TYPE else 0.0
-                share = get_or_create_transfer_share(root, session.filename, expires_at=expiry)
-                session = replace(
-                    session,
-                    complete=True,
-                    updated_at=completed_at,
-                    share_token=share.token,
-                    expires_at=share.expires_at,
-                )
-                _write_upload_session(metadata_path, session)
-                return session
-        except OSError:
-            pass
-
-    if session.offset != 0:
-        session = replace(session, offset=0, updated_at=time.time())
-        _write_upload_session(metadata_path, session)
+def _owned_session(metadata: Path, owner_type: str, owner_id: str) -> TransferUploadSession:
+    session = _load_upload_session(metadata)
+    if session.upload_id != metadata.stem or not _owner_matches(session, owner_type, owner_id):
+        raise TransferFileError("Upload session not found", 404)
+    if session.expires_at > 0 and time.time() >= session.expires_at:
+        raise TransferFileError("分享已过期", 410)
     return session
 
 
+def _part_path(metadata: Path, number: int) -> Path:
+    return metadata.with_suffix(f".{number}.part")
+
+
+def _remove_upload_data(metadata: Path) -> None:
+    # Only UUID-addressed staging files. Never delete the published file or its share.
+    for path in metadata.parent.glob(f"{metadata.stem}.*"):
+        if path.suffix in {".part", ".tmp"}:
+            path.unlink(missing_ok=True)
+
+
 def _cleanup_upload_sessions(root: Path, *, now: float | None = None) -> None:
-    session_root = _upload_session_root(root)
-    if not session_root.is_dir():
-        return
     current_time = now if now is not None else time.time()
-    for metadata_path in session_root.glob("*.json"):
-        try:
-            session = _load_upload_session(metadata_path)
-        except TransferFileError:
+    for metadata in _upload_session_root(root).glob("*.json"):
+        if not TRANSFER_UPLOAD_ID_PATTERN.fullmatch(metadata.stem):
             continue
-        ttl = TRANSFER_UPLOAD_COMPLETED_TTL_SECONDS if session.complete else TRANSFER_UPLOAD_SESSION_TTL_SECONDS
-        if current_time - session.updated_at <= ttl:
-            continue
-        _, part_path = _upload_session_paths(root, session.upload_id)
         try:
-            metadata_path.unlink(missing_ok=True)
-            part_path.unlink(missing_ok=True)
-        except OSError:
+            # Also age out pre-multipart checkpoints without trying to resume them.
+            if current_time - metadata.stat().st_mtime <= TRANSFER_UPLOAD_COMPLETED_TTL_SECONDS:
+                continue
+            with _get_session_lock(metadata.stem):
+                payload = json.loads(metadata.read_text(encoding="utf-8"))
+                if not isinstance(payload, dict) or payload.get("upload_id") != metadata.stem:
+                    continue
+                ttl = TRANSFER_UPLOAD_COMPLETED_TTL_SECONDS if payload.get("complete") else TRANSFER_UPLOAD_SESSION_TTL_SECONDS
+                if current_time - float(payload["updated_at"]) > ttl:
+                    _remove_upload_data(metadata)
+                    metadata.unlink(missing_ok=True)
+        except (OSError, ValueError, KeyError, TypeError):
             continue
 
 
@@ -618,14 +590,23 @@ def get_transfer_upload_session(
     owner_type: str,
     owner_id: str,
 ) -> TransferUploadSession:
-    metadata_path, _ = _upload_session_paths(root, upload_id)
-    session = _load_upload_session(metadata_path)
-    if not _owner_matches(session, owner_type, owner_id):
-        raise TransferFileError("Upload session not found", 404)
-    session = _reconcile_upload_session(root, metadata_path, session)
-    if session.expires_at > 0 and time.time() >= session.expires_at:
-        raise TransferFileError("分享已过期", 410)
-    return session
+    metadata, _ = _upload_session_paths(root, upload_id)
+    with _get_session_lock(metadata.stem):
+        session = _owned_session(metadata, owner_type, owner_id)
+        if session.complete:
+            return session
+        # Missing/truncated files must be requested again, even after a service restart.
+        available = {}
+        for number, digest in session.parts.items():
+            try:
+                if _part_path(metadata, number).stat().st_size == session.part_length(number):
+                    available[number] = digest
+            except FileNotFoundError:
+                continue
+        if available != session.parts:
+            session = replace(session, parts=available)
+            _write_upload_session(metadata, session)
+        return session
 
 
 def create_or_resume_transfer_upload(
@@ -636,189 +617,229 @@ def create_or_resume_transfer_upload(
     *,
     owner_type: str,
     owner_id: str,
+    max_part_size: int = TRANSFER_MAX_PART_SIZE,
 ) -> TransferUploadSession:
     name = validate_transfer_filename(filename)
     size = _validate_upload_size(total_size)
-    validated_fingerprint = _validate_upload_fingerprint(fingerprint)
-    effective_owner_type = owner_type or "system"
-    effective_owner_id = owner_id or "system"
+    validated_fingerprint = _validate_sha256(fingerprint)
+    if type(max_part_size) is not int or max_part_size not in TRANSFER_PART_SIZES:
+        raise TransferFileError("Invalid maximum part size", 400)
+    # Once the session exists, the same number always denotes exactly the same byte range.
+    if size <= 32 * 1024 * 1024:
+        part_size = TRANSFER_PART_SIZES[0]
+    elif size <= 128 * 1024 * 1024:
+        part_size = min(max_part_size, TRANSFER_PART_SIZES[1])
+    else:
+        part_size = max_part_size
     root.mkdir(parents=True, exist_ok=True)
     target = resolve_transfer_file(root, name)
-    anonymous_upload = effective_owner_type == ANONYMOUS_TRANSFER_OWNER_TYPE
-    if anonymous_upload and target.exists():
+    if owner_type == ANONYMOUS_TRANSFER_OWNER_TYPE and target.exists():
         raise TransferFileError("同名文件已存在，请重命名后重试", 409)
     session_root = _upload_session_root(root)
     session_root.mkdir(parents=True, exist_ok=True)
-
     with _session_create_lock:
         _cleanup_upload_sessions(root)
-        for metadata_path in session_root.glob("*.json"):
+        for metadata in session_root.glob("*.json"):
             try:
-                existing = _load_upload_session(metadata_path)
+                existing = _load_upload_session(metadata)
             except TransferFileError:
                 continue
-            existing = _reconcile_upload_session(root, metadata_path, existing)
             if (
-                not existing.complete
-                and existing.filename == name
-                and existing.total_size == size
+                not existing.complete and existing.filename == name
+                and existing.total_size == size and existing.part_size <= max_part_size
                 and existing.fingerprint == validated_fingerprint
-                and _owner_matches(existing, effective_owner_type, effective_owner_id)
+                and _owner_matches(existing, owner_type, owner_id)
             ):
-                return existing
+                existing = get_transfer_upload_session(root, existing.upload_id, owner_type=owner_type, owner_id=owner_id)
+                if not existing.complete:
+                    return existing
 
-        upload_id = uuid4().hex
-        metadata_path, part_path = _upload_session_paths(root, upload_id)
         now = time.time()
         session = TransferUploadSession(
-            upload_id=upload_id,
+            upload_id=uuid4().hex,
             filename=name,
             total_size=size,
-            offset=0,
+            part_size=part_size,
             fingerprint=validated_fingerprint,
-            owner_type=effective_owner_type,
-            owner_id=effective_owner_id,
+            owner_type=owner_type or "system",
+            owner_id=owner_id or "system",
             created_at=now,
             updated_at=now,
         )
-        try:
-            with open(part_path, "xb"):
-                pass
-            _write_upload_session(metadata_path, session)
-        except Exception:
-            part_path.unlink(missing_ok=True)
-            metadata_path.unlink(missing_ok=True)
-            raise
-
-        if size == 0:
-            replaced = target.exists()
-            if anonymous_upload and replaced:
-                raise TransferFileError("同名文件已存在，请重命名后重试", 409)
-            try:
-                os.replace(part_path, target)
-            except OSError as exc:
-                raise TransferFileError(f"Upload failed: {exc}", 500) from exc
-            completed_at = time.time()
-            expiry = completed_at + ANONYMOUS_TRANSFER_FILE_TTL_SECONDS if anonymous_upload else 0.0
-            share = get_or_create_transfer_share(root, name, expires_at=expiry)
-            session = replace(
-                session,
-                complete=True,
-                replaced=replaced,
-                updated_at=completed_at,
-                share_token=share.token,
-                expires_at=share.expires_at,
-            )
-            _write_upload_session(metadata_path, session)
+        _write_upload_session(_upload_session_paths(root, session.upload_id)[0], session)
         return session
 
 
-def append_transfer_upload(
+def put_transfer_part(
     root: Path,
     upload_id: str,
-    offset: int,
+    number: int,
     stream: IO[bytes],
+    digest: str,
     *,
     owner_type: str,
     owner_id: str,
-    max_chunk_size: int = TRANSFER_RESUME_MAX_CHUNK_SIZE,
-) -> TransferUploadAppendResult:
-    validated_id = _validate_upload_id(upload_id)
-    requested_offset = _validate_upload_size(offset)
-    lock = _get_session_lock(validated_id)
-
-    def load_session() -> TransferUploadSession:
-        session = get_transfer_upload_session(
-            root,
-            validated_id,
-            owner_type=owner_type,
-            owner_id=owner_id,
-        )
-        if not session.complete and requested_offset != session.offset:
-            raise TransferFileError(f"Upload offset mismatch; expected {session.offset}", 409)
-        return session
-
+) -> str:
+    metadata, _ = _upload_session_paths(root, upload_id)
+    expected = _validate_sha256(digest)
+    lock = _get_session_lock(metadata.stem)
     with lock:
-        session = load_session()
-        if session.complete:
-            return TransferUploadAppendResult(session=session, newly_completed=False)
+        session = _owned_session(metadata, owner_type, owner_id)
+        length = session.part_length(number)
 
+    # Receive outside the lock, on the destination volume. A slow or abandoned
+    # request cannot block another part, a status query or a retry of itself.
+    staged = metadata.with_suffix(f".{uuid4().hex}.tmp")
     try:
-        # Read from the client before taking the write lock so a stalled body cannot block a retry.
-        with SpooledTemporaryFile(max_size=TRANSFER_CHUNK_SIZE, mode="w+b") as staged:
-            size = _stage_transfer_chunk(stream, staged, max_chunk_size, session.total_size - session.offset)
-            with lock:
-                session = load_session()
-                if session.complete:
-                    return TransferUploadAppendResult(session=session, newly_completed=False)
-                if size > session.total_size - session.offset:
-                    raise TransferFileError("Upload exceeds declared file size", 409)
-                return _commit_transfer_chunk(root, session, staged, size)
+        checksum = hashlib.sha256()
+        remaining = length
+        with staged.open("xb") as output:
+            while chunk := stream.read(min(TRANSFER_CHUNK_SIZE, remaining + 1)):
+                if len(chunk) > remaining:
+                    raise TransferFileError("Upload part is too large", 413)
+                remaining -= len(chunk)
+                checksum.update(chunk)
+                output.write(chunk)
+            if remaining:
+                raise TransferFileError("Incomplete upload part", 400)
+            if checksum.hexdigest() != expected:
+                raise TransferFileError("Upload part checksum mismatch", 422)
+            output.flush()
+            os.fsync(output.fileno())
+
+        with lock:
+            session = _owned_session(metadata, owner_type, owner_id)
+            previous = session.parts.get(number)
+            if previous is not None:
+                if previous != expected:
+                    raise TransferFileError("Upload part already has different content", 409)
+                return previous
+            if session.complete:
+                raise TransferFileError("Upload already completed", 409)
+            os.replace(staged, _part_path(metadata, number))
+            updated = replace(session, parts={**session.parts, number: expected}, updated_at=time.time())
+            _write_upload_session(metadata, updated)
+            return expected
     except OSError as exc:
         raise TransferFileError(f"Upload failed: {exc}", 500) from exc
+    finally:
+        staged.unlink(missing_ok=True)
 
 
-def _stage_transfer_chunk(stream: IO[bytes], staged: IO[bytes], max_chunk_size: int, remaining: int) -> int:
-    size = 0
-    while chunk := stream.read(TRANSFER_CHUNK_SIZE):
-        size += len(chunk)
-        if size > max_chunk_size:
-            raise TransferFileError("Upload chunk is too large", 413)
-        if size > remaining:
-            raise TransferFileError("Upload exceeds declared file size", 409)
-        staged.write(chunk)
-    if size == 0 and remaining > 0:
-        raise TransferFileError("Upload chunk is empty", 400)
-    staged.seek(0)
-    return size
-
-
-def _commit_transfer_chunk(
-    root: Path,
-    session: TransferUploadSession,
-    staged: IO[bytes],
-    size: int,
-) -> TransferUploadAppendResult:
-    metadata_path, part_path = _upload_session_paths(root, session.upload_id)
-    if not part_path.exists():
-        if session.offset != 0:
-            raise TransferFileError("Upload session data is missing", 409)
-        part_path.touch()
-
-    with open(part_path, "r+b") as output:
-        output.truncate(session.offset)
-        output.seek(session.offset)
-        shutil.copyfileobj(staged, output, TRANSFER_CHUNK_SIZE)
+def _assemble_upload(metadata: Path, assembled: Path, session: TransferUploadSession) -> str:
+    if len(session.parts) != session.part_count:
+        raise TransferFileError("Upload has missing parts", 409)
+    checksum = hashlib.sha256()
+    damaged = set()
+    with assembled.open("wb") as output:
+        for number in range(1, session.part_count + 1):
+            part = _part_path(metadata, number)
+            try:
+                with part.open("rb") as source:
+                    data = source.read(session.part_length(number) + 1)
+            except FileNotFoundError:
+                data = b""
+            if len(data) != session.part_length(number) or hashlib.sha256(data).hexdigest() != session.parts[number]:
+                damaged.add(number)
+            if not damaged:
+                checksum.update(data)
+                output.write(data)
+        if damaged:
+            valid = {n: digest for n, digest in session.parts.items() if n not in damaged}
+            _write_upload_session(metadata, replace(session, parts=valid))
+            raise TransferFileError("Upload has damaged parts", 409)
         output.flush()
         os.fsync(output.fileno())
+    return checksum.hexdigest()
 
-    new_offset = session.offset + size
-    updated = replace(session, offset=new_offset, updated_at=time.time())
-    if new_offset < session.total_size:
-        _write_upload_session(metadata_path, updated)
-        return TransferUploadAppendResult(session=updated, newly_completed=False)
 
-    target = resolve_transfer_file(root, session.filename)
-    replaced = target.exists()
-    if session.owner_type == ANONYMOUS_TRANSFER_OWNER_TYPE and replaced:
-        _write_upload_session(metadata_path, updated)
+def _publish_anonymous_file(root: Path, assembled: Path, target: Path, expiry: float) -> TransferShare:
+    # The caller holds the share lock. A directory listing after a crash must
+    # never see an anonymous file without its expiry and create a permanent link.
+    if target.exists():
         raise TransferFileError("同名文件已存在，请重命名后重试", 409)
-    _write_upload_session(metadata_path, updated)
-    os.replace(part_path, target)
-    completed_at = time.time()
-    expiry = completed_at + ANONYMOUS_TRANSFER_FILE_TTL_SECONDS \
-        if session.owner_type == ANONYMOUS_TRANSFER_OWNER_TYPE else 0.0
-    share = get_or_create_transfer_share(root, session.filename, expires_at=expiry)
-    completed = replace(
-        updated,
-        complete=True,
-        replaced=replaced,
-        updated_at=completed_at,
-        share_token=share.token,
-        expires_at=share.expires_at,
-    )
-    _write_upload_session(metadata_path, completed)
-    return TransferUploadAppendResult(session=completed, newly_completed=True)
+    existing = _find_transfer_share(root, target.name)
+    share = existing or _create_transfer_share(root, target.name, expires_at=expiry)
+    try:
+        if os.name == "nt":
+            os.rename(assembled, target)  # Windows fails if the destination exists.
+        else:
+            os.link(assembled, target)
+    except OSError:
+        if existing is None:
+            _share_path(root, share.token).unlink(missing_ok=True)
+        raise
+    if os.name != "nt":
+        assembled.unlink()
+    return share
+
+
+def complete_transfer_upload(
+    root: Path,
+    upload_id: str,
+    *,
+    owner_type: str,
+    owner_id: str,
+    sha256: str = "",
+) -> TransferCompletion:
+    metadata, assembled = _upload_session_paths(root, upload_id)
+    expected = _validate_sha256(sha256) if sha256 else ""
+    with _get_session_lock(metadata.stem):
+        session = _owned_session(metadata, owner_type, owner_id)
+        if session.sha256 and expected and session.sha256 != expected:
+            raise TransferFileError("Upload checksum mismatch", 422)
+        if session.complete:
+            return TransferCompletion(session, newly_completed=False)
+
+        target = resolve_transfer_file(root, session.filename)
+        anonymous = session.owner_type == ANONYMOUS_TRANSFER_OWNER_TYPE
+        try:
+            # Recover an atomic rename followed by a crash before saving the receipt.
+            # Never infer completion from file size or from a pre-existing namesake.
+            published = bool(session.sha256 and not assembled.exists() and target.is_file())
+            if published:
+                checksum = hashlib.sha256()
+                with target.open("rb") as source:
+                    while chunk := source.read(TRANSFER_CHUNK_SIZE):
+                        checksum.update(chunk)
+                if checksum.hexdigest() != session.sha256:
+                    raise TransferFileError("Published upload has changed", 409)
+            else:
+                if anonymous and target.exists():
+                    raise TransferFileError("同名文件已存在，请重命名后重试", 409)
+                try:
+                    digest = _assemble_upload(metadata, assembled, session)
+                    if expected and digest != expected:
+                        raise TransferFileError("Upload checksum mismatch", 422)
+                except Exception:
+                    assembled.unlink(missing_ok=True)
+                    raise
+                now = time.time()
+                session = replace(
+                    session, sha256=digest, updated_at=now, replaced=target.exists(),
+                    expires_at=now + ANONYMOUS_TRANSFER_FILE_TTL_SECONDS if anonymous else 0.0,
+                )
+                _write_upload_session(metadata, session)
+
+            with _share_lock:
+                if anonymous and not published:
+                    share = _publish_anonymous_file(root, assembled, target, session.expires_at)
+                else:
+                    if not published:
+                        os.replace(assembled, target)
+                    share = get_or_create_transfer_share(root, session.filename, expires_at=session.expires_at)
+                session = replace(session, complete=True, share_token=share.token, expires_at=share.expires_at)
+                _write_upload_session(metadata, session)
+        except FileExistsError as exc:
+            raise TransferFileError("同名文件已存在，请重命名后重试", 409) from exc
+        except OSError as exc:
+            raise TransferFileError(f"Upload failed: {exc}", 500) from exc
+        try:
+            _remove_upload_data(metadata)
+        except OSError:
+            # The receipt is durable. Cleanup of a busy temporary file can wait for expiry.
+            pass
+        return TransferCompletion(session, newly_completed=True)
 
 
 def stream_transfer_upload(

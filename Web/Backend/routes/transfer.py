@@ -26,11 +26,12 @@ from services.artifact_delivery import ArtifactDeliveryService, ArtifactDownload
 from transfer_files import (
     ANONYMOUS_TRANSFER_OWNER_TYPE,
     TRANSFER_FILE_SCOPE,
-    TRANSFER_RESUME_CHUNK_SIZE,
-    TRANSFER_RESUME_MAX_CHUNK_SIZE,
+    TRANSFER_MAX_PART_SIZE,
+    TRANSFER_PARALLEL_PARTS,
     TransferFileError,
     TransferUploadSession,
-    append_transfer_upload,
+    complete_transfer_upload,
+    put_transfer_part,
     create_or_resume_transfer_upload,
     delete_transfer_file,
     get_or_create_transfer_share,
@@ -170,14 +171,16 @@ def _upload_session_payload(session: TransferUploadSession) -> dict[str, Any]:
         "upload_id": session.upload_id,
         "name": session.filename,
         "total_size": session.total_size,
-        "offset": session.offset,
+        "part_size": session.part_size,
+        "max_parallel_parts": TRANSFER_PARALLEL_PARTS,
+        "parts": session.parts,
+        "sha256": session.sha256 if session.complete else "",
         "complete": session.complete,
         "replaced": session.replaced,
         "download_url": session.download_url,
         "share_url": session.share_url,
         "expires_at": expires_at,
         "temporary": session.expires_at > 0,
-        "chunk_size": TRANSFER_RESUME_CHUNK_SIZE,
     }
 
 
@@ -212,7 +215,7 @@ def api_create_transfer_upload():
     if owner[0] == ANONYMOUS_TRANSFER_OWNER_TYPE:
         try:
             declared_size = int(payload.get("total_size", -1))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             declared_size = -1
         if declared_size > get_anonymous_transfer_max_bytes(_get_ctx().config_getter()):
             return _json_error("Anonymous upload exceeds the configured file size limit", 413)
@@ -224,54 +227,57 @@ def api_create_transfer_upload():
             str(payload.get("fingerprint", "")),
             owner_type=owner[0],
             owner_id=owner[1],
+            max_part_size=payload.get("max_part_size", TRANSFER_MAX_PART_SIZE),
         )
-        if session.complete and session.total_size == 0:
-            _write_audit(
-                "transfer_upload",
-                target_id=session.filename,
-                detail=f"bytes=0 replaced={session.replaced} resumable=true",
-                actor_type=owner[0],
-                actor_id=owner[1],
-            )
-        return jsonify(_upload_session_payload(session)), 200 if session.offset > 0 or session.complete else 201
+        return jsonify(_upload_session_payload(session)), 200 if session.parts else 201
     except TransferFileError as exc:
         return _json_error(exc.message, exc.status_code)
 
 
-@transfer_routes.route("/api/transfer/uploads/<upload_id>", methods=["GET", "PATCH"])
+@transfer_routes.get("/api/transfer/uploads/<upload_id>")
 def api_transfer_upload_session(upload_id: str):
     owner, auth_result = _resumable_upload_owner()
     if auth_result is not None or owner is None:
         return auth_result
-
-    root = _root()
     try:
-        if request.method == "GET":
-            session = get_transfer_upload_session(
-                root,
-                upload_id,
-                owner_type=owner[0],
-                owner_id=owner[1],
-            )
-            return jsonify(_upload_session_payload(session))
+        session = get_transfer_upload_session(_root(), upload_id, owner_type=owner[0], owner_id=owner[1])
+        return jsonify(_upload_session_payload(session))
+    except TransferFileError as exc:
+        return _json_error(exc.message, exc.status_code)
 
-        raw_offset = request.headers.get("Upload-Offset", "")
-        try:
-            offset = int(raw_offset)
-        except (TypeError, ValueError):
-            return _json_error("Upload-Offset header is required", 400)
-        if request.content_length is not None and request.content_length > TRANSFER_RESUME_MAX_CHUNK_SIZE:
-            return _json_error("Upload chunk is too large", 413)
-        result = append_transfer_upload(
-            root,
-            upload_id,
-            offset,
-            get_input_stream(request.environ),
-            owner_type=owner[0],
-            owner_id=owner[1],
+
+@transfer_routes.put("/api/transfer/uploads/<upload_id>/parts/<int:number>")
+def api_transfer_upload_part(upload_id: str, number: int):
+    owner, auth_result = _resumable_upload_owner()
+    if auth_result is not None or owner is None:
+        return auth_result
+    if request.content_length is not None and request.content_length > TRANSFER_MAX_PART_SIZE:
+        return _json_error("Upload part is too large", 413)
+    try:
+        digest = put_transfer_part(
+            _root(), upload_id, number, get_input_stream(request.environ),
+            request.headers.get("X-Part-SHA256", ""), owner_type=owner[0], owner_id=owner[1],
         )
+        return jsonify({"part_number": number, "sha256": digest})
+    except TransferFileError as exc:
+        return _json_error(exc.message, exc.status_code)
+
+
+@transfer_routes.post("/api/transfer/uploads/<upload_id>/complete")
+def api_complete_transfer_upload(upload_id: str):
+    owner, auth_result = _resumable_upload_owner()
+    if auth_result is not None or owner is None:
+        return auth_result
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return _json_error("JSON request body is required", 400)
+    try:
+        result = complete_transfer_upload(
+            _root(), upload_id, owner_type=owner[0], owner_id=owner[1],
+            sha256=str(payload.get("sha256", "")),
+        )
+        session = result.session
         if result.newly_completed:
-            session = result.session
             _write_audit(
                 "transfer_upload",
                 target_id=session.filename,
@@ -279,7 +285,7 @@ def api_transfer_upload_session(upload_id: str):
                 actor_type=owner[0],
                 actor_id=owner[1],
             )
-        return jsonify(_upload_session_payload(result.session))
+        return jsonify(_upload_session_payload(session))
     except TransferFileError as exc:
         return _json_error(exc.message, exc.status_code)
 

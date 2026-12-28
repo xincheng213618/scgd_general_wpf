@@ -18,7 +18,9 @@ PERFORMANCE_SAMPLE_LIMIT = 20
 def request_category(path: str, *, method: str = "GET", attachment: bool = False) -> str:
     """Separate file delivery from page/API work, including failed transfers."""
     transfer_file = path.startswith("/api/transfer/files/") and method in {"GET", "HEAD", "PUT", "POST"}
-    transfer_chunk = path.startswith("/api/transfer/uploads/") and method == "PATCH"
+    transfer_chunk = path.startswith("/api/transfer/uploads/") and (
+        (method == "PUT" and "/parts/" in path) or (method == "POST" and path.endswith("/complete"))
+    )
     if (attachment or transfer_file or transfer_chunk or (path == "/api/feedback/uploads" and method == "PUT")
             or path.startswith(("/upload/", "/download/", "/api/packages/"))
             or path.endswith("/download") or "/attachments/" in path):

@@ -73,7 +73,7 @@ function queueItemMeta(item: UploadQueueItem, anonymousUpload: boolean) {
       ? formatRemainingTime((item.file.size - item.loaded) / item.bytesPerSecond)
       : '估算剩余时间'
     const stage = item.percent >= 100 ? '服务器确认中' : `${speed} · 剩余 ${remaining}`
-    const resume = item.resumedFrom ? ` · 已从 ${humanSize(item.resumedFrom)} 续传` : ''
+    const resume = item.resumedFrom ? ` · 已复用 ${humanSize(item.resumedFrom)}` : ''
     return `${humanSize(item.loaded)} / ${humanSize(item.file.size)} · ${stage}${resume}`
   }
   if (item.status === 'success') {
@@ -215,7 +215,8 @@ export function TransferPanel({
       if (cancelQueueRef.current) break
       const controller = new AbortController()
       activeUploadRef.current = controller
-      const startedAt = performance.now()
+      let startedAt = performance.now()
+      let baseline = 0
       setQueue((current) => current.map((item) => item.id === queuedItem.id
         ? { ...item, status: 'uploading', percent: 0, loaded: 0, bytesPerSecond: 0, error: undefined }
         : item))
@@ -223,15 +224,17 @@ export function TransferPanel({
       try {
         const result = await uploadTransferFile(queuedItem.file, {
           signal: controller.signal,
-          onResume: (offset) => {
+          onResume: (confirmed) => {
+            startedAt = performance.now()
+            baseline = confirmed
             setQueue((current) => current.map((item) => item.id === queuedItem.id
-              ? { ...item, resumedFrom: offset }
+              ? { ...item, resumedFrom: confirmed }
               : item))
           },
           onProgress: ({ loaded, percent }) => {
             const elapsedSeconds = Math.max((performance.now() - startedAt) / 1000, 0.25)
             setQueue((current) => current.map((item) => item.id === queuedItem.id
-              ? { ...item, loaded, percent, bytesPerSecond: loaded / elapsedSeconds }
+              ? { ...item, loaded, percent, bytesPerSecond: Math.max(0, loaded - baseline) / elapsedSeconds }
               : item))
           },
         })
