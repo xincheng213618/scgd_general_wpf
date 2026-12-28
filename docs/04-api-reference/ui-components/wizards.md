@@ -60,7 +60,7 @@ related: ["ui.desktop", "operations.first-run", "platform.runtime", "ui.configur
 - **QHY USB** 检查 Windows 登记的 ColorVision 相机 INF 和系统目录内的 FW/IO 两个驱动文件版本。卸载注册表项只作为残留线索。安装 `ColorVisionDriver240301win10.exe` 前先断开相机 USB，外层安装器禁止自动重启，日志保存在 `LocalApplicationData/ColorVision/Logs/DriverInstallation/`。
 - **海康 MVS** 检查公共文件目录下 `MVS/Runtime/Win64_x64` 的原生 `MvCameraControl.dll`、传输组件和对应的 Windows 驱动文件或驱动程序存储区。仅有托管接口库不算已安装。至少一个接口完整时显示已检测到，并列出 GigE、USB 3.0 及匹配的 CML、CXP、GEV、XoF 采集卡组件。显示的是原生运行库版本，可能与安装包版本不同。使用 `MVS_STD_5.1.0_260909.exe` 原厂交互界面选择所需接口，完成后重启 ColorVision。
 
-安装包不随主程序分发。两项均通过 `IDownloadService` 使用工具包缓存和已配置的下载认证，从 `/download/Tool/ColorVisionDriver/` 获取所选文件。浏览入口为 `/browse/Tool/ColorVisionDriver`。核对下载路径和固定 SHA-256 后才以管理员权限启动，不从目录中自动执行任意 EXE。更换制品时同步核对文件名、哈希和驱动身份。
+点击安装或重装时，用 [LocalPackageSearch](./ColorVision.UI.Desktop.md#下载任务与文件保护) 按所选品牌的固定文件名先查工具包缓存的 `CameraDriver` 目录，再查 Everything。未找到可用包时才通过 `IDownloadService` 和已配置的下载认证从 `/download/Tool/ColorVisionDriver/` 下载并核对保存路径。浏览入口为 `/browse/Tool/ColorVisionDriver`。所有来源均沿用启动前的固定 SHA-256 检查，校验不符的本地包会跳过，取消提权不会触发下一次安装。更换制品时同步核对文件名、哈希和驱动身份。
 
 窗口内一次仅允许一个安装任务。关闭窗口会取消后续自动安装，不终止已启动的安装程序或下载管理器任务。取消提权不记为成功，安装器退出后重新检测对应品牌，退出码为零仍需检测到有效组件。3010 或 1641 提示重启。驱动文件存在不代表设备已绑定、网络可达或采集正常。
 

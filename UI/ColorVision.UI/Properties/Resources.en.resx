@@ -225,7 +225,7 @@
     <value>Search terms are shared only when you open an external result.</value>
   </data>
   <data name="SearchEverythingDescription" xml:space="preserve">
-    <value>Enter a valid path to Everything.exe to search local files.</value>
+    <value>The search panel uses this path. Local package lookup can start Everything in the background.</value>
   </data>
   <data name="SearchBrowserDescription" xml:space="preserve">
     <value>Opening a web search sends your query to the selected search engine.</value>

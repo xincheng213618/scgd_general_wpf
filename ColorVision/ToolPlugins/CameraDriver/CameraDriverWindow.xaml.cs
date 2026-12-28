@@ -4,6 +4,7 @@ using ColorVision.Themes;
 using ColorVision.ToolPlugins.ThirdPartyApps;
 using ColorVision.UI;
 using ColorVision.UI.Authorizations;
+using ColorVision.UI.Search;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -38,7 +39,7 @@ namespace ColorVision.ToolPlugins.CameraDriver
         public CameraDriverWindow() : this(new(new CameraDriverInstallationService(), new CameraDriverPackageDownloader(
                 () => AssemblyHandler.GetInstance().LoadImplementations<IDownloadService>().FirstOrDefault()
                     ?? throw new InvalidOperationException(CameraDriverText.Get("DownloadUnavailable")),
-                Environments.DirToolPackageCache, () => DownloadFileConfig.Instance.Authorization))) { }
+                Environments.DirToolPackageCache, () => DownloadFileConfig.Instance.Authorization, new(SearchConfig.Instance)))) { }
 
         internal CameraDriverWindow(CameraDriverWindowModel model)
         {

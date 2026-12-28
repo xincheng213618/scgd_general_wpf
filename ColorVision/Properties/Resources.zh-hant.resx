@@ -753,7 +753,7 @@
     <value>相機驅動</value>
   </data>
   <data name="CameraDriverWizardHikName" xml:space="preserve"><value>海康機器人（MVS）</value></data>
-  <data name="CameraDriverWizardHikHint" xml:space="preserve"><value>下載 MVS 5.1.0（約 776 MB）。請先停止擷取，在安裝程式中依介面選擇 GigE、USB 3.0 或對應的擷取卡驅動程式，完成後重新啟動 ColorVision。</value></data>
+  <data name="CameraDriverWizardHikHint" xml:space="preserve"><value>MVS 5.1.0（約 776 MB）。請先停止擷取，在安裝程式中依介面選擇 GigE、USB 3.0 或對應的擷取卡驅動程式，完成後重新啟動 ColorVision。</value></data>
   <data name="CameraDriverWizardHikInstalled" xml:space="preserve"><value>已偵測到海康 MVS 執行階段與介面驅動程式。</value></data>
   <data name="CameraDriverWizardHikIncomplete" xml:space="preserve"><value>MVS 執行階段或介面驅動程式不完整，請依使用的介面補裝。</value></data>
   <data name="CameraDriverWizardHikMissing" xml:space="preserve"><value>未偵測到海康 MVS 驅動程式。</value></data>
@@ -778,10 +778,10 @@
     <value>未偵測到完整的 ColorVision 相機驅動。</value>
   </data>
   <data name="CameraDriverWizardIncomplete" xml:space="preserve">
-    <value>偵測到部分安裝資訊，但驅動檔案或系統登記不完整，可重新下載安裝修復。</value>
+    <value>偵測到部分安裝資訊，但驅動檔案或系統登記不完整，可重新安裝修復。</value>
   </data>
   <data name="CameraDriverWizardWorking" xml:space="preserve">
-    <value>正在校驗下載檔案或等待驅動安裝完成，請按照安裝視窗的提示操作。</value>
+    <value>正在校驗安裝包或等待驅動安裝完成，請按照安裝視窗的提示操作。</value>
   </data>
   <data name="CameraDriverWizardRecheckAction" xml:space="preserve">
     <value>重新偵測</value>
@@ -790,13 +790,13 @@
     <value>驅動安裝與修復</value>
   </data>
   <data name="CameraDriverWizardInstallAction" xml:space="preserve">
-    <value>下載並安裝</value>
+    <value>安裝</value>
   </data>
   <data name="CameraDriverWizardReinstallAction" xml:space="preserve">
-    <value>下載並重新安裝</value>
+    <value>重新安裝</value>
   </data>
   <data name="CameraDriverWizardInstallHint" xml:space="preserve">
-    <value>下載 240301 版 USB 驅動程式。安裝前請中斷相機 USB 連接，完成後接回相機並驗證擷取。</value>
+    <value>USB 驅動程式 240301。安裝前請中斷相機 USB 連接，完成後接回相機並驗證擷取。</value>
   </data>
   <data name="CameraDriverWizardDownloadPage" xml:space="preserve">
     <value>檢視驅動下載目錄</value>
@@ -805,6 +805,8 @@
     <value>系統登記：{0}
 啟動驅動：{1}    通訊驅動：{2}</value>
   </data>
+  <data name="CameraDriverWizardSearching" xml:space="preserve"><value>正在查找本機安裝包，未找到時將自動下載。</value></data>
+  <data name="CameraDriverWizardSourceHint" xml:space="preserve"><value>優先使用快取和本機安裝包，找不到時自動下載。</value></data>
   <data name="CameraDriverWizardDownloading" xml:space="preserve">
     <value>正在透過下載管理器取得驅動。關閉本視窗會取消後續安裝；下載工作可在下載管理器中處理。</value>
   </data>
@@ -3779,7 +3781,9 @@
   <data name="已下载版本仅显示同一检查点的旧版安装包。还原程序快照可同时恢复当时的插件和运行组件。" xml:space="preserve"><value>已下載版本僅顯示同一檢查點的舊版安裝包。還原程式快照可同時還原當時的外掛程式和執行元件。</value></data>
   <data name="已下载版本" xml:space="preserve"><value>已下載版本</value></data>
   <data name="程序快照" xml:space="preserve"><value>程式快照</value></data>
-  <data name="仅显示下载管理器中已完成、与当前版本属于同一检查点的旧版安装包。" xml:space="preserve"><value>僅顯示下載管理員中已完成、與目前版本屬於同一檢查點的舊版安裝包。</value></data>
+  <data name="本地安装包" xml:space="preserve"><value>本機安裝包</value></data>
+  <data name="定位文件" xml:space="preserve"><value>定位檔案</value></data>
+  <data name="仅显示与当前版本属于同一检查点的旧版安装包。" xml:space="preserve"><value>僅顯示與目前版本屬於同一檢查點的舊版安裝包。</value></data>
   <data name="下载时间" xml:space="preserve"><value>下載時間</value></data>
   <data name="暂无可回退的已下载版本" xml:space="preserve"><value>暫無可回退的已下載版本</value></data>
   <data name="回退版本" xml:space="preserve"><value>回退版本</value></data>

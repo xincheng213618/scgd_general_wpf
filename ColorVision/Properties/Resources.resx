@@ -810,7 +810,7 @@
     <value>相机驱动</value>
   </data>
   <data name="CameraDriverWizardHikName" xml:space="preserve"><value>海康机器人（MVS）</value></data>
-  <data name="CameraDriverWizardHikHint" xml:space="preserve"><value>下载 MVS 5.1.0（约 776 MB）。请先停止采集，在安装器中按接口选择 GigE、USB 3.0 或对应采集卡驱动，完成后重启 ColorVision。</value></data>
+  <data name="CameraDriverWizardHikHint" xml:space="preserve"><value>MVS 5.1.0（约 776 MB）。请先停止采集，在安装器中按接口选择 GigE、USB 3.0 或对应采集卡驱动，完成后重启 ColorVision。</value></data>
   <data name="CameraDriverWizardHikInstalled" xml:space="preserve"><value>已检测到海康 MVS 运行库和接口驱动。</value></data>
   <data name="CameraDriverWizardHikIncomplete" xml:space="preserve"><value>MVS 运行库或接口驱动不完整，请按所用接口补装。</value></data>
   <data name="CameraDriverWizardHikMissing" xml:space="preserve"><value>未检测到海康 MVS 驱动。</value></data>
@@ -835,10 +835,10 @@
     <value>未检测到完整的 ColorVision 相机驱动。</value>
   </data>
   <data name="CameraDriverWizardIncomplete" xml:space="preserve">
-    <value>检测到部分安装信息，但驱动文件或系统登记不完整，可重新下载安装修复。</value>
+    <value>检测到部分安装信息，但驱动文件或系统登记不完整，可重新安装修复。</value>
   </data>
   <data name="CameraDriverWizardWorking" xml:space="preserve">
-    <value>正在校验下载文件或等待驱动安装完成，请按照安装窗口的提示操作。</value>
+    <value>正在校验安装包或等待驱动安装完成，请按照安装窗口的提示操作。</value>
   </data>
   <data name="CameraDriverWizardRecheckAction" xml:space="preserve">
     <value>重新检测</value>
@@ -847,13 +847,13 @@
     <value>驱动安装与修复</value>
   </data>
   <data name="CameraDriverWizardInstallAction" xml:space="preserve">
-    <value>下载并安装</value>
+    <value>安装</value>
   </data>
   <data name="CameraDriverWizardReinstallAction" xml:space="preserve">
-    <value>下载并重新安装</value>
+    <value>重新安装</value>
   </data>
   <data name="CameraDriverWizardInstallHint" xml:space="preserve">
-    <value>下载 240301 版 USB 驱动。安装前请断开相机 USB，完成后接回相机并验证采集。</value>
+    <value>USB 驱动 240301。安装前请断开相机 USB，完成后接回相机并验证采集。</value>
   </data>
   <data name="CameraDriverWizardDownloadPage" xml:space="preserve">
     <value>查看驱动下载目录</value>
@@ -862,6 +862,8 @@
     <value>系统登记：{0}
 启动驱动：{1}    通信驱动：{2}</value>
   </data>
+  <data name="CameraDriverWizardSearching" xml:space="preserve"><value>正在查找本地安装包，未找到时将自动下载。</value></data>
+  <data name="CameraDriverWizardSourceHint" xml:space="preserve"><value>优先使用缓存和本地安装包，找不到时自动下载。</value></data>
   <data name="CameraDriverWizardDownloading" xml:space="preserve">
     <value>正在通过下载管理器获取驱动。关闭本窗口会取消后续安装；下载任务可在下载管理器中处理。</value>
   </data>

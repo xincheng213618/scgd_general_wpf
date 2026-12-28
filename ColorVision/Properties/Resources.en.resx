@@ -804,7 +804,7 @@
     <value>Camera driver</value>
   </data>
   <data name="CameraDriverWizardHikName" xml:space="preserve"><value>Hikrobot (MVS)</value></data>
-  <data name="CameraDriverWizardHikHint" xml:space="preserve"><value>Downloads MVS 5.1.0 (776 MB). Stop capture, select GigE, USB 3.0 or the matching frame grabber driver in the installer, then restart ColorVision.</value></data>
+  <data name="CameraDriverWizardHikHint" xml:space="preserve"><value>MVS 5.1.0 (776 MB). Stop capture, select GigE, USB 3.0 or the matching frame grabber driver in the installer, then restart ColorVision.</value></data>
   <data name="CameraDriverWizardHikInstalled" xml:space="preserve"><value>Hikrobot MVS runtime and interface drivers detected.</value></data>
   <data name="CameraDriverWizardHikIncomplete" xml:space="preserve"><value>The MVS runtime or interface drivers are incomplete. Install the components for your interface.</value></data>
   <data name="CameraDriverWizardHikMissing" xml:space="preserve"><value>Hikrobot MVS drivers not detected.</value></data>
@@ -829,10 +829,10 @@ Frame grabbers   {3}</value></data>
     <value>A complete ColorVision camera driver installation was not detected.</value>
   </data>
   <data name="CameraDriverWizardIncomplete" xml:space="preserve">
-    <value>Some installation information was found, but driver files or system registration are incomplete. Download and install the driver to repair it.</value>
+    <value>Some installation information was found, but driver files or system registration are incomplete. Reinstall the driver to repair it.</value>
   </data>
   <data name="CameraDriverWizardWorking" xml:space="preserve">
-    <value>Verifying the download or waiting for the driver installer. Follow the instructions in the installer window.</value>
+    <value>Verifying the package or waiting for the driver installer. Follow the instructions in the installer window.</value>
   </data>
   <data name="CameraDriverWizardRecheckAction" xml:space="preserve">
     <value>Check again</value>
@@ -841,13 +841,13 @@ Frame grabbers   {3}</value></data>
     <value>Driver installation and repair</value>
   </data>
   <data name="CameraDriverWizardInstallAction" xml:space="preserve">
-    <value>Download and install</value>
+    <value>Install</value>
   </data>
   <data name="CameraDriverWizardReinstallAction" xml:space="preserve">
-    <value>Download and reinstall</value>
+    <value>Reinstall</value>
   </data>
   <data name="CameraDriverWizardInstallHint" xml:space="preserve">
-    <value>Downloads USB driver 240301. Disconnect the camera USB cable before installation. Reconnect and test capture afterwards.</value>
+    <value>USB driver 240301. Disconnect the camera USB cable before installation. Reconnect and test capture afterwards.</value>
   </data>
   <data name="CameraDriverWizardDownloadPage" xml:space="preserve">
     <value>View driver downloads</value>
@@ -856,6 +856,8 @@ Frame grabbers   {3}</value></data>
     <value>System registration: {0}
 Startup driver: {1}    USB driver: {2}</value>
   </data>
+  <data name="CameraDriverWizardSearching" xml:space="preserve"><value>Looking for a local installer before downloading.</value></data>
+  <data name="CameraDriverWizardSourceHint" xml:space="preserve"><value>Uses a cached or local installer first. Downloads only if needed.</value></data>
   <data name="CameraDriverWizardDownloading" xml:space="preserve">
     <value>Downloading through the download manager. Closing this window cancels the subsequent installation; you can manage the download in the download manager.</value>
   </data>
@@ -3809,7 +3811,9 @@ Workspace: {2}</value>
   <data name="已下载版本仅显示同一检查点的旧版安装包。还原程序快照可同时恢复当时的插件和运行组件。" xml:space="preserve"><value>Downloaded versions lists older packages from this checkpoint. A snapshot also restores the plugins and runtime files saved with it.</value></data>
   <data name="已下载版本" xml:space="preserve"><value>Downloaded versions</value></data>
   <data name="程序快照" xml:space="preserve"><value>Program snapshots</value></data>
-  <data name="仅显示下载管理器中已完成、与当前版本属于同一检查点的旧版安装包。" xml:space="preserve"><value>Only completed downloads for earlier versions of this checkpoint are listed.</value></data>
+  <data name="本地安装包" xml:space="preserve"><value>Local installer</value></data>
+  <data name="定位文件" xml:space="preserve"><value>Show in folder</value></data>
+  <data name="仅显示与当前版本属于同一检查点的旧版安装包。" xml:space="preserve"><value>Only earlier versions from the current checkpoint are listed.</value></data>
   <data name="下载时间" xml:space="preserve"><value>Downloaded</value></data>
   <data name="暂无可回退的已下载版本" xml:space="preserve"><value>No downloaded versions available for rollback</value></data>
   <data name="回退版本" xml:space="preserve"><value>Roll back</value></data>

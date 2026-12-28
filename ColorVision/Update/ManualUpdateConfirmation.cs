@@ -18,19 +18,19 @@ internal static class ManualUpdateConfirmation
         string detail = target < current && incremental
             ? DisplayText.Get("增量包仅覆盖包内文件。要同时还原当时的插件和运行组件，请使用程序快照。")
             : string.Empty;
-        return FormatMessage(question, path, detail);
+        return FormatMessage(question, target < current ? path : Path.GetFileName(path), detail);
     }
 
     internal static string PluginMessage(Version current, string path, PluginManifest? manifest)
     {
         string plugin = manifest == null ? Path.GetFileNameWithoutExtension(path) : $"{manifest.Id} {manifest.Version}".TrimEnd();
-        return FormatMessage(DisplayText.Format($"是否在 ColorVision {current} 上安装插件“{plugin}”？"), path, string.Empty);
+        return FormatMessage(DisplayText.Format($"是否在 ColorVision {current} 上安装插件“{plugin}”？"), Path.GetFileName(path), string.Empty);
     }
 
     private static string FormatMessage(string question, string path, string detail) =>
         question + Environment.NewLine + Environment.NewLine
         + DisplayText.Format($"安装目录：{AppContext.BaseDirectory}") + Environment.NewLine
-        + DisplayText.Format($"安装包：{Path.GetFileName(path)}") + Environment.NewLine + Environment.NewLine
+        + DisplayText.Format($"安装包：{path}") + Environment.NewLine + Environment.NewLine
         + (detail.Length == 0 ? string.Empty : detail + Environment.NewLine)
         + DisplayText.Get("确认后将退出并重启 ColorVision。");
 

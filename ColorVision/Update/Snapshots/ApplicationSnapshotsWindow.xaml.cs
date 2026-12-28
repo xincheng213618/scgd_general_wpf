@@ -5,6 +5,7 @@ using ColorVision.Recovery;
 using ColorVision.Themes;
 using ColorVision.UI;
 using ColorVision.UI.Desktop.Download;
+using ColorVision.UI.Search;
 using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -173,17 +174,24 @@ namespace ColorVision.Update
 
         private async void RefreshDownloads_Click(object sender, RoutedEventArgs e) => await RefreshDownloadsAsync();
 
+        private void LocateInstaller_Click(object sender, RoutedEventArgs e)
+        {
+            if (DownloadedGrid.SelectedItem is DownloadedApplicationVersion item && File.Exists(item.FilePath))
+                PlatformHelper.OpenFolderAndSelectFile(item.FilePath);
+        }
+
         private Task RefreshDownloadsAsync() => RunBusyAsync(LocalizedText.Get("正在检查已下载版本…"), async () =>
         {
-            Version? previous = (DownloadedGrid.SelectedItem as DownloadedApplicationVersion)?.Version;
+            var previous = DownloadedGrid.SelectedItem as DownloadedApplicationVersion;
             DownloadedGrid.ItemsSource = null;
             EmptyDownloads.Visibility = Visibility.Collapsed;
             CancellationToken token = _closed.Token;
-            var packages = await Task.Run(() => ApplicationVersionHistory.Find(AutoUpdater.CurrentVersion ?? new Version(),
-                Aria2cDownloadManager.GetCompletedApplicationPackages(), token), token);
+            var config = ConfigService.Instance?.GetRequiredService<SearchConfig>();
+            var packages = await Task.Run(() => ApplicationVersionHistory.FindAsync(AutoUpdater.CurrentVersion ?? new Version(),
+                Aria2cDownloadManager.GetCompletedApplicationPackages(), config == null ? null : new LocalPackageSearch(config), token), token);
             token.ThrowIfCancellationRequested();
             DownloadedGrid.ItemsSource = packages;
-            DownloadedGrid.SelectedItem = packages.FirstOrDefault(item => item.Version == previous) ?? packages.FirstOrDefault();
+            DownloadedGrid.SelectedItem = packages.FirstOrDefault(item => item == previous) ?? packages.FirstOrDefault(item => item.Id != null);
             EmptyDownloads.Visibility = packages.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             StatusText = LocalizedText.Format($"可回退 {packages.Count} 个版本");
         });
@@ -195,6 +203,7 @@ namespace ColorVision.Update
             if (RestoreVersionButton == null) return;
             var selected = DownloadedGrid.SelectedItem as DownloadedApplicationVersion;
             RestoreVersionButton.IsEnabled = !IsBusy && selected != null;
+            LocateInstallerButton.IsEnabled = RestoreVersionButton.IsEnabled;
             RestoreVersionButton.Content = selected == null ? LocalizedText.Get("回退版本") : LocalizedText.Format($"回退到 {selected.Version}");
         }
 

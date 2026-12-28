@@ -11,7 +11,10 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <TextBlock Text="{Binding Title}" FontSize="23" FontWeight="SemiBold" Margin="0,0,0,18"/>
+        <StackPanel Margin="0,0,0,14">
+            <TextBlock Text="{Binding Title}" FontSize="23" FontWeight="SemiBold"/>
+            <TextBlock Text="{Binding SourceHint}" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+        </StackPanel>
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel>
                 <ItemsControl ItemsSource="{Binding Drivers}" HorizontalContentAlignment="Stretch">

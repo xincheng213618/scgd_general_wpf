@@ -1,5 +1,6 @@
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.ToolPlugins.CameraDriver;
+using ColorVision.UI.Search;
 using System.IO;
 
 namespace ColorVision.UI.Tests;
@@ -52,14 +53,16 @@ public sealed class CameraDriverTests : IDisposable
     [Fact]
     public async Task ChoosingHikDownloadsOnlyHikAndRejectsAnUnverifiedExecutable()
     {
+        var previous = root.CreateSubdirectory(@"CameraDriver\old");
+        File.WriteAllText(Path.Combine(previous.FullName, CameraDriverInstallationService.HikMvsInstallerFileName), "bad cached driver");
         var download = new DownloadStub();
-        var model = new CameraDriverWindowModel(new CameraDriverInstallationService(),
-            new CameraDriverPackageDownloader(() => download, root.FullName, () => null));
+        var model = new CameraDriverWindowModel(new CameraDriverInstallationService(), Packages(download));
         var hik = Assert.Single(model.Drivers, row => row.DownloadUrl == CameraDriverInstallationService.HikMvsDownloadUrl);
         var qhy = Assert.Single(model.Drivers, row => row.DownloadUrl == CameraDriverInstallationService.DownloadUrl);
         var pending = model.InstallAsync(hik, default);
         Assert.False(model.CanInstall);
         await model.InstallAsync(qhy, default);
+        await download.WaitForDownloadAsync();
         Assert.Equal(CameraDriverInstallationService.HikMvsDownloadUrl, Assert.Single(download.Urls));
         download.Complete(CameraDriverInstallationService.HikMvsInstallerFileName);
         await pending;
@@ -67,6 +70,7 @@ public sealed class CameraDriverTests : IDisposable
         Assert.True(model.CanInstall);
 
         var second = model.InstallAsync(qhy, default);
+        await download.WaitForDownloadAsync();
         Assert.Equal(CameraDriverInstallationService.DownloadUrl, download.Urls.Last());
         download.Complete(CameraDriverInstallationService.HikMvsInstallerFileName);
         await second;
@@ -78,12 +82,13 @@ public sealed class CameraDriverTests : IDisposable
     {
         var download = new DownloadStub();
         var qhy = new QhyStub();
-        var model = new CameraDriverWindowModel(qhy, new CameraDriverPackageDownloader(() => download, root.FullName, () => null));
+        var model = new CameraDriverWindowModel(qhy, Packages(download));
         var driver = Assert.Single(model.Drivers, row => row.DownloadUrl == CameraDriverInstallationService.DownloadUrl);
         await driver.RefreshAsync(default);
         Assert.Empty(download.Urls);
         using var lifetime = new CancellationTokenSource();
         var task = model.InstallAsync(driver, lifetime.Token);
+        await download.WaitForDownloadAsync();
         lifetime.Cancel();
         download.Complete(CameraDriverInstallationService.InstallerFileName);
         await task;
@@ -95,32 +100,54 @@ public sealed class CameraDriverTests : IDisposable
     public async Task QhyRechecksAfterInstallationAndDoesNotReportSuccessFromExitCodeAlone()
     {
         var download = new DownloadStub();
-        var model = new CameraDriverWindowModel(new QhyStub(), new CameraDriverPackageDownloader(() => download, root.FullName, () => null));
+        var model = new CameraDriverWindowModel(new QhyStub(), Packages(download));
         var driver = Assert.Single(model.Drivers, row => row.DownloadUrl == CameraDriverInstallationService.DownloadUrl);
         await driver.RefreshAsync(default);
         Assert.True(driver.Installed);
         var pending = model.InstallAsync(driver, default);
+        await download.WaitForDownloadAsync();
         download.Complete(CameraDriverInstallationService.InstallerFileName);
         await pending;
         Assert.False(driver.Installed);
         Assert.Equal(CameraDriverText.Get("InstallIncomplete"), model.OperationMessage);
     }
 
+    private CameraDriverPackageDownloader Packages(DownloadStub download) =>
+        new(() => download, root.FullName, () => null, new(new SearchConfig { EnableEverythingSearch = false }));
+
+    [Fact]
+    public async Task DriverInPreviousDownloadDirectoryIsUsedWithoutResolvingDownloadService()
+    {
+        var previous = root.CreateSubdirectory(@"CameraDriver\old");
+        string cached = Path.Combine(previous.FullName, CameraDriverInstallationService.InstallerFileName);
+        File.WriteAllText(cached, "stub driver");
+        var download = new DownloadStub();
+        var qhy = new QhyStub();
+        var model = new CameraDriverWindowModel(qhy, Packages(download));
+        var driver = Assert.Single(model.Drivers, row => row.DownloadUrl == CameraDriverInstallationService.DownloadUrl);
+        await model.InstallAsync(driver, default).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(cached, qhy.InstallerPath);
+        Assert.Empty(download.Urls);
+    }
+
     private sealed class QhyStub : ICameraDriverInstallationService
     {
-        public bool Launched { get; private set; }
+        public string? InstallerPath { get; private set; }
+        public bool Launched => InstallerPath != null;
         public Task<CameraDriverInstallationStatus> QueryAsync(CancellationToken cancellationToken) =>
             Task.FromResult(new CameraDriverInstallationStatus(new Version(1, 0), new Version(1, 0), Launched ? null : new Version(1, 0), true));
 
         public Task<int> InstallAsync(string installerPath, CancellationToken cancellationToken)
         {
-            Launched = true;
+            InstallerPath = installerPath;
             return Task.FromResult(0);
         }
     }
 
     private sealed class DownloadStub : IDownloadService
     {
+        private readonly SemaphoreSlim started = new(0);
+        public async Task WaitForDownloadAsync() => await started.WaitAsync().WaitAsync(TimeSpan.FromSeconds(10));
         public List<string> Urls { get; } = [];
         private string directory = string.Empty;
         private Action<string?>? callback;
@@ -129,6 +156,7 @@ public sealed class CameraDriverTests : IDisposable
             Urls.Add(url);
             directory = saveDir;
             callback = onCompleted;
+            started.Release();
         }
 
         public void Complete(string fileName)

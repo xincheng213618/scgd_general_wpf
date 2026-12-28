@@ -264,7 +264,7 @@
     <value>打开外部搜索结果时才会传递关键词。</value>
   </data>
   <data name="SearchEverythingDescription" xml:space="preserve">
-    <value>指定 Everything.exe 的有效路径后即可搜索本机文件。</value>
+    <value>搜索面板使用指定路径。查找本地安装包时，可在后台启动 Everything。</value>
   </data>
   <data name="SearchBrowserDescription" xml:space="preserve">
     <value>打开网页搜索时，浏览器会将关键词发送给所选搜索引擎。</value>

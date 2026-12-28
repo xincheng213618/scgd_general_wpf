@@ -225,7 +225,7 @@
     <value>開啟外部搜尋結果時才會傳送關鍵字。</value>
   </data>
   <data name="SearchEverythingDescription" xml:space="preserve">
-    <value>指定有效的 Everything.exe 路徑後即可搜尋本機檔案。</value>
+    <value>搜尋面板使用指定路徑。尋找本機安裝包時，可在背景啟動 Everything。</value>
   </data>
   <data name="SearchBrowserDescription" xml:space="preserve">
     <value>開啟網頁搜尋時，瀏覽器會將關鍵字傳送給所選的搜尋引擎。</value>

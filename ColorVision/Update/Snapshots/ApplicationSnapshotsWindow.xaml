@@ -91,6 +91,7 @@
                 </Setter>
             </Style>
             <Style x:Key="DownloadRowStyle" TargetType="{x:Type DataGridRow}" BasedOn="{StaticResource SnapshotRowStyle}">
+                <Setter Property="ToolTip" Value="{Binding FilePath}" />
                 <Setter Property="MinHeight" Value="38" />
                 <Setter Property="Margin" Value="0,0,0,4" />
             </Style>
@@ -268,7 +269,7 @@
                             IsEnabled="{Binding CanRunCommand}" />
                     <TextBlock VerticalAlignment="Center" FontSize="13" TextWrapping="Wrap"
                                Foreground="{DynamicResource UpdateDialog.TextSecondary}"
-                               Text="{display:DisplayText Key='仅显示下载管理器中已完成、与当前版本属于同一检查点的旧版安装包。'}" />
+                               Text="{display:DisplayText Key='仅显示与当前版本属于同一检查点的旧版安装包。'}" />
                 </DockPanel>
                 <DataGrid x:Name="DownloadedGrid" Grid.Row="1" AutoGenerateColumns="False" Background="Transparent"
                           BorderThickness="0" FontSize="13" Foreground="{DynamicResource UpdateDialog.TextPrimary}"
@@ -282,7 +283,7 @@
                                             ElementStyle="{StaticResource SnapshotCellTextStyle}" />
                         <DataGridTextColumn Width="110" Header="{display:DisplayText Key='类型'}" Binding="{Binding PackageType}"
                                             ElementStyle="{StaticResource SnapshotCellTextStyle}" />
-                        <DataGridTextColumn Width="165" Header="{display:DisplayText Key='下载时间'}" Binding="{Binding CreatedAt, StringFormat=yyyy-MM-dd HH:mm}"
+                        <DataGridTextColumn Width="165" Header="{display:DisplayText Key='时间'}" Binding="{Binding CreatedAt, StringFormat=yyyy-MM-dd HH:mm}"
                                             ElementStyle="{StaticResource SnapshotCellTextStyle}" />
                         <DataGridTextColumn Width="105" Header="{display:DisplayText Key='大小'}" Binding="{Binding SizeText}" SortMemberPath="Size"
                                             ElementStyle="{StaticResource SnapshotCellTextStyle}" />
@@ -306,6 +307,8 @@
                            Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" />
                 <StackPanel Grid.Column="1" Orientation="Horizontal"
                             Visibility="{Binding IsChecked, ElementName=DownloadsTab, Converter={StaticResource TabVisibility}}">
+                    <Button x:Name="LocateInstallerButton" Margin="0,0,12,0" IsEnabled="False" Click="LocateInstaller_Click"
+                            Content="{display:DisplayText Key='定位文件'}" Style="{StaticResource UpdateDialogSecondaryButtonStyle}" />
                     <Button Margin="0,0,12,0" Content="{display:DisplayText Key='关闭'}" IsCancel="True"
                             Style="{StaticResource UpdateDialogSecondaryButtonStyle}" />
                     <Button x:Name="RestoreVersionButton" IsEnabled="False" Click="RestoreVersion_Click"

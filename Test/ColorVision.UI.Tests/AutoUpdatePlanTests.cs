@@ -45,6 +45,28 @@ namespace ColorVision.UI.Tests
         }
 
         [Fact]
+        public async Task LocalRollbackUsesOnlyTheSelectedPathAndStopsIfItChanged()
+        {
+            var directory = Directory.CreateTempSubdirectory("ColorVisionLocalRollback-");
+            try
+            {
+                var source = typeof(AutoUpdater).Assembly.Location;
+                var version = Version.Parse(FileVersionInfo.GetVersionInfo(source).FileVersion!);
+                var current = new Version(version.Major, version.Minor, version.Build, version.Revision + 1);
+                var file = new FileInfo(Path.Combine(directory.FullName, AutoUpdater.GetReleasePackageFileName(version)));
+                File.Copy(source, file.FullName);
+                var selected = new DownloadedApplicationVersion(null, file.FullName, version, file.Length, file.LastWriteTime, null, null);
+                Assert.Contains(file.FullName, ManualUpdateConfirmation.ApplicationMessage(current, version, file.FullName, false));
+                bool restored = await ApplicationVersionHistory.RestoreAsync(selected, current, () => [], item => item == selected, default);
+                Assert.True(restored);
+                File.AppendAllText(file.FullName, "changed");
+                await Assert.ThrowsAsync<InvalidDataException>(() =>
+                    ApplicationVersionHistory.RestoreAsync(selected, current, () => [], _ => throw new InvalidOperationException(), default));
+            }
+            finally { directory.Delete(true); }
+        }
+
+        [Fact]
         public void ApplicationPackageCacheRejectsAValidPackageWithTheWrongTargetVersion()
         {
             string tempDirectory = Directory.CreateTempSubdirectory("ColorVisionPackageVersionTest-").FullName;

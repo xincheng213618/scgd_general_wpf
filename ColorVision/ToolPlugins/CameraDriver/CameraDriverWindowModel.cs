@@ -1,7 +1,9 @@
 using ColorVision.Common.MVVM;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.UI;
+using ColorVision.UI.Desktop.Download;
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
@@ -18,23 +20,23 @@ namespace ColorVision.ToolPlugins.CameraDriver
             : status.HasPartialInstallation ? Get("Incomplete") : Get("Missing");
     }
 
-    internal interface ICameraDriverPackageDownloader
-    {
-        Task<string> DownloadAsync(string url, CancellationToken cancellationToken);
-    }
-
     internal sealed class CameraDriverPackageDownloader(Func<IDownloadService> resolveService, string cacheDirectory,
-        Func<string?> getAuthorization) : ICameraDriverPackageDownloader
+        Func<string?> getAuthorization, LocalPackageSearch search)
     {
+        private static string GetFileName(string url) => url switch
+        {
+            CameraDriverInstallationService.DownloadUrl => CameraDriverInstallationService.InstallerFileName,
+            CameraDriverInstallationService.HikMvsDownloadUrl => CameraDriverInstallationService.HikMvsInstallerFileName,
+            _ => throw new InvalidDataException(CameraDriverText.Get("UnexpectedPath"))
+        };
+
+        public IAsyncEnumerable<string> FindLocalAsync(string url, CancellationToken token) =>
+            search.FindAsync(Path.Combine(cacheDirectory, "CameraDriver"), GetFileName(url), token);
+
         public async Task<string> DownloadAsync(string url, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            string fileName = url switch
-            {
-                CameraDriverInstallationService.DownloadUrl => CameraDriverInstallationService.InstallerFileName,
-                CameraDriverInstallationService.HikMvsDownloadUrl => CameraDriverInstallationService.HikMvsInstallerFileName,
-                _ => throw new InvalidDataException(CameraDriverText.Get("UnexpectedPath"))
-            };
+            string fileName = GetFileName(url);
             IDownloadService service = resolveService();
             string directory = Path.Combine(cacheDirectory, "CameraDriver", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
@@ -127,13 +129,14 @@ namespace ColorVision.ToolPlugins.CameraDriver
     }
 
     internal sealed class CameraDriverWindowModel(ICameraDriverInstallationService installationService,
-        ICameraDriverPackageDownloader downloader) : ViewModelBase
+        CameraDriverPackageDownloader downloader) : ViewModelBase
     {
         private bool _isBusy;
         private string _operationMessage = string.Empty;
 
         public CameraDriverRow[] Drivers { get; } = CameraDriverRow.Create(installationService);
         public string Title => CameraDriverText.Get("Header");
+        public string SourceHint => CameraDriverText.Get("SourceHint");
         public string RefreshText => CameraDriverText.Get("RecheckAction");
         public string DownloadPageText => CameraDriverText.Get("DownloadPage");
         public string CloseText => Properties.Resources.ResourceManager.GetString("Close", Properties.Resources.Culture) ?? "Close";
@@ -160,15 +163,11 @@ namespace ColorVision.ToolPlugins.CameraDriver
         {
             if (!CanInstall || !Drivers.Contains(driver)) return;
             _isBusy = true;
-            _operationMessage = $"{driver.Name} · {CameraDriverText.Get("Downloading")}";
+            _operationMessage = $"{driver.Name} · {CameraDriverText.Get("Searching")}";
             NotifyStateChanged();
             try
             {
-                string path = await downloader.DownloadAsync(driver.DownloadUrl, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-                _operationMessage = $"{driver.Name} · {CameraDriverText.Get("Working")}";
-                NotifyStateChanged();
-                int exitCode = await driver.InstallAsync(path, cancellationToken);
+                int exitCode = await InstallFromPackageAsync(driver, cancellationToken);
                 _operationMessage = driver.RestartRequired ? CameraDriverText.Get("RestartRequired")
                     : exitCode != 0 ? string.Format(CameraDriverText.Get("ExitCodeFormat"), exitCode)
                     : driver.Error.Length != 0 ? string.Empty
@@ -178,6 +177,31 @@ namespace ColorVision.ToolPlugins.CameraDriver
             catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { _operationMessage = CameraDriverText.Get("Cancelled"); }
             catch (Exception ex) { _operationMessage = string.Format(CameraDriverText.Get("ErrorFormat"), ex.Message); }
             finally { _isBusy = false; NotifyStateChanged(); }
+        }
+
+        private async Task<int> InstallFromPackageAsync(CameraDriverRow driver, CancellationToken token)
+        {
+            async Task<int> InstallFileAsync(string path)
+            {
+                token.ThrowIfCancellationRequested();
+                _operationMessage = $"{driver.Name} · {CameraDriverText.Get("Working")}{Environment.NewLine}{path}";
+                NotifyStateChanged();
+                return await driver.InstallAsync(path, token);
+            }
+
+            await foreach (string path in downloader.FindLocalAsync(driver.DownloadUrl, token))
+            {
+                try { return await InstallFileAsync(path); }
+                // The existing installer rejects wrong content before launch. Never retry UAC or process failures.
+                catch (InvalidDataException) { }
+                catch (FileNotFoundException) { }
+                catch (DirectoryNotFoundException) { }
+            }
+
+            token.ThrowIfCancellationRequested();
+            _operationMessage = $"{driver.Name} · {CameraDriverText.Get("Downloading")}";
+            NotifyStateChanged();
+            return await InstallFileAsync(await downloader.DownloadAsync(driver.DownloadUrl, token));
         }
 
         private void NotifyStateChanged()
