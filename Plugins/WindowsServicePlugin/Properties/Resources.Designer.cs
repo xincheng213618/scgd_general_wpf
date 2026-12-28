@@ -742,6 +742,8 @@ namespace WindowsServicePlugin.Properties {
             }
         }
         
+        public static string LocalPackageCount => ResourceManager.GetString("LocalPackageCount", resourceCulture);
+
         /// <summary>
         ///   查找类似 在线下载 的本地化字符串。
         /// </summary>

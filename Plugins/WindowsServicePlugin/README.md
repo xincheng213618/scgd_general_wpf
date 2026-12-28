@@ -17,6 +17,10 @@ this README is copied into a plugin package.
 
 Package-local prerequisites and warnings:
 
+- The installer uses ColorVision 1.4.18.196 or later for local package lookup.
+  When Everything is enabled and available, the window lists service and MySQL
+  ZIP paths in the background. Choose a file from the list or browse manually.
+  Searching does not inspect archive contents or start installation.
 - The registration center row on the CVWindowsService tab provides "Remove archive
   service" in its more-actions menu for old
   deployments that keep trying to start CVArchService. It updates the current

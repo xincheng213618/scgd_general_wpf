@@ -169,6 +169,7 @@
   <data name="OneKeyInstallHint" xml:space="preserve">
     <value>一键安装：选择安装包后自动解压、识别组件并勾选，然后点击下方安装按钮</value>
   </data>
+  <data name="LocalPackageCount" xml:space="preserve"><value>找到 {0} 个本地安装包，点击选择</value></data>
   <data name="OnlineDownload" xml:space="preserve">
     <value>在线下载</value>
   </data>

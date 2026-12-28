@@ -22,6 +22,72 @@
                 <Setter Property="Padding" Value="0,0,0,8" />
                 <Setter Property="Margin" Value="0,0,0,10" />
             </Style>
+            <Style x:Key="LocalPackages" TargetType="ComboBox" BasedOn="{StaticResource SettingsComboBoxStyle}">
+                <Style.Resources>
+                    <Style TargetType="ToggleButton">
+                        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+                        <Setter Property="VerticalAlignment" Value="Stretch"/>
+                    </Style>
+                </Style.Resources>
+                <Setter Property="SelectedValuePath" Value="FullName"/>
+                <Setter Property="TextSearch.TextPath" Value="Name"/>
+                <Setter Property="IsSynchronizedWithCurrentItem" Value="False"/>
+                <Setter Property="Background" Value="{DynamicResource CV.Surface.Control}"/>
+                <Setter Property="MaxDropDownHeight" Value="280"/>
+                <Setter Property="ItemTemplate">
+                    <Setter.Value>
+                        <DataTemplate>
+                            <DockPanel ToolTip="{Binding FullName}">
+                                <Path x:Name="Archive" DockPanel.Dock="Left" Margin="0,0,10,0" VerticalAlignment="Center"
+                                      Stroke="{DynamicResource CV.Accent.Primary}" StrokeThickness="1.4" StrokeLineJoin="Round"
+                                      Data="M1,6 L1,3 Q1,2 2,2 L8,2 L10,5 L18,5 Q19,5 19,6 L19,16 Q19,17 18,17 L2,17 Q1,17 1,16 Z M1,7 L19,7 M12,7 L12,12 M11,12 L13,12 L13,14 L11,14 Z"/>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="Folder" Text="{Binding DirectoryName}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"
+                                               FontSize="12" Foreground="{DynamicResource CV.Text.Secondary}"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ComboBoxItem}}" Value="{x:Null}">
+                                    <Setter TargetName="Folder" Property="Visibility" Value="Collapsed"/>
+                                    <Setter TargetName="Archive" Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </Setter.Value>
+                </Setter>
+                <Style.Triggers>
+                    <Trigger Property="HasItems" Value="False">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="PackageFallback" TargetType="ContentControl">
+                <Setter Property="ContentTemplate" Value="{StaticResource ServicePackagePath}"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding HasItems}" Value="True">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="PackageHint" TargetType="TextBlock">
+                <Setter Property="Visibility" Value="Collapsed"/>
+                <Setter Property="IsHitTestVisible" Value="False"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="Margin" Value="12,0,32,0"/>
+                <Setter Property="Foreground" Value="{DynamicResource CV.Text.Secondary}"/>
+                <Setter Property="Text" Value="{Binding Items.Count, StringFormat={x:Static res:Resources.LocalPackageCount}}"/>
+                <Style.Triggers>
+                    <MultiDataTrigger>
+                        <MultiDataTrigger.Conditions>
+                            <Condition Binding="{Binding HasItems}" Value="True"/>
+                            <Condition Binding="{Binding SelectedIndex}" Value="-1"/>
+                        </MultiDataTrigger.Conditions>
+                        <Setter Property="Visibility" Value="Visible"/>
+                    </MultiDataTrigger>
+                </Style.Triggers>
+            </Style>
         </ResourceDictionary>
     </Window.Resources>
     <Grid Margin="20,16,20,14">
@@ -78,7 +144,14 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <CheckBox Content="{x:Static res:Resources.ServicePackage}" IsChecked="{Binding InstallServiceChecked}" VerticalAlignment="Center" Margin="0,0,16,0" MinWidth="100" />
-                            <ContentControl Grid.Column="1" Content="{Binding ServicePackagePath}" ContentTemplate="{StaticResource ServicePackagePath}" VerticalAlignment="Center" />
+                            <Grid Grid.Column="1">
+                                <ContentControl Style="{StaticResource PackageFallback}" DataContext="{Binding ElementName=ServiceChoices}"
+                                                Content="{Binding DataContext.ServicePackagePath}"/>
+                                <ComboBox x:Name="ServiceChoices" Style="{StaticResource LocalPackages}" ItemsSource="{Binding ServicePackages}"
+                                          SelectedValue="{Binding ServicePackagePath, Mode=TwoWay}" ToolTip="{Binding ServicePackagePath}"
+                                          AutomationProperties.Name="{x:Static res:Resources.ServicePackage}"/>
+                                <TextBlock Style="{StaticResource PackageHint}" DataContext="{Binding ElementName=ServiceChoices}"/>
+                            </Grid>
                             <Button Grid.Column="2" Content="{x:Static res:Resources.Download}" Command="{Binding DownloadServicePackageCommand}" Margin="10,0,0,0" />
                             <Button Grid.Column="3" Content="{x:Static res:Resources.Select}" Command="{Binding SelectServicePackageCommand}" Margin="8,0,0,0" />
                             <Button Grid.Column="4" Content="{x:Static res:Resources.SelectInFolder}" Command="{Binding SelectServicePackageInFolderCommand}" Margin="8,0,0,0" />
@@ -92,7 +165,14 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <CheckBox Content="{x:Static res:Resources.MySQL}" IsChecked="{Binding InstallMySqlChecked}" VerticalAlignment="Center" Margin="0,0,16,0" MinWidth="100" />
-                            <ContentControl Grid.Column="1" Content="{Binding MySqlPackagePath}" ContentTemplate="{StaticResource ServicePackagePath}" VerticalAlignment="Center" />
+                            <Grid Grid.Column="1">
+                                <ContentControl Style="{StaticResource PackageFallback}" DataContext="{Binding ElementName=MySqlChoices}"
+                                                Content="{Binding DataContext.MySqlPackagePath}"/>
+                                <ComboBox x:Name="MySqlChoices" Style="{StaticResource LocalPackages}" ItemsSource="{Binding MySqlPackages}"
+                                          SelectedValue="{Binding MySqlPackagePath, Mode=TwoWay}" ToolTip="{Binding MySqlPackagePath}"
+                                          AutomationProperties.Name="{x:Static res:Resources.MySQL}"/>
+                                <TextBlock Style="{StaticResource PackageHint}" DataContext="{Binding ElementName=MySqlChoices}"/>
+                            </Grid>
                             <Button Grid.Column="2" Content="{x:Static res:Resources.Download}" Command="{Binding DownloadMySqlPackageCommand}" Margin="10,0,0,0" />
                             <Button Grid.Column="3" Content="{x:Static res:Resources.Select}" Command="{Binding SelectMySqlZipCommand}" Margin="8,0,0,0" />
                             <Button Grid.Column="4" Content="{x:Static res:Resources.SelectInFolder}" Command="{Binding SelectMySqlPackageInFolderCommand}" Margin="8,0,0,0" />

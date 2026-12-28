@@ -189,6 +189,7 @@
   <data name="OneKeyInstallHint" xml:space="preserve">
     <value>一鍵安裝：選擇安裝套件後自動解壓、識別元件並勾選，然後點擊下方安裝按鈕</value>
   </data>
+  <data name="LocalPackageCount" xml:space="preserve"><value>找到 {0} 個本機安裝包，按一下選擇</value></data>
   <data name="OnlineDownload" xml:space="preserve">
     <value>線上下載</value>
   </data>

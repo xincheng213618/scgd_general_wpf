@@ -36,6 +36,8 @@ related: ["plugins.index", "plugins.getting-started", "delivery.cvwindowsservice
 
 ## 在线选包、回退与缓存
 
+打开安装窗口时，若已启用且能找到 Everything，后台从下载目录和本地索引查找 `CVWindowsService*.zip`，MySQL 行可见时同时查找 `mysql*.zip`。有候选的行显示下拉框，按文件名和目录自行选择。查找只提供路径，不解压、不预选、不触发安装，也不覆盖已手动选择或下载的文件。没有结果时保留原路径栏。可随时点“选择”浏览未索引的 U 盘。实际安装仍沿用手选包流程。
+
 当前安装窗口有 `DownloadServicePackageCommand` / `OnlineDownloadCommand`，不是只有本地选ZIP。`ServiceManagerConfig.UpdateServerUrl` 默认取Marketplace默认地址；`DownloadLocation` 默认位于 `Environments.DirToolPackageCache/CVWindowsService`。
 
 `GetLatestCvWindowsServicePackageAsync` 的客户端顺序是：

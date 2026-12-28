@@ -189,6 +189,7 @@
   <data name="OneKeyInstallHint" xml:space="preserve">
     <value>One-click install: choose a package, then it will be unpacked and detected automatically before installation.</value>
   </data>
+  <data name="LocalPackageCount" xml:space="preserve"><value>Select a local package ({0} found)</value></data>
   <data name="OnlineDownload" xml:space="preserve">
     <value>Online Download</value>
   </data>

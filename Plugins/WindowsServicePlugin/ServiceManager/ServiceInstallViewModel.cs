@@ -37,12 +37,22 @@ namespace WindowsServicePlugin.ServiceManager
             set
             {
                 _servicePackagePath = value;
+                if (ServicePackages.Count > 0) AddPath(ServicePackages, value);
                 OnPropertyChanged();
             }
         }
         private string _servicePackagePath = string.Empty;
 
-        public string MySqlPackagePath { get => _mySqlPackagePath; set { _mySqlPackagePath = value; OnPropertyChanged(); } }
+        public string MySqlPackagePath
+        {
+            get => _mySqlPackagePath;
+            set
+            {
+                _mySqlPackagePath = value;
+                if (MySqlPackages.Count > 0) AddPath(MySqlPackages, value);
+                OnPropertyChanged();
+            }
+        }
         private string _mySqlPackagePath = string.Empty;
 
         public string MqttInstallerPath { get => _mqttInstallerPath; set { _mqttInstallerPath = value; OnPropertyChanged(); } }
