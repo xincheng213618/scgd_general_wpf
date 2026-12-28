@@ -1717,4 +1717,22 @@ Source: {0}</value>
   <data name="右" xml:space="preserve"><value>Right</value></data>
   <data name="下" xml:space="preserve"><value>Bottom</value></data>
   <data name="{0} · {1} 个点位 · {2} 个指标" xml:space="preserve"><value>{0} · {1} points · {2} metrics</value></data>
+  <data name="ARVRPro 项目设置" xml:space="preserve"><value>ARVRPro settings</value></data>
+  <data name="流程组、步骤、配方、独立解析、光机档案和输出策略。整套替换，请核实相机与校正。" xml:space="preserve"><value>Groups, steps, recipes, parsers, optical profiles and output options. Replaces the flow set. Check cameras and calibration.</value></data>
+  <data name="仅项目设置，未找到已保存的流程组" xml:space="preserve"><value>Project settings only. No saved groups found.</value></data>
+  <data name="{0} 个流程组 · {1} 个步骤 · {2} 条独立解析" xml:space="preserve"><value>{0} groups · {1} steps · {2} parsers</value></data>
+  <data name="{0} 个本地 Flow 需另迁" xml:space="preserve"><value>Transfer {0} local flows separately</value></data>
+  <data name="ARVRPro 流程组" xml:space="preserve"><value>ARVRPro flow groups</value></data>
+  <data name="ARVRPro 流程组内容无效。" xml:space="preserve"><value>Invalid ARVRPro flow group data.</value></data>
+  <data name="已写入 {0} 个流程组。开测前请核对 Flow、预处理、相机、光机档案与校正文件。" xml:space="preserve"><value>Saved {0} groups. Verify flows, preprocessing, cameras, optical profiles and calibration files before testing.</value></data>
+  <data name="整体替换 ARVRPro 的 {0} 个流程组，活动组为“{1}”。" xml:space="preserve"><value>Replace ARVRPro groups with the {0} groups in this backup. The active group will be “{1}”.</value></data>
+  <data name="引用的 Flow（含禁用步骤和独立解析）为 {0}。" xml:space="preserve"><value>Referenced flows, including disabled steps and independent parsers, are {0}.</value></data>
+  <data name="本机已加载的模板中未找到 {0}。" xml:space="preserve"><value>The loaded templates do not include {0}. </value></data>
+  <data name="请在导入 SQL 并重启后复核。" xml:space="preserve"><value>Check again after SQL import and restart.</value></data>
+  <data name="本次没有导入 SQL，请另行核实这些模板。" xml:space="preserve"><value>SQL is excluded. Verify these templates separately.</value></data>
+  <data name="需在本机重新核对校正模板 {0}。" xml:space="preserve"><value>Verify local calibration templates {0}.</value></data>
+  <data name="包内有 {0} 份光机档案。请确认与本机设备匹配后再使用。" xml:space="preserve"><value>The backup contains {0} optical profiles. Verify device compatibility before use.</value></data>
+  <data name="请先结束 ARVRPro 测试，保存并关闭流程编辑器。" xml:space="preserve"><value>End ARVRPro tests, save your changes and close the flow editor.</value></data>
+  <data name="检测到旧流程文件，请先在 ARVRPro 中确认并保存流程组。" xml:space="preserve"><value>Legacy flows found. Review and save them in ARVRPro first.</value></data>
+  <data name="包内的前后处理和设备运行设置会整体替换。外部校正文件和 ColorVision.Local.db 需另迁。" xml:space="preserve"><value>Preprocessing, postprocessing and device settings in the backup replace their local counterparts. Transfer calibration files and ColorVision.Local.db separately.</value></data>
 </root>

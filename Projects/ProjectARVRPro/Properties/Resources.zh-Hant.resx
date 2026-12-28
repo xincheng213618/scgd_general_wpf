@@ -1731,4 +1731,22 @@
   <data name="右" xml:space="preserve"><value>右</value></data>
   <data name="下" xml:space="preserve"><value>下</value></data>
   <data name="{0} · {1} 个点位 · {2} 个指标" xml:space="preserve"><value>{0} · {1} 個點位 · {2} 個指標</value></data>
+  <data name="ARVRPro 项目设置" xml:space="preserve"><value>ARVRPro 專案設定</value></data>
+  <data name="流程组、步骤、配方、独立解析、光机档案和输出策略。整套替换，请核实相机与校正。" xml:space="preserve"><value>流程群組、步驟、配方、獨立解析、光機檔案與輸出策略。整套替換，請確認相機與校正。</value></data>
+  <data name="仅项目设置，未找到已保存的流程组" xml:space="preserve"><value>僅專案設定，未找到已儲存的流程群組</value></data>
+  <data name="{0} 个流程组 · {1} 个步骤 · {2} 条独立解析" xml:space="preserve"><value>{0} 個流程群組 · {1} 個步驟 · {2} 筆獨立解析</value></data>
+  <data name="{0} 个本地 Flow 需另迁" xml:space="preserve"><value>{0} 個本機 Flow 需另行移轉</value></data>
+  <data name="ARVRPro 流程组" xml:space="preserve"><value>ARVRPro 流程群組</value></data>
+  <data name="ARVRPro 流程组内容无效。" xml:space="preserve"><value>ARVRPro 流程群組內容無效。</value></data>
+  <data name="已写入 {0} 个流程组。开测前请核对 Flow、预处理、相机、光机档案与校正文件。" xml:space="preserve"><value>已寫入 {0} 個流程群組。測試前請核對 Flow、前處理、相機、光機檔案及校正檔。</value></data>
+  <data name="整体替换 ARVRPro 的 {0} 个流程组，活动组为“{1}”。" xml:space="preserve"><value>整套替換 ARVRPro 的 {0} 個流程群組，作用中群組為「{1}」。</value></data>
+  <data name="引用的 Flow（含禁用步骤和独立解析）为 {0}。" xml:space="preserve"><value>引用的 Flow（含停用步驟及獨立解析）為 {0}。</value></data>
+  <data name="本机已加载的模板中未找到 {0}。" xml:space="preserve"><value>本機已載入的範本中未找到 {0}。</value></data>
+  <data name="请在导入 SQL 并重启后复核。" xml:space="preserve"><value>請在匯入 SQL 並重新啟動後複查。</value></data>
+  <data name="本次没有导入 SQL，请另行核实这些模板。" xml:space="preserve"><value>此次未匯入 SQL，請另行核實這些範本。</value></data>
+  <data name="需在本机重新核对校正模板 {0}。" xml:space="preserve"><value>請在本機重新核對校正範本 {0}。</value></data>
+  <data name="包内有 {0} 份光机档案。请确认与本机设备匹配后再使用。" xml:space="preserve"><value>備份包含 {0} 份光機檔案。請確認與本機裝置相符後再使用。</value></data>
+  <data name="请先结束 ARVRPro 测试，保存并关闭流程编辑器。" xml:space="preserve"><value>請先結束 ARVRPro 測試，儲存並關閉流程編輯器。</value></data>
+  <data name="检测到旧流程文件，请先在 ARVRPro 中确认并保存流程组。" xml:space="preserve"><value>偵測到舊流程檔，請先在 ARVRPro 中確認並儲存流程群組。</value></data>
+  <data name="包内的前后处理和设备运行设置会整体替换。外部校正文件和 ColorVision.Local.db 需另迁。" xml:space="preserve"><value>套件內的前後處理和裝置執行設定會整體取代本機設定。外部校正檔案和 ColorVision.Local.db 需另遷。</value></data>
 </root>

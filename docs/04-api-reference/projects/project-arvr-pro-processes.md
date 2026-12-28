@@ -285,11 +285,13 @@ H/V 使用两个独立实例和不同输出 Key，如 `VRMTFH`、`VRMTFV`。以 
 
 ## 保存、导入与恢复
 
-流程组工具栏的“添加组”和“重命名”分别打开 `ProcessGroupNameWindow`。重命名预填当前组名并全选；名称在确认时去除首尾空白，拒绝空名称、控制字符以及与其他组不区分大小写的重名。确认成功后新组成为当前组，重命名只修改目标组名并保留流程实例及参数；取消或关闭弹窗不写入任何修改。保存失败在弹窗内提示并保留输入以便重试，原内存状态、活动组和配置文件保持不变。
+[工位备份包](../engine-components/workstation-backup.md)按清单恢复 SQL、项目设置和整套 v3 流程组，整项替换公共前后处理及设备运行设置。
 
-默认文件为 `%APPDATA%\ColorVision\Config\ProjectARVRProProcessGroups.json`，路径由 `ViewResultManager.DirectoryPath` 提供。版本 3 格式一起保存活动组序号、流程组、独立解析映射及兼容 Recipe 容器；每项 `ConfigJson` 保存自身配置和 Recipe，相机覆盖作为流程项的可选同级字段保存。旧文件缺少该字段时恢复为默认关闭。
+“添加组”和“重命名”共用 `ProcessGroupNameWindow`，重命名时全选原名。确认时去掉首尾空白，拒绝空名、控制字符和重名（忽略大小写）。新组自动激活，改名保留实例及参数。取消或关闭不写入。保存失败会提示并保留输入供重试，内存、活动组和配置文件不变。
 
-写入先生成同目录临时文件，刷新后替换正式文件；目标已存在时保存前一版为 `.bak`。普通保存失败会记录 `保存ProjectARVRProProcessGroups.json失败`；Recipe 编辑还会提示对应文件保存失败。这时内存值可能已改变，磁盘仍是旧内容，应处理路径、权限或空间问题后重试，不能仅看界面值判断保存成功。
+`ViewResultManager.DirectoryPath` 下的 `ProjectARVRProProcessGroups.json` 默认位于 `%APPDATA%\ColorVision\Config`。v3 保存活动组序号、流程组、独立解析映射和兼容 Recipe 容器。每项的 `ConfigJson` 含配置和 Recipe。同级的相机覆盖字段缺失时默认关闭。
+
+同目录临时文件刷新后替换正式文件，前一版保留为 `.bak`。保存失败会记录 `保存ProjectARVRProProcessGroups.json失败`，Recipe 编辑另有提示。此时内存可能与磁盘不同，请检查路径、权限及空间后重试。
 
 | 入口 / 来源 | 当前行为 |
 | --- | --- |

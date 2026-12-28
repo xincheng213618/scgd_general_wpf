@@ -27,7 +27,7 @@ using ProjectARVRPro.Recipe;
 
 namespace ProjectARVRPro.Process
 {
-    public class ProcessManager : ViewModelBase
+    public partial class ProcessManager : ViewModelBase
     {
         private static readonly ILog log = LogManager.GetLogger(nameof(ProcessManager));
         private const string LegacyPersistFileName = "ProcessMetas.json";
@@ -1384,13 +1384,13 @@ namespace ProjectARVRPro.Process
                 {
                     saveAfterLoad = LoadFromGroupsFile(GroupPersistFilePath);
                 }
-                else if (File.Exists(LegacyGroupPersistFilePath) && IsArvrProGroupsFile(LegacyGroupPersistFilePath))
+                else if (File.Exists(LegacyGroupPersistFilePath) && IsArvrProGroupsFile(LegacyGroupPersistFilePath, Processes))
                 {
                     log.Info($"检测到 ARVRPro 旧共享流程配置，迁移到 {GroupPersistFileName}");
                     LoadFromGroupsFile(LegacyGroupPersistFilePath);
                     saveAfterLoad = true;
                 }
-                else if (File.Exists(LegacyPersistFilePath) && IsArvrProLegacyMetasFile(LegacyPersistFilePath))
+                else if (File.Exists(LegacyPersistFilePath) && IsArvrProLegacyMetasFile(LegacyPersistFilePath, Processes))
                 {
                     MigrateFromOldFormat(LegacyPersistFilePath);
                     saveAfterLoad = true;
@@ -1483,7 +1483,7 @@ namespace ProjectARVRPro.Process
             SeedResultParsersFromGroups();
         }
 
-        private bool IsArvrProGroupsFile(string filePath)
+        private static bool IsArvrProGroupsFile(string filePath, IEnumerable<IProcess> processes)
         {
             try
             {
@@ -1504,7 +1504,7 @@ namespace ProjectARVRPro.Process
                     if (meta.Property("InterStepAction") != null
                         || meta.Property(nameof(ProcessMetaPersist.PictureSwitchConfig)) != null
                         || meta.Property(nameof(ProcessMetaPersist.FlowCameraParameterOverrideConfig)) != null
-                        || IsKnownProcessType(meta.Value<string>(nameof(ProcessMetaPersist.ProcessTypeFullName)), "ProjectARVRPro."))
+                        || IsKnownProcessType(meta.Value<string>(nameof(ProcessMetaPersist.ProcessTypeFullName)), processes))
                     {
                         return true;
                     }
@@ -1519,7 +1519,7 @@ namespace ProjectARVRPro.Process
             }
         }
 
-        private bool IsArvrProLegacyMetasFile(string filePath)
+        private static bool IsArvrProLegacyMetasFile(string filePath, IEnumerable<IProcess> processes)
         {
             try
             {
@@ -1533,7 +1533,7 @@ namespace ProjectARVRPro.Process
                     if (meta.Property("InterStepAction") != null
                         || meta.Property(nameof(ProcessMetaPersist.PictureSwitchConfig)) != null
                         || meta.Property(nameof(ProcessMetaPersist.FlowCameraParameterOverrideConfig)) != null
-                        || IsKnownProcessType(meta.Value<string>(nameof(ProcessMetaPersist.ProcessTypeFullName)), "ProjectARVRPro."))
+                        || IsKnownProcessType(meta.Value<string>(nameof(ProcessMetaPersist.ProcessTypeFullName)), processes))
                     {
                         return true;
                     }
@@ -1548,13 +1548,13 @@ namespace ProjectARVRPro.Process
             }
         }
 
-        private bool IsKnownProcessType(string? processTypeFullName, string projectNamespace)
+        private static bool IsKnownProcessType(string? processTypeFullName, IEnumerable<IProcess> processes)
         {
             if (string.IsNullOrWhiteSpace(processTypeFullName))
                 return false;
 
-            return processTypeFullName.StartsWith(projectNamespace, StringComparison.Ordinal)
-                || Processes.Any(process => string.Equals(process.GetType().FullName, processTypeFullName, StringComparison.Ordinal));
+            return processTypeFullName.StartsWith("ProjectARVRPro.", StringComparison.Ordinal)
+                || processes.Any(process => string.Equals(process.GetType().FullName, processTypeFullName, StringComparison.Ordinal));
         }
 
         private static IEnumerable<JObject> EnumeratePersistedMetas(JToken? groupsToken)
@@ -1739,22 +1739,27 @@ namespace ProjectARVRPro.Process
             return SavePersistedGroups(CreateProcessGroupsRoot());
         }
 
+        private static void WriteProcessGroups(ProcessGroupsRoot root)
+        {
+            if (!Directory.Exists(PersistDirectory)) Directory.CreateDirectory(PersistDirectory);
+
+            WriteAtomically(GroupPersistFilePath, writer =>
+            {
+                JsonSerializer serializer = JsonSerializer.CreateDefault(ExportJsonSerializerSettings);
+                using var jsonWriter = new JsonTextWriter(writer)
+                {
+                    Formatting = serializer.Formatting,
+                    CloseOutput = false,
+                };
+                serializer.Serialize(jsonWriter, root);
+            });
+        }
+
         private bool SavePersistedGroups(ProcessGroupsRoot root, string? change = null)
         {
             try
             {
-                if (!Directory.Exists(PersistDirectory)) Directory.CreateDirectory(PersistDirectory);
-
-                WriteAtomically(GroupPersistFilePath, writer =>
-                {
-                    JsonSerializer serializer = JsonSerializer.CreateDefault(ExportJsonSerializerSettings);
-                    using var jsonWriter = new JsonTextWriter(writer)
-                    {
-                        Formatting = serializer.Formatting,
-                        CloseOutput = false,
-                    };
-                    serializer.Serialize(jsonWriter, root);
-                });
+                WriteProcessGroups(root);
             }
             catch (Exception ex)
             {
