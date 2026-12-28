@@ -112,8 +112,8 @@
   <data name="复制链接" xml:space="preserve">
     <value>Copy Link</value>
   </data>
-  <data name="开始 / 继续上传" xml:space="preserve">
-    <value>Start / Resume Upload</value>
+  <data name="上传未完成项" xml:space="preserve">
+    <value>Upload unfinished items</value>
   </data>
   <data name="打开网页" xml:space="preserve">
     <value>Open Web Page</value>
@@ -588,21 +588,35 @@ A new random password will be generated.</value>
   <data name="另一个 ColorVision 窗口正在处理激活，请稍后重试。" xml:space="preserve">
     <value>Another ColorVision window is processing activation. Try again shortly.</value>
   </data>
-  <data name="当前批次结束后，点击“开始 / 继续上传”处理新加入的项目。" xml:space="preserve"><value>After the current batch, select Start / Resume upload to transfer the newly added items.</value></data>
+  <data name="已暂停，上传记录已保留。" xml:space="preserve"><value>Uploads paused. Your progress has been saved.</value></data>
+  <data name="已暂存" xml:space="preserve"><value>Staged</value></data>
+  <data name="排队中，将自动上传" xml:space="preserve"><value>Queued for automatic upload</value></data>
+  <data name="近期均速 {0}/s" xml:space="preserve"><value>Recent average {0}/s</value></data>
+  <data name="正在上传 · {0} 块并行" xml:space="preserve"><value>Uploading · {0} chunks in parallel</value></data>
   <data name="关闭云盘窗口不影响上传。正在处理 {0}。" xml:space="preserve"><value>Uploads continue when you close the Cloud Drive window. Processing {0}.</value></data>
   <data name="所有文件|*.*" xml:space="preserve"><value>All files|*.*</value></data>
-  <data name="添加文件" xml:space="preserve"><value>Add files</value></data>
-  <data name="添加文件夹" xml:space="preserve"><value>Add folders</value></data>
-  <data name="上传队列" xml:space="preserve"><value>Upload queue</value></data>
-  <data name="已上传" xml:space="preserve"><value>Uploaded</value></data>
-  <data name="搜索已上传文件" xml:space="preserve"><value>Search uploaded files</value></data>
-  <data name="搜索文件名" xml:space="preserve"><value>File name</value></data>
+  <data name="上传文件" xml:space="preserve"><value>Upload files</value></data>
+  <data name="上传文件夹" xml:space="preserve"><value>Upload folders</value></data>
+  <data name="全部" xml:space="preserve"><value>All</value></data>
+  <data name="进行中" xml:space="preserve"><value>In progress</value></data>
+  <data name="已完成" xml:space="preserve"><value>Completed</value></data>
+  <data name="失败" xml:space="preserve"><value>Failed</value></data>
+  <data name="文件名" xml:space="preserve"><value>File name</value></data>
+  <data name="状态" xml:space="preserve"><value>Status</value></data>
+  <data name="大小" xml:space="preserve"><value>Size</value></data>
+  <data name="操作" xml:space="preserve"><value>Actions</value></data>
+  <data name="搜索文件名或链接" xml:space="preserve"><value>Search name or link</value></data>
+  <data name="开始上传" xml:space="preserve"><value>Upload</value></data>
+  <data name="继续上传" xml:space="preserve"><value>Resume</value></data>
+  <data name="重试" xml:space="preserve"><value>Retry</value></data>
+  <data name="已暂停，可继续" xml:space="preserve"><value>Paused</value></data>
+  <data name="上传失败，可重试" xml:space="preserve"><value>Failed · Retry available</value></data>
+  <data name="本次完成 {0} / {1} 项。" xml:space="preserve"><value>Completed {0} of {1} uploads.</value></data>
+  <data name="移除 {0} 条已完成记录和 {1} 个未完成任务？本机断点将被移除，已分享的链接仍按原期限有效。" xml:space="preserve"><value>Remove {0} completed record(s) and {1} unfinished task(s)? This removes local resume data. Shared links keep their original expiry.</value></data>
   <data name="二维码" xml:space="preserve"><value>QR code</value></data>
   <data name="分享链接" xml:space="preserve"><value>Share link</value></data>
   <data name="分享已过期" xml:space="preserve"><value>Share expired</value></data>
-  <data name="移出队列" xml:space="preserve"><value>Remove from queue</value></data>
-  <data name="拖入文件或文件夹，或使用上方按钮添加。" xml:space="preserve"><value>Drop files or folders here, or use the Add buttons.</value></data>
-  <data name="暂无上传记录。" xml:space="preserve"><value>No uploaded files yet.</value></data>
+  <data name="拖入文件或文件夹即可上传，多个任务会自动排队。" xml:space="preserve"><value>Drop files or folders to upload. Additional uploads queue automatically.</value></data>
   <data name="没有匹配的上传记录。" xml:space="preserve"><value>No matching uploads.</value></data>
   <data name="已添加 {0} 项。" xml:space="preserve"><value>Added {0} item(s).</value></data>
   <data name="已添加 {0} 项，跳过 {1} 个重复或不存在的路径。" xml:space="preserve"><value>Added {0} item(s) and skipped {1} duplicate or missing path(s).</value></data>
@@ -610,7 +624,6 @@ A new random password will be generated.</value>
   <data name="已移除本机记录，部分临时压缩包未能清理。" xml:space="preserve"><value>Removed the local records. Some temporary ZIP files could not be removed.</value></data>
   <data name="移除 {0} 条本机记录？已经发出的分享链接在原有效期内仍可使用。" xml:space="preserve"><value>Remove {0} local record(s)? Previously shared links remain valid until they expire.</value></data>
   <data name="移出选中的 {0} 项？本机续传记录将一并移除。" xml:space="preserve"><value>Remove {0} selected item(s) and their local resume records?</value></data>
-  <data name="本次完成 {0} / {1} 项，可在“已上传”中分享。" xml:space="preserve"><value>Completed {0} of {1}. Share completed files from Uploaded.</value></data>
   <data name="本机模式" xml:space="preserve"><value>Device mode</value></data>
   <data name="未登录，可直接使用" xml:space="preserve"><value>No sign-in required</value></data>
   <data name="本机信息" xml:space="preserve"><value>This device</value></data>

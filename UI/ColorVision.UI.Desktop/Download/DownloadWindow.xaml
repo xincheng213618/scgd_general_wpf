@@ -21,34 +21,16 @@
             <GridLength x:Key="SizeWidth">84</GridLength>
             <GridLength x:Key="ActionsWidth">68</GridLength>
 
-            <Style x:Key="FilterTab" TargetType="RadioButton">
-                <Setter Property="Foreground" Value="{DynamicResource CV.Text.WorkspaceMuted}"/>
-                <Setter Property="Cursor" Value="Hand"/>
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="RadioButton">
-                            <Border x:Name="Tab" Background="Transparent" Padding="12,0" Height="30" CornerRadius="6"
-                                    BorderBrush="Transparent" BorderThickness="1">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter Property="Foreground" Value="{DynamicResource DownloadInk}"/>
-                                    <Setter TargetName="Tab" Property="Background" Value="{DynamicResource CV.Surface.WorkspacePressed}"/>
-                                </Trigger>
-                                <Trigger Property="IsChecked" Value="True">
-                                    <Setter Property="Foreground" Value="{DynamicResource CV.Accent.Primary}"/>
-                                    <Setter Property="FontWeight" Value="SemiBold"/>
-                                    <Setter TargetName="Tab" Property="Background" Value="{DynamicResource CV.Surface.Window}"/>
-                                    <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource CV.Border.Workspace}"/>
-                                </Trigger>
-                                <Trigger Property="IsKeyboardFocused" Value="True">
-                                    <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
+            <Style x:Key="DownloadProgress" TargetType="ProgressBar" BasedOn="{StaticResource CV.Transfer.Progress}">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsPaused}" Value="True">
+                        <Setter Property="Foreground" Value="{DynamicResource CV.Text.WorkspaceMuted}"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="DownloadRow" TargetType="ListBoxItem" BasedOn="{StaticResource CV.Transfer.Row}">
+                <Setter Property="AutomationProperties.Name" Value="{Binding FileName}"/>
+                <Setter Property="AutomationProperties.ItemStatus" Value="{Binding StatusText}"/>
             </Style>
 
             <Style x:Key="Metadata" TargetType="TextBlock">
@@ -85,13 +67,13 @@
 
             <Border Grid.Column="1" Margin="16,0" Background="{DynamicResource CV.Surface.WorkspaceHover}" CornerRadius="8" Padding="2">
                 <StackPanel Orientation="Horizontal">
-                    <RadioButton x:Name="FilterAll" Style="{StaticResource FilterTab}" Content="{x:Static properties:Resources.DownloadFilterAll}"
+                    <RadioButton x:Name="FilterAll" Style="{StaticResource CV.Transfer.Filter}" Content="{x:Static properties:Resources.DownloadFilterAll}"
                                  GroupName="DownloadFilter" IsChecked="True" Checked="Filter_Checked"/>
-                    <RadioButton x:Name="FilterActive" Style="{StaticResource FilterTab}" Content="{x:Static properties:Resources.DownloadFilterActive}"
+                    <RadioButton x:Name="FilterActive" Style="{StaticResource CV.Transfer.Filter}" Content="{x:Static properties:Resources.DownloadFilterActive}"
                                  GroupName="DownloadFilter" Checked="Filter_Checked"/>
-                    <RadioButton x:Name="FilterCompleted" Style="{StaticResource FilterTab}" Content="{x:Static properties:Resources.Completed}"
+                    <RadioButton x:Name="FilterCompleted" Style="{StaticResource CV.Transfer.Filter}" Content="{x:Static properties:Resources.Completed}"
                                  GroupName="DownloadFilter" Checked="Filter_Checked"/>
-                    <RadioButton x:Name="FilterFailed" Style="{StaticResource FilterTab}" Content="{x:Static properties:Resources.Failed}"
+                    <RadioButton x:Name="FilterFailed" Style="{StaticResource CV.Transfer.Filter}" Content="{x:Static properties:Resources.Failed}"
                                  GroupName="DownloadFilter" Checked="Filter_Checked"/>
                 </StackPanel>
             </Border>

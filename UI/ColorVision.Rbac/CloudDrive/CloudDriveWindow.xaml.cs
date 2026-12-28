@@ -17,7 +17,6 @@ public partial class CloudDriveWindow : Window
     private readonly CloudDriveManager _manager;
     private readonly ListCollectionView _view;
     private readonly DispatcherTimer _expiryTimer;
-    private bool _showHistory;
     private string _search = string.Empty;
 
     public static void ShowCloudDrive()
@@ -25,13 +24,13 @@ public partial class CloudDriveWindow : Window
         _window ??= new CloudDriveWindow();
         if (Application.Current?.GetActiveWindow() is { IsVisible: true } owner && owner != _window && owner is not RbacManagerWindow)
             _window.Owner = owner;
-        if (_window.IsVisible) _window.SelectOpeningView();
+        if (_window.IsVisible) _window.ShowAll();
         _window.Show();
         if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
         _window.Activate();
     }
 
-    /// <summary>Opens the existing queue with selected source files; upload starts from the cloud window.</summary>
+    /// <summary>Opens Cloud Drive and automatically uploads the newly added paths.</summary>
     public static void ShowCloudDrive(IEnumerable<string> paths)
     {
         ShowCloudDrive();
@@ -47,9 +46,7 @@ public partial class CloudDriveWindow : Window
     public void SelectTransfer(CloudDriveItem item)
     {
         if (!_manager.Items.Contains(item)) return;
-        if (item.IsComplete) SearchBox.Clear();
-        (item.IsComplete ? HistoryTab : QueueTab).IsChecked = true;
-        _view.Refresh();
+        ShowAll();
         FilesList.SelectedItem = item;
         FilesList.ScrollIntoView(item);
     }
@@ -63,6 +60,8 @@ public partial class CloudDriveWindow : Window
 
         _view = new ListCollectionView(_manager.Items) { Filter = MatchesView };
         _view.LiveFilteringProperties.Add(nameof(CloudDriveItem.IsComplete));
+        _view.LiveFilteringProperties.Add(nameof(CloudDriveItem.IsFailed));
+        _view.LiveFilteringProperties.Add(nameof(CloudDriveItem.ShareUrl));
         _view.IsLiveFiltering = true;
         FilesList.ItemsSource = _view;
         ((INotifyCollectionChanged)_view).CollectionChanged += ViewCollectionChanged;
@@ -72,10 +71,15 @@ public partial class CloudDriveWindow : Window
         _expiryTimer.Tick += (_, _) => RefreshShareAvailability();
         IsVisibleChanged += (_, _) =>
         {
-            if (IsVisible) SelectOpeningView();
-            UpdateExpiryTimer();
+            if (IsVisible)
+            {
+                ShowAll();
+                RefreshShareAvailability();
+                _expiryTimer.Start();
+            }
+            else _expiryTimer.Stop();
         };
-        SelectOpeningView();
+        UpdateView();
         Loaded += async (_, _) => await _manager.RefreshCapabilitiesAsync();
         Closed += (_, _) =>
         {
@@ -94,7 +98,11 @@ public partial class CloudDriveWindow : Window
         };
     }
 
-    private void SelectOpeningView() => (_manager.IsBusy ? QueueTab : HistoryTab).IsChecked = true;
+    private void ShowAll()
+    {
+        FilterAll.IsChecked = true;
+        SearchBox.Clear();
+    }
 
     private void AddFiles_Click(object sender, RoutedEventArgs e)
     {
@@ -113,7 +121,7 @@ public partial class CloudDriveWindow : Window
         try
         {
             _manager.AddPaths(paths);
-            QueueTab.IsChecked = true;
+            ShowAll();
             if (_view.Count > 0)
                 FilesList.ScrollIntoView(_view.GetItemAt(0));
             return true;
@@ -144,70 +152,78 @@ public partial class CloudDriveWindow : Window
 
     private async void Start_Click(object sender, RoutedEventArgs e)
     {
-        QueueTab.IsChecked = true;
-        await _manager.UploadAsync();
+        // Snapshot the visible tasks before live filtering removes items as they finish.
+        await UploadItemsAsync(_view.OfType<CloudDriveItem>());
     }
 
-    private async void Retry_Click(object sender, RoutedEventArgs e)
+    private async void Retry_Click(object sender, RoutedEventArgs e) =>
+        await UploadItemsAsync(FilesList.SelectedItems.OfType<CloudDriveItem>());
+
+    private async void UploadItem_Click(object sender, RoutedEventArgs e)
     {
-        var selection = FilesList.SelectedItems.OfType<CloudDriveItem>().ToArray();
-        if (selection.Length > 0)
-            await _manager.UploadSelectedAsync(selection);
+        if (sender is Button { DataContext: CloudDriveItem item })
+            await UploadItemsAsync([item]);
+    }
+
+    private bool CanUpload(CloudDriveItem item) => !item.IsComplete && !_manager.IsScheduled(item);
+
+    private async Task UploadItemsAsync(IEnumerable<CloudDriveItem> items)
+    {
+        var selection = items.Where(CanUpload).ToArray();
+        if (selection.Length == 0) return;
+        var upload = _manager.UploadSelectedAsync(selection);
+        UpdateActions();
+        await upload;
+        UpdateActions();
     }
 
     private void Pause_Click(object sender, RoutedEventArgs e) => _manager.Pause();
     private void Hide_Click(object sender, RoutedEventArgs e) => Hide();
 
-    private bool MatchesView(object item) =>
-        item is CloudDriveItem file && file.IsComplete == _showHistory &&
-        (!_showHistory || file.DisplayName.Contains(_search, StringComparison.CurrentCultureIgnoreCase));
-
-    private void View_Changed(object sender, RoutedEventArgs e)
+    private bool MatchesView(object item)
     {
-        if (_view != null)
-            UpdateView();
+        if (item is not CloudDriveItem file) return false;
+        if (FilterActive.IsChecked == true && (file.IsComplete || file.IsFailed)) return false;
+        if (FilterCompleted.IsChecked == true && !file.IsComplete) return false;
+        if (FilterFailed.IsChecked == true && !file.IsFailed) return false;
+        return _search.Length == 0 || file.DisplayName.Contains(_search, StringComparison.CurrentCultureIgnoreCase)
+            || file.ShareUrl.Contains(_search, StringComparison.OrdinalIgnoreCase);
     }
 
-    private void UpdateView()
-    {
-        _showHistory = HistoryTab.IsChecked == true;
-        FilesList.ItemTemplate = (DataTemplate)FindResource(_showHistory ? "HistoryRow" : "QueueRow");
-        RemoveButton.Content = LocalizedText.Get(_showHistory ? "移除本机记录" : "移出队列");
-        _view.Refresh();
-        UpdateEmptyText();
-        UpdateExpiryTimer();
-        UpdateActions();
-    }
+    private void View_Changed(object sender, RoutedEventArgs e) => UpdateView();
 
     private void Search_Changed(object sender, TextChangedEventArgs e)
     {
         _search = SearchBox.Text.Trim();
-        if (_view == null || !_showHistory) return;
-        _view.Refresh();
-        UpdateEmptyText();
+        UpdateView();
     }
 
-    private void UpdateEmptyText() => EmptyText.Text = LocalizedText.Get(!_showHistory
-        ? "拖入文件或文件夹，或使用上方按钮添加。"
-        : _search.Length == 0 ? "暂无上传记录。" : "没有匹配的上传记录。");
-
-    private void UpdateExpiryTimer()
+    private void Find_Executed(object sender, ExecutedRoutedEventArgs e)
     {
-        if (_showHistory && IsVisible)
-        {
-            RefreshShareAvailability();
-            _expiryTimer.Start();
-        }
-        else
-        {
-            _expiryTimer.Stop();
-        }
+        SearchBox.Focus();
+        SearchBox.SelectAll();
+    }
+
+    private void Search_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape) return;
+        SearchBox.Clear();
+        e.Handled = true;
+    }
+
+    private void UpdateView()
+    {
+        if (_view == null) return;
+        _view.Refresh();
+        EmptyText.Text = LocalizedText.Get(FilterAll.IsChecked == true && _search.Length == 0
+            ? "拖入文件或文件夹即可上传，多个任务会自动排队。" : "没有匹配的上传记录。");
+        UpdateActions();
     }
 
     private void RefreshShareAvailability()
     {
-        foreach (var item in _view.OfType<CloudDriveItem>())
-            item.RefreshShareAvailability();
+        foreach (var item in _manager.Items)
+            if (item.IsComplete) item.RefreshShareAvailability();
     }
 
     private void ManagerPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -220,10 +236,10 @@ public partial class CloudDriveWindow : Window
 
     private void UpdateActions()
     {
-        bool hasSelection = FilesList.SelectedItems.Count > 0;
-        RemoveButton.IsEnabled = _manager.IsIdle && hasSelection;
-        RetryButton.IsEnabled = _manager.IsIdle && !_showHistory && hasSelection;
-        StartButton.IsEnabled = _manager.IsIdle && (_showHistory ? _manager.Items.Any(item => !item.IsComplete) : _view.Count > 0);
+        var selected = FilesList.SelectedItems.OfType<CloudDriveItem>();
+        RemoveButton.IsEnabled = _manager.IsIdle && FilesList.SelectedItems.Count > 0;
+        RetryButton.IsEnabled = selected.Any(CanUpload);
+        StartButton.IsEnabled = _manager.IsIdle && _view.OfType<CloudDriveItem>().Any(CanUpload);
     }
 
     private void Copy_Click(object sender, RoutedEventArgs e)
@@ -266,11 +282,15 @@ public partial class CloudDriveWindow : Window
         var selection = FilesList.SelectedItems.OfType<CloudDriveItem>().ToArray();
         if (selection.Length == 0) return;
 
-        string? confirmation = _showHistory
-            ? LocalizedText.Format($"移除 {selection.Length} 条本机记录？已经发出的分享链接在原有效期内仍可使用。")
-            : selection.Any(item => item.Offset > 0 || !string.IsNullOrEmpty(item.UploadId))
-                ? LocalizedText.Format($"移出选中的 {selection.Length} 项？本机续传记录将一并移除。")
-                : null;
+        int completed = selection.Count(item => item.IsComplete);
+        int unfinished = selection.Length - completed;
+        string? confirmation = null;
+        if (completed > 0 && unfinished > 0)
+            confirmation = LocalizedText.Format($"移除 {completed} 条已完成记录和 {unfinished} 个未完成任务？本机断点将被移除，已分享的链接仍按原期限有效。");
+        else if (completed > 0)
+            confirmation = LocalizedText.Format($"移除 {completed} 条本机记录？已经发出的分享链接在原有效期内仍可使用。");
+        else if (selection.Any(item => item.ConfirmedBytes > 0 || !string.IsNullOrEmpty(item.UploadId)))
+            confirmation = LocalizedText.Format($"移出选中的 {unfinished} 项？本机续传记录将一并移除。");
         if (confirmation != null && MessageBox.Show(this, confirmation, (string)RemoveButton.Content,
                 MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
             return;

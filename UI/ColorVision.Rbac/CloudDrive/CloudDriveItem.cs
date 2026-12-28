@@ -27,10 +27,10 @@ public sealed class CloudDriveItem : ViewModelBase
     internal UploadSourceVersion? PreviewVersion { get; set; }
     public string Fingerprint { get; set; } = "";
     public string UploadId { get; set; } = "";
-    public long Offset { get; set; }
+    public long ConfirmedBytes { get; set; }
     public string ShareUrl { get; set; } = "";
     public DateTimeOffset? ExpiresAt { get; set; }
-    public string Status { get; set; } = "等待上传";
+    public string Status { get; set; } = DisplayText.Get("已暂存");
     public string Error { get; set; } = "";
 
     internal long? SentBytes { get; set; }
@@ -42,7 +42,7 @@ public sealed class CloudDriveItem : ViewModelBase
     {
         get
         {
-            long displayedBytes = SentBytes ?? Offset;
+            long displayedBytes = SentBytes ?? ConfirmedBytes;
             if (IsComplete || (Size > 0 && displayedBytes >= Size)) return 100;
             return Size > 0 ? Math.Min(99.9, 100d * displayedBytes / Size) : 0;
         }
@@ -50,9 +50,12 @@ public sealed class CloudDriveItem : ViewModelBase
 
     [JsonIgnore] public bool HasUploadProgress => SentBytes.HasValue && !IsComplete;
     [JsonIgnore] public string ProgressText => $"{Progress:0.0}%";
+    [JsonIgnore] public string ProgressSizeText => FormatSize(SentBytes ?? ConfirmedBytes);
     [JsonIgnore] public bool IsComplete => !string.IsNullOrEmpty(ShareUrl);
+    [JsonIgnore] public bool IsFailed => !IsComplete && !string.IsNullOrEmpty(Error);
     [JsonIgnore] public bool CanShare => IsComplete && (!ExpiresAt.HasValue || ExpiresAt > DateTimeOffset.Now);
-    [JsonIgnore] public string SizeText => FormatSize(Size);
+    [JsonIgnore] public string SizeText => IsFolder && Size == 0 ? "—" : FormatSize(Size);
+    [JsonIgnore] public bool ShowProgress => !IsComplete && (HasUploadProgress || ConfirmedBytes > 0);
     [JsonIgnore] public string Detail
     {
         get
@@ -60,14 +63,14 @@ public sealed class CloudDriveItem : ViewModelBase
             if (IsComplete)
                 return ExpiresAt.HasValue ? $"分享有效至 {ExpiresAt.Value.LocalDateTime:yyyy-MM-dd HH:mm}" : "上传完成，可分享";
             if (SentBytes is long sent)
-                return $"已发送 {FormatSize(sent)} / {SizeText} · 服务端已确认 {FormatSize(Offset)}";
-            return Offset > 0 || !string.IsNullOrEmpty(UploadId) ? $"服务端已确认 {FormatSize(Offset)} / {SizeText}" : SizeText;
+                return $"已发送 {FormatSize(sent)} / {SizeText} · 服务端已确认 {FormatSize(ConfirmedBytes)}";
+            return ConfirmedBytes > 0 || !string.IsNullOrEmpty(UploadId) ? $"服务端已确认 {FormatSize(ConfirmedBytes)} / {SizeText}" : SizeText;
         }
     }
     [JsonIgnore] public string UploadMessage => string.IsNullOrEmpty(Error) ? TransferNotice : Error;
     [JsonIgnore] public bool HasUploadMessage => !string.IsNullOrEmpty(UploadMessage);
-    [JsonIgnore] public string CurrentSpeedText => UploadBytesPerSecond is double speed
-        ? $"当前速度 {FormatSize((long)Math.Round(speed))}/s"
+    [JsonIgnore] public string CurrentSpeedText => HasUploadMessage ? "" : UploadBytesPerSecond is double speed
+        ? DisplayText.Format($"近期均速 {FormatSize((long)Math.Round(speed))}/s")
         : "正在测速…";
     [JsonIgnore] public string RemainingTimeText => HasUploadProgress && SentBytes < Size && !HasUploadMessage
         ? EstimatedRemaining is TimeSpan remaining ? $"预计剩余 {FormatRemainingTime(remaining)}" : "正在估算剩余时间…"

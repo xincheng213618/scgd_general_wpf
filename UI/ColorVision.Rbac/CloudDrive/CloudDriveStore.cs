@@ -21,7 +21,11 @@ public sealed class CloudDriveStore(string directory)
         foreach (var item in state.Items)
         {
             if (!Guid.TryParseExact(item.Id, "N", out _)) throw new InvalidDataException("云盘记录标识无效。");
-            item.Status = item.IsComplete ? item.CanShare ? "上传完成" : "分享已过期" : "已暂停，可继续";
+            // Older clients put the pause notice in Error. Paused uploads remain resumable, not failed.
+            if (item.Error == "断点已保留；继续上传时将查询服务器确认的分片。") item.Error = "";
+            item.Status = DisplayText.Get(item.IsComplete
+                ? item.CanShare ? "已完成" : "分享已过期"
+                : item.IsFailed ? "上传失败，可重试" : "已暂停，可继续");
         }
         return state;
     }

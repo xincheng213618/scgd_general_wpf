@@ -1,0 +1,109 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="CV.Transfer.Ink" Color="{DynamicResource CV.Color.Docking.Text}"/>
+    <SolidColorBrush x:Key="CV.Transfer.Rule" Color="{DynamicResource CV.Color.Docking.Border}" Opacity="0.56"/>
+
+    <Style x:Key="CV.Transfer.Filter" TargetType="RadioButton">
+        <Setter Property="Foreground" Value="{DynamicResource CV.Text.WorkspaceMuted}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Border x:Name="Tab" Background="Transparent" Padding="12,0" Height="30" CornerRadius="6"
+                            BorderBrush="Transparent" BorderThickness="1">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource CV.Transfer.Ink}"/>
+                            <Setter TargetName="Tab" Property="Background" Value="{DynamicResource CV.Surface.WorkspacePressed}"/>
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource CV.Accent.Primary}"/>
+                            <Setter Property="FontWeight" Value="SemiBold"/>
+                            <Setter TargetName="Tab" Property="Background" Value="{DynamicResource CV.Surface.Window}"/>
+                            <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource CV.Border.Workspace}"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Tab" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="CV.Transfer.Input" TargetType="Control">
+        <Setter Property="Background" Value="{DynamicResource CV.Surface.Window}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource CV.Border.Workspace}"/>
+        <Setter Property="Foreground" Value="{DynamicResource CV.Transfer.Ink}"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="MinHeight" Value="34"/>
+        <Setter Property="Padding" Value="9,3"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Control">
+                    <Border BorderThickness="1" CornerRadius="7" BorderBrush="{TemplateBinding BorderBrush}"
+                            Background="{TemplateBinding Background}">
+                        <ScrollViewer x:Name="PART_ContentHost" Focusable="False"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="CV.Transfer.Progress" TargetType="ProgressBar">
+        <Setter Property="Foreground" Value="{DynamicResource CV.Accent.Primary}"/>
+        <Setter Property="Height" Value="4"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ProgressBar">
+                    <Grid x:Name="PART_Track">
+                        <Border Background="{DynamicResource CV.Surface.WorkspacePressed}" CornerRadius="2"/>
+                        <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" HorizontalAlignment="Left" CornerRadius="2"/>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="CV.Transfer.Row" TargetType="ListBoxItem">
+        <Setter Property="Foreground" Value="{DynamicResource CV.Transfer.Ink}"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <!-- A recycling panel may remember the previous extent after a window shrinks. -->
+        <Setter Property="Width" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=ItemsPresenter}}"/>
+        <Setter Property="HorizontalAlignment" Value="Left"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Grid Background="{TemplateBinding Background}" MinHeight="50">
+                        <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource CV.Transfer.Rule}" Margin="16,0,12,0"/>
+                        <Border x:Name="Selection" Width="3" Height="26" CornerRadius="1.5" Background="{DynamicResource CV.Accent.Primary}"
+                                Visibility="Collapsed" HorizontalAlignment="Left"/>
+                        <ContentPresenter VerticalAlignment="Center" Margin="16,5,12,6"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Background" Value="{DynamicResource CV.Surface.WorkspaceIcon}"/>
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter Property="Background" Value="{DynamicResource CV.Tag.Background}"/>
+                            <Setter TargetName="Selection" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Selection" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>

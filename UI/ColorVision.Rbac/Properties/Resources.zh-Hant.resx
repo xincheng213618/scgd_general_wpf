@@ -112,8 +112,8 @@
   <data name="复制链接" xml:space="preserve">
     <value>複製鏈接</value>
   </data>
-  <data name="开始 / 继续上传" xml:space="preserve">
-    <value>開始 / 繼續上傳</value>
+  <data name="上传未完成项" xml:space="preserve">
+    <value>上傳未完成項目</value>
   </data>
   <data name="打开网页" xml:space="preserve">
     <value>打開網頁</value>
@@ -588,21 +588,35 @@
   <data name="另一个 ColorVision 窗口正在处理激活，请稍后重试。" xml:space="preserve">
     <value>另一個 ColorVision 視窗正在處理啟用，請稍後重試。</value>
   </data>
-  <data name="当前批次结束后，点击“开始 / 继续上传”处理新加入的项目。" xml:space="preserve"><value>目前批次結束後，點選「開始 / 繼續上傳」處理新加入的項目。</value></data>
+  <data name="已暂停，上传记录已保留。" xml:space="preserve"><value>已暫停，上傳記錄已保留。</value></data>
+  <data name="已暂存" xml:space="preserve"><value>已暫存</value></data>
+  <data name="排队中，将自动上传" xml:space="preserve"><value>排隊中，將自動上傳</value></data>
+  <data name="近期均速 {0}/s" xml:space="preserve"><value>近期均速 {0}/s</value></data>
+  <data name="正在上传 · {0} 块并行" xml:space="preserve"><value>正在上傳 · {0} 個分塊並行</value></data>
   <data name="关闭云盘窗口不影响上传。正在处理 {0}。" xml:space="preserve"><value>關閉雲盤視窗不影響上傳。正在處理 {0}。</value></data>
   <data name="所有文件|*.*" xml:space="preserve"><value>所有檔案|*.*</value></data>
-  <data name="添加文件" xml:space="preserve"><value>加入檔案</value></data>
-  <data name="添加文件夹" xml:space="preserve"><value>加入資料夾</value></data>
-  <data name="上传队列" xml:space="preserve"><value>上傳佇列</value></data>
-  <data name="已上传" xml:space="preserve"><value>已上傳</value></data>
-  <data name="搜索已上传文件" xml:space="preserve"><value>搜尋已上傳的檔案</value></data>
-  <data name="搜索文件名" xml:space="preserve"><value>搜尋檔名</value></data>
+  <data name="上传文件" xml:space="preserve"><value>上傳檔案</value></data>
+  <data name="上传文件夹" xml:space="preserve"><value>上傳資料夾</value></data>
+  <data name="全部" xml:space="preserve"><value>全部</value></data>
+  <data name="进行中" xml:space="preserve"><value>進行中</value></data>
+  <data name="已完成" xml:space="preserve"><value>已完成</value></data>
+  <data name="失败" xml:space="preserve"><value>失敗</value></data>
+  <data name="文件名" xml:space="preserve"><value>檔案名稱</value></data>
+  <data name="状态" xml:space="preserve"><value>狀態</value></data>
+  <data name="大小" xml:space="preserve"><value>大小</value></data>
+  <data name="操作" xml:space="preserve"><value>操作</value></data>
+  <data name="搜索文件名或链接" xml:space="preserve"><value>搜尋檔名或連結</value></data>
+  <data name="开始上传" xml:space="preserve"><value>開始上傳</value></data>
+  <data name="继续上传" xml:space="preserve"><value>繼續上傳</value></data>
+  <data name="重试" xml:space="preserve"><value>重試</value></data>
+  <data name="已暂停，可继续" xml:space="preserve"><value>已暫停，可繼續</value></data>
+  <data name="上传失败，可重试" xml:space="preserve"><value>上傳失敗，可重試</value></data>
+  <data name="本次完成 {0} / {1} 项。" xml:space="preserve"><value>本次完成 {0} / {1} 項。</value></data>
+  <data name="移除 {0} 条已完成记录和 {1} 个未完成任务？本机断点将被移除，已分享的链接仍按原期限有效。" xml:space="preserve"><value>移除 {0} 筆已完成記錄和 {1} 個未完成工作？本機斷點將被移除，已分享的連結仍按原期限有效。</value></data>
   <data name="二维码" xml:space="preserve"><value>QR 碼</value></data>
   <data name="分享链接" xml:space="preserve"><value>分享連結</value></data>
   <data name="分享已过期" xml:space="preserve"><value>分享已過期</value></data>
-  <data name="移出队列" xml:space="preserve"><value>移出佇列</value></data>
-  <data name="拖入文件或文件夹，或使用上方按钮添加。" xml:space="preserve"><value>拖入檔案或資料夾，或使用上方按鈕加入。</value></data>
-  <data name="暂无上传记录。" xml:space="preserve"><value>目前沒有上傳記錄。</value></data>
+  <data name="拖入文件或文件夹即可上传，多个任务会自动排队。" xml:space="preserve"><value>拖入檔案或資料夾即可上傳，多項工作會自動排隊。</value></data>
   <data name="没有匹配的上传记录。" xml:space="preserve"><value>找不到相符的上傳記錄。</value></data>
   <data name="已添加 {0} 项。" xml:space="preserve"><value>已加入 {0} 項。</value></data>
   <data name="已添加 {0} 项，跳过 {1} 个重复或不存在的路径。" xml:space="preserve"><value>已加入 {0} 項，略過 {1} 個重複或不存在的路徑。</value></data>
@@ -610,7 +624,6 @@
   <data name="已移除本机记录，部分临时压缩包未能清理。" xml:space="preserve"><value>已移除本機記錄，部分暫存 ZIP 檔未能清除。</value></data>
   <data name="移除 {0} 条本机记录？已经发出的分享链接在原有效期内仍可使用。" xml:space="preserve"><value>移除 {0} 筆本機記錄？已傳出的分享連結在原有效期限內仍可使用。</value></data>
   <data name="移出选中的 {0} 项？本机续传记录将一并移除。" xml:space="preserve"><value>移出選取的 {0} 項？本機續傳記錄將一併移除。</value></data>
-  <data name="本次完成 {0} / {1} 项，可在“已上传”中分享。" xml:space="preserve"><value>本次完成 {0} / {1} 項，可在「已上傳」中分享。</value></data>
   <data name="本机模式" xml:space="preserve"><value>本機模式</value></data>
   <data name="未登录，可直接使用" xml:space="preserve"><value>未登入，可直接使用</value></data>
   <data name="本机信息" xml:space="preserve"><value>本機資訊</value></data>

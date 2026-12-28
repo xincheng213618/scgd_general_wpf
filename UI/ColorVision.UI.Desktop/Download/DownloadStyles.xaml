@@ -1,5 +1,8 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/ColorVision.Themes;component/Themes/Components/TransferList.xaml"/>
+    </ResourceDictionary.MergedDictionaries>
     <SolidColorBrush x:Key="DownloadInk" Color="{DynamicResource CV.Color.Docking.Text}"/>
     <SolidColorBrush x:Key="DownloadRule" Color="{DynamicResource CV.Color.Docking.Border}" Opacity="0.56"/>
 
@@ -64,27 +67,5 @@
         <Setter Property="BorderBrush" Value="Transparent"/>
     </Style>
 
-    <Style x:Key="DownloadInput" TargetType="Control">
-        <Setter Property="Background" Value="{DynamicResource CV.Surface.Window}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource CV.Border.Workspace}"/>
-        <Setter Property="Foreground" Value="{DynamicResource DownloadInk}"/>
-        <Setter Property="VerticalContentAlignment" Value="Center"/>
-        <Setter Property="MinHeight" Value="34"/>
-        <Setter Property="Padding" Value="9,3"/>
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="Control">
-                    <Border BorderThickness="1" CornerRadius="7" BorderBrush="{TemplateBinding BorderBrush}"
-                            Background="{TemplateBinding Background}">
-                        <ScrollViewer x:Name="PART_ContentHost" Focusable="False"/>
-                    </Border>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-        <Style.Triggers>
-            <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                <Setter Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
-            </Trigger>
-        </Style.Triggers>
-    </Style>
+    <Style x:Key="DownloadInput" TargetType="Control" BasedOn="{StaticResource CV.Transfer.Input}"/>
 </ResourceDictionary>

@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net;
@@ -11,28 +13,39 @@ using log4net;
 namespace ColorVision.Rbac.CloudDrive;
 
 public sealed record TransferCapabilities(bool AnonymousTransferUploadEnabled, long AnonymousTransferMaxBytes);
-public sealed record TransferSession(string UploadId, string Name, long TotalSize, long Offset, bool Complete, string ShareUrl, DateTimeOffset? ExpiresAt, int ChunkSize);
 public sealed record TransferProgress(long Sent, long Confirmed, long Total)
 {
     internal bool AwaitingConfirmation { get; init; }
+    internal int PendingParts { get; init; }
     internal string? RetryNotice { get; init; }
 }
 
 public sealed class TransferClient(HttpClient http, Uri baseUri, string clientId)
 {
-    private const int MinChunkSize = 64 * 1024;
-    private const int InitialChunkSize = 1024 * 1024;
-    private const int MaxChunkSize = 8 * 1024 * 1024;
-    private static readonly TimeSpan FastChunkTime = TimeSpan.FromSeconds(4);
-    private static readonly TimeSpan SlowChunkTime = TimeSpan.FromSeconds(12);
+    private sealed record TransferSession(string UploadId, string Name, long TotalSize, int PartSize, int MaxParallelParts,
+        Dictionary<int, string> Parts, bool Complete, string Sha256, string ShareUrl, DateTimeOffset? ExpiresAt)
+    {
+        public int Count => checked((int)((TotalSize + PartSize - 1) / PartSize));
+        public long Start(int number) => (long)(number - 1) * PartSize;
+        public int Length(int number) => (int)Math.Min(PartSize, TotalSize - Start(number));
+        public long ConfirmedBytes => Parts.Keys.Sum(number => (long)Length(number));
+    }
+
+    private sealed record PartReceipt(int PartNumber, string Sha256);
+
+    private const int SmallPartSize = 1024 * 1024;
+    private const int MaxPartSize = 8 * SmallPartSize;
+    private const int MaxConcurrency = 4;
+    private int _nextPartSize = MaxPartSize;
+    private int _proxyLimit = MaxPartSize;
+    private static readonly TimeSpan CompletionTimeout = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan UploadInactivityTimeout = TimeSpan.FromSeconds(60);
     private static readonly ILog Log = LogManager.GetLogger(typeof(TransferClient));
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
-    internal TimeProvider Clock { get; init; } = TimeProvider.System;
-
-    public Task<TransferCapabilities> GetCapabilitiesAsync(CancellationToken token) => RequestAsync<TransferCapabilities>(HttpMethod.Get, "api/auth/session", null, null, token);
+    public Task<TransferCapabilities> GetCapabilitiesAsync(CancellationToken token) =>
+        RequestAsync<TransferCapabilities>(HttpMethod.Get, "api/auth/session", null, token);
 
     public async Task UploadAsync(CloudDriveItem item, Action checkpoint, IProgress<TransferProgress>? progress, CancellationToken token)
     {
@@ -49,7 +62,13 @@ public sealed class TransferClient(HttpClient http, Uri baseUri, string clientId
         item.Fingerprint = fingerprint;
         checkpoint();
 
-        void ReportRetry(string message) => progress?.Report(new(item.Offset, item.Offset, item.Size) { RetryNotice = message });
+        void ReportRetry(string message) => progress?.Report(new(item.ConfirmedBytes, item.ConfirmedBytes, item.Size) { RetryNotice = message });
+
+        Task<TransferSession> CreateAsync(int limit) => RetryRequestAsync(() => RequestAsync<TransferSession>(
+            HttpMethod.Post, "api/transfer/uploads", JsonContent.Create(new
+            {
+                filename = item.RemoteName, total_size = item.Size, fingerprint, max_part_size = limit
+            }), token), ReportRetry, token);
 
         TransferSession? session = null;
         if (!string.IsNullOrEmpty(item.UploadId))
@@ -57,99 +76,248 @@ public sealed class TransferClient(HttpClient http, Uri baseUri, string clientId
             try { session = await RetryRequestAsync(() => GetSessionAsync(item.UploadId, token), ReportRetry, token); }
             catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
             {
-                // An expired receipt cannot be safely replaced under the same remote name.
+                // Expired receipts and legacy offset sessions have no reusable parts.
                 item.UploadId = "";
                 item.RemoteName = UniqueRemoteName(item.DisplayName);
-                item.Offset = 0;
+                item.ConfirmedBytes = 0;
                 checkpoint();
             }
         }
-        session ??= await RetryRequestAsync(() => RequestAsync<TransferSession>(HttpMethod.Post, "api/transfer/uploads",
-            JsonContent.Create(new { filename = item.RemoteName, total_size = item.Size, fingerprint }, options: JsonOptions), null, token), ReportRetry, token);
-        ApplySession(item, session, checkpoint, progress);
-        int maxChunkSize = Math.Clamp(session.ChunkSize, MinChunkSize, MaxChunkSize);
-        int chunkSize = Math.Min(InitialChunkSize, maxChunkSize);
-        int fastChunks = 0;
-        var buffer = new byte[chunkSize];
-        while (!session.Complete && session.Offset < item.Size)
+        session ??= await CreateAsync(Math.Min(_proxyLimit, _nextPartSize));
+        bool repaired = false;
+        while (true)
         {
-            token.ThrowIfCancellationRequested();
-            long start = session.Offset;
-            string uploadId = session.UploadId;
-            bool mustCheckOffset = false;
-            HttpRequestException? conflict = null;
-            session = await RetryRequestAsync(async () =>
+            ApplySession(item, session, checkpoint, progress);
+            if (session.Complete) return;
+            try
             {
-                if (mustCheckOffset)
-                {
-                    // A lost response can still have committed the block. A failed lookup must never resend it.
-                    ReportRetry("正在查询服务器断点…");
-                    var recovered = await GetSessionAsync(uploadId, token);
-                    ValidateSession(item, recovered);
-                    if (recovered.Complete || recovered.Offset != start) return recovered;
-                    if (conflict != null) throw conflict;
-                }
+                await SendPartsAsync(file, item, session, checkpoint, progress, token);
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.RequestEntityTooLarge && session.PartSize > SmallPartSize)
+            {
+                // A proxy body limit changes part boundaries. Never reinterpret old part numbers.
+                _proxyLimit = SmallPartSize;
+                var smaller = await CreateAsync(_proxyLimit);
+                if (smaller.PartSize > SmallPartSize) throw;
+                item.UploadId = "";
+                session = smaller;
+                continue;
+            }
 
-                file.Position = start;
-                int length = (int)Math.Min(chunkSize, item.Size - start);
-                if (buffer.Length < length) buffer = new byte[length];
-                await file.ReadExactlyAsync(buffer.AsMemory(0, length), token);
-                progress?.Report(new(start, start, item.Size));
-                mustCheckOffset = true;
-                try
+            try
+            {
+                // Completion is idempotent, even when the response was lost after publication.
+                session = await RetryRequestAsync(() => RequestAsync<TransferSession>(
+                    HttpMethod.Post, $"api/transfer/uploads/{item.UploadId}/complete",
+                    JsonContent.Create(new { sha256 = fingerprint }), token), ReportRetry, token);
+                if (!session.Complete) throw new InvalidDataException("服务器尚未确认上传完成，断点已保留。");
+            }
+            catch (HttpRequestException ex) when (!repaired && ex.StatusCode == HttpStatusCode.Conflict)
+            {
+                // Assembly found a missing or damaged staged file. Only resend the invalidated parts.
+                session = await RetryRequestAsync(() => GetSessionAsync(item.UploadId, token), ReportRetry, token);
+                ValidateSession(item, session);
+                if (!session.Complete && session.Parts.Count == session.Count) throw;
+                repaired = true;
+            }
+        }
+    }
+
+    private async Task SendPartsAsync(FileStream file, CloudDriveItem item, TransferSession session,
+        Action checkpoint, IProgress<TransferProgress>? progress, CancellationToken token)
+    {
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var pending = new List<Task<(int Number, bool Retried)>>();
+        var pacing = new UploadPacing(session.MaxParallelParts);
+        var tracker = new PartProgress(session, progress);
+        long startedAt = Stopwatch.GetTimestamp();
+        int next = 1;
+        long savedAt = 0;
+        try
+        {
+            while (next <= session.Count || pending.Count > 0)
+            {
+                token.ThrowIfCancellationRequested();
+                while (next <= session.Count && pending.Count < pacing.Concurrency)
                 {
-                    long started = Clock.GetTimestamp();
-                    var updated = await RequestAsync<TransferSession>(HttpMethod.Patch, "api/transfer/uploads/" + uploadId,
-                        new ProgressContent(buffer, length, sent => progress?.Report(new(start + sent, start, item.Size)
-                        {
-                            AwaitingConfirmation = sent == length
-                        })), start, token);
-                    ValidateSession(item, updated);
-                    if (!updated.Complete && updated.Offset <= start) throw new HttpRequestException("服务器没有确认分块进度");
-                    if (!updated.Complete && length == chunkSize && updated.Offset == start + length)
+                    int number = next++;
+                    if (session.Parts.ContainsKey(number)) continue;
+                    tracker.Start(number);
+                    // File reads, hashing and HTTP callbacks must not occupy the WPF dispatcher.
+                    pending.Add(Task.Run(() => SendPartAsync(file, item, session, number, tracker, attempt.Token), attempt.Token));
+                }
+                if (pending.Count == 0) break;
+                var finished = await Task.WhenAny(pending);
+                pending.Remove(finished);
+                var (part, retried) = await finished;
+                int length = session.Length(part);
+                item.ConfirmedBytes += length;
+                tracker.Confirm(part);
+                pacing.Observe(length, retried);
+                // The server's manifest is authoritative. Avoid flushing the entire local queue per part.
+                if (savedAt == 0 || Stopwatch.GetElapsedTime(savedAt).TotalSeconds >= 1)
+                {
+                    checkpoint();
+                    savedAt = Stopwatch.GetTimestamp();
+                }
+            }
+
+            // Keep this session's boundaries immutable. Use sustained throughput to size the
+            // next file on this connection, targeting a few seconds per part with two senders.
+            long transferred = item.Size - session.ConfirmedBytes;
+            if (transferred >= 4 * SmallPartSize)
+            {
+                double bytesPerSecond = transferred / Math.Max(0.001, Stopwatch.GetElapsedTime(startedAt).TotalSeconds);
+                _nextPartSize = bytesPerSecond < SmallPartSize ? SmallPartSize : bytesPerSecond < 4 * SmallPartSize ? 4 * SmallPartSize : MaxPartSize;
+            }
+        }
+        finally
+        {
+            attempt.Cancel();
+            try { await Task.WhenAll(pending); }
+            catch (Exception ex) { Log.Debug("已停止其余分片请求。", ex); }
+        }
+    }
+
+    private async Task<(int Number, bool Retried)> SendPartAsync(FileStream file, CloudDriveItem item, TransferSession session,
+        int number, PartProgress tracker, CancellationToken token)
+    {
+        int length = session.Length(number);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
+        try
+        {
+            int read = 0;
+            while (read < length)
+            {
+                int count = await RandomAccess.ReadAsync(file.SafeFileHandle, buffer.AsMemory(read, length - read), session.Start(number) + read, token);
+                if (count == 0) throw new EndOfStreamException("原文件读取不完整。");
+                read += count;
+            }
+            string digest = Convert.ToHexStringLower(SHA256.HashData(buffer.AsSpan(0, length)));
+            bool retried = false;
+            await RetryRequestAsync(async () =>
+            {
+                if (retried)
+                {
+                    // A timed-out PUT may have reached disk. Don't replay already confirmed bytes.
+                    var current = await GetSessionAsync(session.UploadId, token);
+                    ValidateSession(item, current);
+                    if (current.PartSize != session.PartSize) throw new InvalidDataException("服务器改变了分片大小。");
+                    if (current.Parts.TryGetValue(number, out var received))
                     {
-                        // Count both sending and confirmation, with room for a doubled block before shrinking again.
-                        TimeSpan elapsed = Clock.GetElapsedTime(started);
-                        fastChunks = elapsed <= FastChunkTime ? fastChunks + 1 : 0;
-                        if (elapsed >= SlowChunkTime) chunkSize = Math.Max(MinChunkSize, chunkSize / 2);
-                        if (fastChunks == 2)
-                        {
-                            chunkSize = Math.Min(maxChunkSize, chunkSize * 2);
-                            fastChunks = 0;
-                        }
+                        if (received != digest) throw new InvalidDataException("已上传分片与原文件不一致。");
+                        return true;
                     }
-                    return updated;
                 }
-                catch (Exception ex) when (ex is TimeoutException || (length > InitialChunkSize && IsTransient(ex)))
-                {
-                    // Some proxies close oversized requests before the client receives HTTP 413.
-                    chunkSize = Math.Max(MinChunkSize, length / 2);
-                    throw;
-                }
-                catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.RequestEntityTooLarge && length > InitialChunkSize)
-                {
-                    // A proxy can enforce a lower limit than the server advertises.
-                    maxChunkSize = chunkSize = Math.Max(InitialChunkSize, length / 2);
-                    throw new HttpRequestException("服务器拒绝较大的分块，已缩小分块", ex);
-                }
-                catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Conflict)
-                {
-                    conflict = ex;
-                    throw new HttpRequestException(ex.Message, ex);
-                }
+                tracker.Sending(number, 0);
+                var content = new ProgressContent(buffer, length, bytes => tracker.Sending(number, bytes));
+                content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+                content.Headers.Add("X-Part-SHA256", digest);
+                string path = $"api/transfer/uploads/{session.UploadId}/parts/{number.ToString(CultureInfo.InvariantCulture)}";
+                var receipt = await RequestAsync<PartReceipt>(HttpMethod.Put, path, content, token);
+                if (receipt.PartNumber != number || receipt.Sha256 != digest)
+                    throw new InvalidDataException("服务器返回的分片校验值不匹配。");
+                return true;
             }, message =>
             {
-                fastChunks = 0;
-                ReportRetry(message + " 将先查询服务器断点。");
+                retried = true;
+                tracker.Retry(number, message);
             }, token);
-            ApplySession(item, session, checkpoint, progress);
+            return (number, retried);
         }
-        if (!session.Complete)
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
+    }
+
+    private sealed class PartProgress(TransferSession session, IProgress<TransferProgress>? progress)
+    {
+        private readonly Dictionary<int, long> _sent = [];
+        private readonly Dictionary<int, string> _retrying = [];
+        private readonly object _gate = new();
+        private long _confirmed = session.ConfirmedBytes;
+        private long _lastUpdate;
+
+        public void Start(int number)
         {
-            session = await RetryRequestAsync(() => GetSessionAsync(item.UploadId, token), ReportRetry, token);
-            ApplySession(item, session, checkpoint, progress);
+            lock (_gate) _sent.Add(number, 0);
         }
-        if (!session.Complete) throw new IOException("服务器尚未确认上传完成，请稍后继续。");
+
+        public void Sending(int number, long bytes)
+        {
+            lock (_gate)
+            {
+                _retrying.Remove(number);
+                // A retry or redirect can write the same bytes twice.
+                _sent[number] = Math.Max(_sent[number], bytes);
+                if (bytes == session.Length(number) || Stopwatch.GetElapsedTime(_lastUpdate).TotalMilliseconds >= 100)
+                    Report();
+            }
+        }
+
+        public void Retry(int number, string message)
+        {
+            lock (_gate)
+            {
+                _retrying[number] = message;
+                Report();
+            }
+        }
+
+        public void Confirm(int number)
+        {
+            lock (_gate)
+            {
+                _retrying.Remove(number);
+                _sent.Remove(number);
+                _confirmed += session.Length(number);
+                Report();
+            }
+        }
+
+        private void Report()
+        {
+            _lastUpdate = Stopwatch.GetTimestamp();
+            progress?.Report(new(_confirmed + _sent.Values.Sum(), _confirmed, session.TotalSize)
+            {
+                PendingParts = _sent.Count,
+                AwaitingConfirmation = _sent.Count > 0 && _sent.All(p => p.Value == session.Length(p.Key)),
+                RetryNotice = _retrying.Count > 0 && _retrying.Count == _sent.Count ? _retrying.Values.First() : null
+            });
+        }
+    }
+
+    private sealed class UploadPacing(int serverLimit)
+    {
+        private readonly int _limit = Math.Min(serverLimit, MaxConcurrency);
+        private long _sampledAt = Stopwatch.GetTimestamp();
+        private int _samples, _cooldown;
+        private long _bytes;
+        private double _baseline;
+        public int Concurrency { get; private set; } = Math.Min(serverLimit, 2);
+
+        public void Observe(int bytes, bool retried)
+        {
+            _bytes += bytes;
+            TimeSpan elapsed = Stopwatch.GetElapsedTime(_sampledAt);
+            if (++_samples < 2 * Concurrency && !retried && elapsed.TotalSeconds < 12) return;
+            double rate = _bytes / Math.Max(0.001, elapsed.TotalSeconds);
+            double secondsPerPart = elapsed.TotalSeconds * Concurrency / _samples;
+            if (retried || secondsPerPart > 12 || _baseline > 0 && rate < _baseline * 1.05)
+            {
+                // Reduce future requests only. Healthy in-flight work is never canceled.
+                Concurrency = Math.Max(1, Concurrency - 1);
+                _cooldown = 2;
+            }
+            _baseline = 0;
+            if (_cooldown > 0) _cooldown--;
+            else if (Concurrency < _limit && secondsPerPart < 4)
+            {
+                _baseline = rate;
+                Concurrency++;
+            }
+            _sampledAt = Stopwatch.GetTimestamp();
+            _samples = 0;
+            _bytes = 0;
+        }
     }
 
     public static string UniqueRemoteName(string name)
@@ -185,16 +353,19 @@ public sealed class TransferClient(HttpClient http, Uri baseUri, string clientId
 
     private static void ValidateSession(CloudDriveItem item, TransferSession session)
     {
-        if (!Guid.TryParseExact(session.UploadId, "N", out _) || session.Name != item.RemoteName || session.TotalSize != item.Size || session.Offset < 0 || session.Offset > item.Size ||
-            (session.Complete && (session.Offset != item.Size || string.IsNullOrEmpty(session.ShareUrl))))
-            throw new InvalidDataException("服务器返回的上传会话不匹配，已停止上传。");
+        if (!Guid.TryParseExact(session.UploadId, "N", out _) || (!string.IsNullOrEmpty(item.UploadId) && item.UploadId != session.UploadId) ||
+            session.Name != item.RemoteName || session.TotalSize != item.Size || session.PartSize is <= 0 or > MaxPartSize ||
+            session.MaxParallelParts < 1 || session.Parts == null ||
+            session.Parts.Any(p => p.Key < 1 || p.Key > session.Count || p.Value?.Length != 64 || !p.Value.All(Uri.IsHexDigit)) ||
+            (session.Complete && (session.Parts.Count != session.Count || session.Sha256 != item.Fingerprint || string.IsNullOrEmpty(session.ShareUrl))))
+            throw new InvalidDataException("服务器返回的上传会话或文件校验值不匹配。请确认客户端与服务端均已更新。");
     }
 
     private void ApplySession(CloudDriveItem item, TransferSession session, Action checkpoint, IProgress<TransferProgress>? progress)
     {
         ValidateSession(item, session);
         item.UploadId = session.UploadId;
-        item.Offset = session.Offset;
+        item.ConfirmedBytes = session.ConfirmedBytes;
         if (session.Complete)
         {
             var share = new Uri(baseUri, session.ShareUrl);
@@ -204,24 +375,23 @@ public sealed class TransferClient(HttpClient http, Uri baseUri, string clientId
             item.ExpiresAt = session.ExpiresAt;
         }
         checkpoint();
-        progress?.Report(new(session.Offset, session.Offset, item.Size));
+        progress?.Report(new(item.ConfirmedBytes, item.ConfirmedBytes, item.Size));
     }
 
     private Task<TransferSession> GetSessionAsync(string id, CancellationToken token) =>
-        RequestAsync<TransferSession>(HttpMethod.Get, "api/transfer/uploads/" + Uri.EscapeDataString(id), null, null, token);
+        RequestAsync<TransferSession>(HttpMethod.Get, "api/transfer/uploads/" + Uri.EscapeDataString(id), null, token);
 
-    private async Task<T> RequestAsync<T>(HttpMethod method, string path, HttpContent? content, long? offset, CancellationToken token)
+    private async Task<T> RequestAsync<T>(HttpMethod method, string path, HttpContent? content, CancellationToken token)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         var uploadContent = content as ProgressContent;
-        TimeSpan idleTimeout = uploadContent == null ? RequestTimeout : UploadInactivityTimeout;
+        TimeSpan idleTimeout = uploadContent != null ? UploadInactivityTimeout :
+            path.EndsWith("/complete", StringComparison.Ordinal) ? CompletionTimeout : RequestTimeout;
         timeout.CancelAfter(idleTimeout);
         if (uploadContent != null) uploadContent.OnActivity = () => timeout.CancelAfter(idleTimeout);
         using var request = new HttpRequestMessage(method, new Uri(baseUri, path)) { Content = content };
-        if (method == HttpMethod.Patch && content != null) content.Headers.ContentType = new MediaTypeHeaderValue("application/offset+octet-stream");
         request.Headers.Add("X-Transfer-Client", clientId);
         request.Headers.Accept.ParseAdd("application/json");
-        if (offset.HasValue) request.Headers.Add("Upload-Offset", offset.Value.ToString(CultureInfo.InvariantCulture));
         try
         {
             using var response = await http.SendAsync(request, timeout.Token);
