@@ -88,14 +88,12 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
         _ = RefreshAsync(generation, allowEmptyFlow: false, FlowWorkspaceReplacementMode.PreserveChanges);
     }
 
-    public void OnFlowSelectionChanged(
-        TemplateModel<FlowParam>? flowTemplate)
+    public Task<bool> OnFlowSelectionChanged(TemplateModel<FlowParam> flowTemplate)
     {
-        if (flowTemplate == null || _suppressSelectionRefresh)
-            return;
+        if (_suppressSelectionRefresh) return Task.FromResult(false);
 
         long generation = SetSelectedFlowTemplate(flowTemplate);
-        _ = QueueSelectionRefreshAsync(generation);
+        return QueueSelectionRefreshAsync(generation);
     }
 
     public async Task<FlowTemplateExecutionSnapshotResult> SelectFlowTemplateAsync(
@@ -668,7 +666,7 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
         return generation;
     }
 
-    private async Task QueueSelectionRefreshAsync(long generation)
+    private async Task<bool> QueueSelectionRefreshAsync(long generation)
     {
         CancelPendingRefresh();
         var cts = new CancellationTokenSource();
@@ -677,11 +675,13 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
         {
             // Coalesce selection events and let WPF finish processing input and bindings first.
             await _view.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background, cts.Token);
-            if (!_disposed)
-                await RefreshAsync(generation, allowEmptyFlow: false, FlowWorkspaceReplacementMode.Confirm);
+            if (_disposed) return false;
+            var result = await RefreshAsync(generation, allowEmptyFlow: false, FlowWorkspaceReplacementMode.Confirm);
+            return result.Snapshot != null;
         }
         catch (TaskCanceledException)
         {
+            return false;
         }
         finally
         {

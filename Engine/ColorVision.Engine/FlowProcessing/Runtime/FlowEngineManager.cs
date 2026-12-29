@@ -128,7 +128,7 @@ public sealed class FlowEngineManager : ViewModelBase
         EditTemplateFlowCommand = new RelayCommand(_ => EditSelectedFlowTemplate());
         OpenCameraLogCommand = new RelayCommand(_ => OpenCameraLog());
 
-        // The picker can bind its saved index before the workspace loads the remembered ID.
+        // Index-based consumers must not fall back to another template when the saved one is unreadable.
         if (TemplateFlow.IsUnavailableLocalTemplate(Config.LastSelectFlow))
             Config.TemplateFlowParamsIndex = -1;
         DisplayFlow = new DisplayFlow(this);
@@ -149,11 +149,15 @@ public sealed class FlowEngineManager : ViewModelBase
 
     private void EditSelectedFlowTemplate()
     {
+        bool wasEmpty = FlowParams.Count == 0;
         new FlowTemplateManagerWindow(new TemplateFlow(), TemplateFlowParamsIndex)
         {
             Owner = Application.Current.GetActiveWindow(),
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
         }.ShowDialog();
-        _ = View.ReconcileTemplatesAsync();
+        if (wasEmpty && FlowParams.Count > 0 && SelectedFlowParam == null && !TemplateFlow.IsUnavailableLocalTemplate(Config.LastSelectFlow))
+            _ = View.SelectRuntimeFlowTemplate(FlowParams[0]);
+        else
+            _ = View.ReconcileTemplatesAsync();
     }
 }

@@ -8959,4 +8959,17 @@
   <data name="缺少上次的备份项 {0}。已保留原文件，请检查配置或移走旧备份。" xml:space="preserve"><value>缺少上次的備份項目 {0}。已保留原檔案，請檢查設定或移走舊備份。</value></data>
   <data name="旧版备份没有设备布局，恢复后默认显示全部控制项。" xml:space="preserve"><value>舊版備份沒有設備佈局，還原後預設顯示全部控制項。</value></data>
   <data name="包含流程、资源和设置，不含历史检测结果。" xml:space="preserve"><value>包含流程、資源和設定，不含歷史檢測結果。</value></data>
+  <data name="FlowPickerSwitch" xml:space="preserve"><value>切換流程</value></data>
+  <data name="FlowPickerSearch" xml:space="preserve"><value>搜尋全部範本、步驟名稱或 ID</value></data>
+  <data name="当前组 {0}" xml:space="preserve"><value>目前群組  {0}</value></data>
+  <data name="全部 {0}" xml:space="preserve"><value>全部  {0}</value></data>
+  <data name="{0} · 按步骤顺序" xml:space="preserve"><value>{0} · 按步驟順序</value></data>
+  <data name="FlowPickerMatches" xml:space="preserve"><value>所有符合項目 · 目前群組優先</value></data>
+  <data name="FlowPickerByName" xml:space="preserve"><value>全部範本 · 按名稱</value></data>
+  <data name="FlowPickerRecent" xml:space="preserve"><value>最近手選</value></data>
+  <data name="FlowPickerPin" xml:space="preserve"><value>固定清單</value></data>
+  <data name="FlowPickerPinHint" xml:space="preserve"><value>切換後保留清單，按一下外部或按 Esc 收合</value></data>
+  <data name="FlowPickerKeys" xml:space="preserve"><value>↑ ↓ 瀏覽　 Enter 切換　 Esc 取消</value></data>
+  <data name="FlowPickerNoRecent" xml:space="preserve"><value>暫無手動切換記錄</value></data>
+  <data name="FlowPickerNoResults" xml:space="preserve"><value>沒有符合的流程</value></data>
 </root>

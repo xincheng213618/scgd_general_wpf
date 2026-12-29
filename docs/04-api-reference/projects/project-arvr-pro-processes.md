@@ -30,6 +30,8 @@ related: ["projects.arvr-pro", "projects.arvr-pro-demura", "flow.templates", "ui
 
 **模组检测设置 → 界面显示 → 流程下拉仅显示当前组** 默认关闭。开启后仅限制检测窗口右上角的模板列表，组内停用项仍可单测。流程组配置、一键执行和外部指令不受影响。
 
+主程序左侧的“工作流程”独立提供当前组和跨组搜索。ARVRPro 已加载流程组时使用内存中的步骤，否则只读项目已保存的专用流程组文件。主画布切换只选择流程模板，不执行项目步骤，也不套用其切图、相机覆盖或 Recipe。
+
 选中步骤或解析映射，点右侧 **处理类型 → 导出解析**，可复制或另存当前输出 Key 的 C# 示例和结果类型。用 Newtonsoft.Json 解析完整的标准 `ProjectARVRResult` 回包，按 `Data` 下的字段取值。此功能不执行流程，空流程无业务字段，Legacy 扁平格式不适用。
 
 流程和批次重放通过 `IProcessExecutionContext` 读取[原批次数据库](./project-arvr-pro.md#主链路)。原库中的算法数据缺失或读失败时，按对应解析器的缺测规则处理。独立调用无参上下文或 `DemuraAoiParser.ParseAsync(int, …)` 时使用已配置的连接。

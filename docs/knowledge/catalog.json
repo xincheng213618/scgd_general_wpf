@@ -6232,6 +6232,9 @@
         "适应全部节点"
       ],
       "code_paths": [
+        "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowQuickPicker.xaml",
+        "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowQuickPicker.xaml.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowPickerCatalog.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowEngineManager.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowTemplateWorkspaceController.cs",

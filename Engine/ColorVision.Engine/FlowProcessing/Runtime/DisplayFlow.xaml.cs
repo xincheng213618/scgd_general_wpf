@@ -1,7 +1,5 @@
 #pragma warning disable CS8601
 using ColorVision.Engine.Services.RC;
-using ColorVision.Engine.Templates;
-using ColorVision.Engine.Templates.Flow;
 using ColorVision.Themes.Controls;
 using ColorVision.UI;
 using ColorVision.UI.ServiceHost;
@@ -55,17 +53,12 @@ public partial class DisplayFlow : UserControl, IDisPlayControl, IIcon, IDisposa
     private void UserControl_Initialized(object sender, EventArgs e)
     {
         DataContext = FlowEngineManager;
+        Loaded += (_, _) => View.InitializeRuntimeSelection();
         this.AddViewConfig(View, Properties.Resources.Workflow);
         Unselected += (_, _) => View.EditorCanvas.HideNodePropertyPanel();
         this.ApplyChangedSelectedColor(DisPlayBorder);
         EnsureTimedButtonOperations();
         ServiceConfig.Instance.PropertyChanged += ServiceConfig_PropertyChanged;
-    }
-
-    private void ComboBoxFlow_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        View.SelectRuntimeFlowTemplate(
-            (sender as ComboBox)?.SelectedItem as TemplateModel<FlowParam>);
     }
 
     private TimedButtonOperationRegistry EnsureTimedButtonOperations()

@@ -51,7 +51,8 @@ namespace ProjectARVRPro.Process
         private bool _suppressPersistence;
         private string? _persistedActiveGroupName;
         public static ProcessManager GetInstance() { lock (_locker) { _instance ??= new ProcessManager(); return _instance; } }
-        internal static string? CurrentActiveGroupName => _instance?.ActiveGroup?.Name;
+        internal static ProcessManager? Current => _instance;
+        internal static string? CurrentActiveGroupName => Current?.ActiveGroup?.Name;
 
         public ObservableCollection<IProcess> Processes { get; } = new ObservableCollection<IProcess>();
         public ObservableCollection<ProcessMeta> ResultParserMetas { get; } = new();

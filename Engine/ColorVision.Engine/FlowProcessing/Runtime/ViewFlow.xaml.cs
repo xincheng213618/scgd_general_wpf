@@ -16,6 +16,7 @@ using log4net;
 using ST.Library.UI.NodeEditor;
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
@@ -988,23 +989,38 @@ namespace ColorVision.Engine.FlowProcessing
             }
         }
 
-        private void InitializeRuntimeSelection()
+        internal void InitializeRuntimeSelection()
         {
-            if (_runtimeSelectionInitialized)
+            if (_runtimeSelectionInitialized || _disposed || _executionSession.RequestedTemplateId != null)
                 return;
 
+            // The display panel can be visible before the canvas or before the first
+            // asynchronous template load. Resolve the saved ID only after the batch arrives.
+            if (TemplateFlow.Params.Count == 0 && !TemplateFlow.IsUnavailableLocalTemplate(Config.LastSelectFlow))
+            {
+                TemplateFlow.Params.CollectionChanged -= FirstTemplatesAvailable;
+                TemplateFlow.Params.CollectionChanged += FirstTemplatesAvailable;
+                return;
+            }
             _runtimeSelectionInitialized = true;
             _executionSession.InitializeSelection();
         }
 
-        internal void SelectRuntimeFlowTemplate(TemplateModel<FlowParam>? flowTemplate)
+        private void FirstTemplatesAvailable(object? sender, NotifyCollectionChangedEventArgs e)
+        {
+            if (TemplateFlow.Params.Count == 0) return;
+            TemplateFlow.Params.CollectionChanged -= FirstTemplatesAvailable;
+            Dispatcher.BeginInvoke(InitializeRuntimeSelection);
+        }
+
+        internal Task<bool> SelectRuntimeFlowTemplate(TemplateModel<FlowParam>? flowTemplate)
         {
             if (flowTemplate == null
                 || _executionSession.RequestedTemplateId == flowTemplate.Id)
-                return;
+                return Task.FromResult(false);
 
             _runtimeSelectionInitialized = true;
-            _executionSession.OnFlowSelectionChanged(flowTemplate);
+            return _executionSession.OnFlowSelectionChanged(flowTemplate);
         }
 
         private void MqttRCService_ServiceTokensUpdated(object? sender, EventArgs e)
@@ -1076,6 +1092,7 @@ namespace ColorVision.Engine.FlowProcessing
             }
             else
             {
+                TemplateFlow.Params.CollectionChanged -= FirstTemplatesAvailable;
                 FlowEngineControl.Stop();
                 FlowEngineControl.DetachNodeEditor(STNodeEditorMain);
             }

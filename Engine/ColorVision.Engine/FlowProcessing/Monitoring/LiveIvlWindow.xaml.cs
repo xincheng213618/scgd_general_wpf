@@ -214,7 +214,7 @@ public partial class LiveIvlWindow : Window
 
     private void FlowSelection_Changed(object sender, SelectionChangedEventArgs e)
     {
-        manager?.View.SelectRuntimeFlowTemplate(FlowSelection.SelectedItem as TemplateModel<FlowParam>);
+        _ = manager?.View.SelectRuntimeFlowTemplate(FlowSelection.SelectedItem as TemplateModel<FlowParam>);
     }
 
     private async void Refresh_Click(object sender, RoutedEventArgs e)

@@ -89,9 +89,9 @@ namespace ColorVision.Engine.FlowProcessing
             _templateWorkspace.InitializeSelection();
         }
 
-        public void OnFlowSelectionChanged(TemplateModel<FlowParam>? flowTemplate)
+        public Task<bool> OnFlowSelectionChanged(TemplateModel<FlowParam> flowTemplate)
         {
-            _templateWorkspace.OnFlowSelectionChanged(flowTemplate);
+            return _templateWorkspace.OnFlowSelectionChanged(flowTemplate);
         }
 
         public Task<FlowTemplateExecutionSnapshotResult> SelectFlowTemplateAsync(

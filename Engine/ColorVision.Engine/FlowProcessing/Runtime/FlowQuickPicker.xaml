@@ -1,0 +1,166 @@
+<UserControl x:Class="ColorVision.Engine.FlowProcessing.FlowQuickPicker" x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:engine="clr-namespace:ColorVision.Engine"
+             xmlns:search="clr-namespace:ColorVision.UI.Search;assembly=ColorVision.UI"
+             xmlns:properties="clr-namespace:ColorVision.Engine.Properties"
+             Foreground="{DynamicResource GlobalTextBrush}" Unloaded="Picker_Unloaded">
+    <UserControl.Resources>
+        <Style TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        </Style>
+        <Style x:Key="ScopeTab" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+            <Setter Property="Margin" Value="0,0,18,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Line" Background="Transparent" BorderThickness="0,0,0,2" Padding="2,6">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/></Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Line" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="FlowRow" TargetType="ListBoxItem">
+            <Setter Property="AutomationProperties.Name" Value="{Binding Template.Key}"/>
+            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Grid Background="Transparent" Height="32">
+                            <Border x:Name="Fill" Background="{DynamicResource PrimaryBrush}" CornerRadius="4" Opacity="0"/>
+                            <Border x:Name="Outline" BorderBrush="{DynamicResource PrimaryBrush}" BorderThickness="1" CornerRadius="4" Opacity="0"/>
+                            <Grid Margin="7,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="30"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="Number" Text="{Binding Number}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                <search:SearchHighlightTextBlock x:Name="Alias" Grid.Column="1" Width="110" FontWeight="SemiBold" ContentText="{Binding Alias}"
+                                    Query="{Binding Query}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Alias}" Padding="0,0,8,0"/>
+                                <search:SearchHighlightTextBlock Grid.Column="2" ContentText="{Binding Template.Key}" Query="{Binding Query}"
+                                    VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Template.Key}"/>
+                                <TextBlock x:Name="Id" Grid.Column="3" Margin="8,0,0,0" Text="{Binding IdLabel}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                            </Grid>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding Alias}" Value=""><Setter TargetName="Alias" Property="Visibility" Value="Collapsed"/></DataTrigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Fill" Property="Opacity" Value="0.07"/></Trigger>
+                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Outline" Property="Opacity" Value="0.85"/></Trigger>
+                            <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                <Setter TargetName="Fill" Property="Opacity" Value="0.14"/>
+                                <Setter TargetName="Number" Property="Text" Value="&#xE73E;"/>
+                                <Setter TargetName="Number" Property="FontFamily" Value="Segoe MDL2 Assets"/>
+                                <Setter TargetName="Number" Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
+                                <Setter TargetName="Id" Property="Text" Value="{engine:EngineLang 当前}"/>
+                                <Setter TargetName="Id" Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+    <Grid>
+        <ToggleButton x:Name="TriggerButton" Style="{StaticResource ToggleButtonDefault}" HorizontalAlignment="Stretch"
+                      AutomationProperties.Name="{engine:EngineLang FlowPickerSwitch}" ToolTip="{Binding SelectedFlowParam.Name}">
+            <ToggleButton.Template>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Field" Background="{DynamicResource ButtonBackground}" BorderBrush="{DynamicResource ButtonBorderBrush}" BorderThickness="1" CornerRadius="4" Padding="6,0">
+                        <DockPanel>
+                            <TextBlock x:Name="Arrow" DockPanel.Dock="Right" Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="5,0,0,0" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                            <TextBlock Foreground="{DynamicResource GlobalTextBrush}" Text="{Binding SelectedFlowParam.Name,TargetNullValue={engine:EngineLang FlowPickerSwitch},FallbackValue={engine:EngineLang FlowPickerSwitch}}"/>
+                        </DockPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/></Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter Property="IsHitTestVisible" Value="False"/>
+                            <Setter TargetName="Field" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
+                            <Setter TargetName="Arrow" Property="Text" Value="&#xE70E;"/>
+                            <Setter TargetName="Arrow" Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </ToggleButton.Template>
+        </ToggleButton>
+        <Popup x:Name="Flyout" PlacementTarget="{Binding ElementName=TriggerButton}" Placement="Bottom" VerticalOffset="3"
+               IsOpen="{Binding IsChecked,ElementName=TriggerButton,Mode=TwoWay}" StaysOpen="False" AllowsTransparency="True"
+               Opened="Flyout_Opened" Closed="Flyout_Closed">
+            <Border x:Name="Panel" Width="468" MaxHeight="465" Padding="6" CornerRadius="6" Background="{DynamicResource GlobalBackground}"
+                    BorderBrush="{DynamicResource ButtonBorderBrush}" BorderThickness="1" TextElement.Foreground="{DynamicResource GlobalTextBrush}"
+                    PreviewKeyDown="Panel_KeyDown" KeyboardNavigation.TabNavigation="Cycle" TextElement.FontSize="12">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Height="30" Margin="3,3,3,0" CornerRadius="4" BorderThickness="1" Background="{DynamicResource ButtonBackground}">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}"/>
+                                <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/></Trigger></Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Left" Margin="8,0" FontFamily="Segoe MDL2 Assets" Text="&#xE721;" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                            <Button DockPanel.Dock="Right" Width="25" ToolTip="{x:Static properties:Resources.TemplateBrowserClearSearch}" Click="Clear_Click"
+                                    Background="Transparent" BorderThickness="0" Padding="0" AutomationProperties.Name="{x:Static properties:Resources.TemplateBrowserClearSearch}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource ButtonDefault}">
+                                        <Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=Search}" Value=""><Setter Property="Visibility" Value="Hidden"/></DataTrigger></Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE711;" FontSize="10"/>
+                            </Button>
+                            <Grid>
+                                <TextBox x:Name="Search" Background="Transparent" BorderThickness="0" Padding="0" VerticalContentAlignment="Center" TextChanged="Search_Changed"
+                                         AutomationProperties.Name="{engine:EngineLang FlowPickerSearch}"/>
+                                <TextBlock Text="{engine:EngineLang FlowPickerSearch}" Foreground="{DynamicResource SecondaryTextBrush}" IsHitTestVisible="False" VerticalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=Search}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+                        </DockPanel>
+                    </Border>
+                    <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource GlobalBorderBrush}" BorderThickness="0,0,0,1">
+                        <StackPanel Orientation="Horizontal" Margin="6,2,0,0">
+                            <RadioButton x:Name="GroupTab" Style="{StaticResource ScopeTab}" Click="Scope_Click"/>
+                            <RadioButton x:Name="RecentTab" Style="{StaticResource ScopeTab}" Click="Scope_Click" Content="{engine:EngineLang FlowPickerRecent}"/>
+                            <RadioButton x:Name="AllTab" Style="{StaticResource ScopeTab}" Click="Scope_Click"/>
+                        </StackPanel>
+                    </Border>
+                    <DockPanel DockPanel.Dock="Top" Margin="8,6,8,4" TextElement.Foreground="{DynamicResource SecondaryTextBrush}" TextElement.FontSize="11">
+                        <TextBlock DockPanel.Dock="Right" x:Name="CountLabel" Margin="8,0,0,0"/>
+                        <TextBlock x:Name="ScopeLabel"/>
+                    </DockPanel>
+                    <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource GlobalBorderBrush}" BorderThickness="0,1,0,0" Margin="0,5,0,0" Padding="6,6,6,1">
+                        <DockPanel>
+                            <CheckBox DockPanel.Dock="Right" x:Name="Pin" Content="{engine:EngineLang FlowPickerPin}" ToolTip="{engine:EngineLang FlowPickerPinHint}"/>
+                            <TextBlock Text="{engine:EngineLang FlowPickerKeys}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11"/>
+                        </DockPanel>
+                    </Border>
+                    <Grid>
+                        <ListBox x:Name="Results" MaxHeight="288" Padding="0" BorderThickness="0" Background="Transparent" VerticalAlignment="Top"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 VirtualizingPanel.VirtualizationMode="Recycling" IsTextSearchEnabled="False" ItemContainerStyle="{StaticResource FlowRow}"
+                                 PreviewMouseLeftButtonUp="Results_MouseUp" AutomationProperties.Name="{engine:EngineLang 流程模板}"/>
+                        <TextBlock x:Name="Empty" Margin="4,22" HorizontalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                    </Grid>
+                </DockPanel>
+            </Border>
+        </Popup>
+    </Grid>
+</UserControl>

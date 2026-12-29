@@ -8010,4 +8010,17 @@ Continue investigating with the original error below.</value></data>
   <data name="缺少上次的备份项 {0}。已保留原文件，请检查配置或移走旧备份。" xml:space="preserve"><value>Missing items from the previous backup ({0}). The original file was kept. Check the configuration or move it to another folder.</value></data>
   <data name="旧版备份没有设备布局，恢复后默认显示全部控制项。" xml:space="preserve"><value>This old backup has no device layout. All controls will be visible after recovery.</value></data>
   <data name="包含流程、资源和设置，不含历史检测结果。" xml:space="preserve"><value>Includes flows, resources and settings. Excludes test history.</value></data>
+  <data name="FlowPickerSwitch" xml:space="preserve"><value>Switch flow</value></data>
+  <data name="FlowPickerSearch" xml:space="preserve"><value>Search all templates, step names or IDs</value></data>
+  <data name="当前组 {0}" xml:space="preserve"><value>Current group  {0}</value></data>
+  <data name="全部 {0}" xml:space="preserve"><value>All  {0}</value></data>
+  <data name="{0} · 按步骤顺序" xml:space="preserve"><value>{0} · Step order</value></data>
+  <data name="FlowPickerMatches" xml:space="preserve"><value>All matches · Current group first</value></data>
+  <data name="FlowPickerByName" xml:space="preserve"><value>All templates · By name</value></data>
+  <data name="FlowPickerRecent" xml:space="preserve"><value>Recently selected</value></data>
+  <data name="FlowPickerPin" xml:space="preserve"><value>Keep open</value></data>
+  <data name="FlowPickerPinHint" xml:space="preserve"><value>Keep the list open after switching. Click outside or press Esc to close.</value></data>
+  <data name="FlowPickerKeys" xml:space="preserve"><value>↑ ↓ Browse    Enter Switch    Esc Cancel</value></data>
+  <data name="FlowPickerNoRecent" xml:space="preserve"><value>No recent manual selections</value></data>
+  <data name="FlowPickerNoResults" xml:space="preserve"><value>No matching flows</value></data>
 </root>

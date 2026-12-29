@@ -31,6 +31,9 @@ public sealed class FlowEngineConfig : ViewModelBase, IConfig
     [Browsable(false)]
     public int TemplateFlowParamsIndex { get => _templateFlowParamsIndex; set => SetProperty(ref _templateFlowParamsIndex, value); }
     private int _templateFlowParamsIndex;
+
+    [Browsable(false)]
+    public string[] RecentManualFlows { get; set; } = [];
 }
 
 public sealed class FlowEngineConfigInitializer : InitializerBase

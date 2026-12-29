@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "流程编辑器的打开与保存步骤、导出/删除范围、切换提示和工作区隔离；区分当前画布与已保存模板。"
 aliases: ["流程设计","拖节点","节点参数","保存流程","ViewFlow","FlowEditorCanvas","ActiveFlowParam","FlowTemplateWorkspaceController","流程编辑器","流程引擎模板管理","自动对齐","适应全部节点"]
-code_paths: ["Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowEngineManager.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowTemplateWorkspaceController.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorCanvas.xaml","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorCanvas.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEngineToolWindow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorOperations.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowNodeContextMenuService.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowRepeatRegionWindow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/IvRepeatCsv.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowNodePropertyMetadataProvider.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/SugiyamaLayout.cs"]
+code_paths: ["Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowQuickPicker.xaml","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowQuickPicker.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowPickerCatalog.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowEngineManager.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowTemplateWorkspaceController.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorCanvas.xaml","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorCanvas.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEngineToolWindow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorOperations.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowNodeContextMenuService.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowRepeatRegionWindow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/IvRepeatCsv.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowNodePropertyMetadataProvider.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/SugiyamaLayout.cs"]
 related: ["flow.architecture","flow.editor","flow.templates","flow.session","ui.property-grid"]
 ---
 
@@ -40,10 +40,14 @@ AND 和 OR 都在节点图中编辑。两路分析都要完成时用 AND（逻�
 
 ## 打开并编辑流程
 
-1. 从“模板 > 流程”或左侧“工作流程”下拉框旁的齿轮打开“流程引擎模板管理”，双击目标流程进入编辑器。使用画布左上工具栏的“刷新”按当前模板重新加载画布并重新绑定服务。通过 `.stn` / `.cvflow` 文件打开的窗口则使用文件文档模式。
+点击左侧“工作流程”中的模板名可快速切换主画布。项目提供当前组且有匹配模板时，列表按组内步骤顺序显示，同一模板只列一次。没有匹配组时优先显示“最近手选”，没有记录时显示“全部”。最近手选只保留在这里成功切换的最近 9 个不同模板，自动执行不改动顺序。
+
+输入模板名、步骤名或 ID 可搜索全部模板，空格分隔的关键词须同时匹配，当前组优先。用 ↑ ↓ 浏览，按 Enter 或点击一行才切换，Esc 收起。勾选“固定列表”后切换仍保留列表，点击外部可收起。切换不会执行流程或修改项目的活动组。
+
+1. 从“模板 > 流程”或左侧“工作流程”旁的齿轮打开“流程引擎模板管理”，双击目标流程进入独立编辑器。使用画布左上工具栏的“刷新”按当前模板重新加载画布并重新绑定服务。通过 `.stn` / `.cvflow` 文件打开的窗口则使用文件文档模式。
 2. 在画布空白处右击添加节点。选中节点后编辑属性，再核对端口连接、设备 Code 和模板绑定。
 3. 用“自动对齐”（画布内 Ctrl+L）整理位置，用“适应全部节点”查看完整图。布局和视口调整不会代替保存。
-4. 核对窗口标题及下表中的保存目标，点击“保存”。通过下拉框切换模板时，若画布有未保存修改，会询问保存、放弃或取消。点击工具栏“刷新”会直接重读已保存流程，成功后放弃当前未保存的修改。
+4. 核对窗口标题及下表中的保存目标，点击“保存”。切换主画布模板时，若有未保存修改，会询问保存、放弃或取消。点击工具栏“刷新”会直接重读已保存流程，成功后放弃当前未保存的修改。
 
 编辑完成后要运行当前画布，使用同一编辑器工具栏中工具提示为“执行流程”的按钮。“工作流程”面板也提供同名按钮。启动前提、停止行为和最终状态见[流程执行](./execution.md)；保存流程与执行流程是两个命令，执行不会替代保存。
 
@@ -115,7 +119,7 @@ ARVRPro、KB 的流程编辑按钮在未选择模板时仍可打开空白独立�
 
 从模板管理返回时，主工作区按稳定 `FlowKey` 核对当前模板。MySQL 重排改变编号但画布内容相同时，保留编辑和撤销历史，并更新后续运行的模板编号。重排后保存内容也发生变化时，拒绝加载会保留未关联的草稿。
 
-主工作区通过下拉框切换时，若画布有未保存修改，会询问保存、放弃或取消。选择保存后只有保存成功才继续。取消或保存失败保留当前画布、未保存状态、撤销/重做历史和保存基线，并恢复当前模板选择。确认期间首次保存无关联模板的画布时，先建立其保存目标，再继续原来的切换请求。若期间出现更新的选择，只允许最新请求加载。工具栏刷新直接重读已保存的来源，尚未建立保存来源时保留草稿。
+主工作区切换模板时，若画布有未保存修改，会询问保存、放弃或取消。选择保存后只有保存成功才继续。取消或保存失败保留当前画布、未保存状态、撤销/重做历史和保存基线，并恢复当前模板选择。确认期间首次保存无关联模板的画布时，先建立其保存目标，再继续原来的切换请求。若期间出现更新的选择，只允许最新请求加载。工具栏刷新直接重读已保存的来源，尚未建立保存来源时保留草稿。
 
 关闭模板管理时先同步模板列表。当前模板仍存在且编号、已保存画布未变时，只同步模板信息与选择索引，保留编辑、撤销历史、执行摘要和视口，运行也继续。待加载的选择按 `FlowKey` 跟随重编号；目标删除或无法唯一识别时保留原画布，并拒绝这次运行请求。
 
