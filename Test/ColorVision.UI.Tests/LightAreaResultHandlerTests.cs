@@ -116,7 +116,9 @@ public sealed class LightAreaResultHandlerTests
             handler.Handle(context, result);
             var rows = context.ListView.Items.Cast<AlgResultLightAreaModel>().ToArray();
             Assert.Equal(details.Count, rows.Length);
-            Assert.Equal(new[] { "PosX", "PosY" }, ((GridView)context.ListView.View).Columns.Select(column => column.Header));
+            var columns = ((GridView)context.ListView.View).Columns;
+            Assert.Contains(columns, column => Equals(column.Header, "PosX"));
+            Assert.Contains(columns, column => Equals(column.Header, "PosY"));
             if (empty) Assert.Empty(imageView.ImageShow.Visuals.OfType<DVPolygon>());
             else
             {

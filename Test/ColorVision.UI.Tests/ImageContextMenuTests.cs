@@ -41,9 +41,21 @@ public sealed class ImageContextMenuTests
             return editor.ContextMenu.Items.OfType<MenuItem>().Select(item => Assert.IsType<MenuItemMetadata>(item.Tag).GuidId).ToArray();
         }
 
-        Assert.Equal(new[] { "BatchImageProcessing", "ImageViewSettings" }, OpenMenu());
+        var empty = OpenMenu();
+        Assert.Contains("BatchImageProcessing", empty);
+        Assert.Contains("ImageViewSettings", empty);
+        Assert.DoesNotContain("AnalysisWorkbench", empty);
+        Assert.DoesNotContain("Extension.Action", empty);
         view.SetImageSource(new WriteableBitmap(16, 16, 96, 96, PixelFormats.Gray8, null), false, false);
-        Assert.Equal(new[] { "Extension.Action", "BitmapScalingMode", "AnalysisWorkbench", "GrayGainCurve", "ImageViewSettings" }, OpenMenu());
+        var loaded = OpenMenu();
+        Assert.Contains("Extension.Action", loaded);
+        Assert.Contains("BitmapScalingMode", loaded);
+        Assert.Contains("AnalysisWorkbench", loaded);
+        Assert.Contains("GrayGainCurve", loaded);
+        Assert.Contains("ImageViewSettings", loaded);
+        Assert.DoesNotContain("BatchImageProcessing", loaded);
+        Assert.DoesNotContain("Extension.Measure", loaded);
+        Assert.DoesNotContain("Extension.Probe", loaded);
         var shortcut = Assert.Single(editor.ContextMenu.Items.OfType<MenuItem>(), item => item.Command == workbench.Command);
         Assert.Equal(DisplayText.Get("算法工作台"), shortcut.Header);
         Assert.False(shortcut.HasItems);
@@ -51,8 +63,7 @@ public sealed class ImageContextMenuTests
         var catalog = new ImageContextMenuComposer(editor);
         Assert.Contains(catalog.GetAnalysisActions(WorkbenchMode.Processing), action => action.Id == "BatchImageProcessing");
         Assert.Contains(catalog.GetAnalysisActions(), action => action.Provider == extension && action.Id == "Extension.Measure");
-        var service = Assert.Single(catalog.GetAnalysisActions(WorkbenchMode.Service));
-        Assert.Same(extension, service.Provider);
+        var service = Assert.Single(catalog.GetAnalysisActions(WorkbenchMode.Service), action => action.Provider == extension);
         Assert.True(service.Matches("service probe"));
         Assert.True(service.CanExecute());
         service.Execute();

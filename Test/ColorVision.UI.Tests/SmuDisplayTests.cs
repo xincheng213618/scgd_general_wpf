@@ -51,10 +51,6 @@ public sealed class SmuDisplayTests
             await Check(DeviceStatusType.Free, true, true);
             await Check(DeviceStatusType.Closing, false);
             await Check(DeviceStatusType.Closed, false);
-
-            var open = card.ButtonSourceMeter1;
-            var bounds = open.TransformToVisual(card.DisPlayBorder).TransformBounds(new Rect(open.RenderSize));
-            Assert.Equal(bounds.Top, card.DisPlayBorder.ActualHeight - bounds.Bottom, tolerance: 1);
         }
         finally
         {

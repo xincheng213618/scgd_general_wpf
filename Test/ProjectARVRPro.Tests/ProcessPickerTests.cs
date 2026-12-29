@@ -108,7 +108,7 @@ public sealed class ProcessPickerTests
             try
             {
                 var cards = Assert.IsType<ListBox>(editor.FindName("ProcessCards"));
-                var panel = Assert.IsType<StackPanel>(editor.FindName("DraftProcessConfigPanel"));
+                var panel = Assert.IsAssignableFrom<DependencyObject>(editor.FindName("DraftProcessConfigPanel"));
                 var preview = Assert.IsType<Image>(editor.FindName("ReferencePreview"));
                 var marks = Assert.IsType<CheckBox>(editor.FindName("ShowMarks"));
                 void Select<T>()
@@ -122,7 +122,8 @@ public sealed class ProcessPickerTests
                 draft.Config.Direction = "V";
                 Select<MTFHV048Process>();
                 Select<CustomMTFProcess>();
-                var summary = Assert.IsType<CustomMTFPanel>(Assert.Single(panel.Children.Cast<UIElement>()));
+                var summary = ViewHelper.FindVisualChild<CustomMTFPanel>(panel);
+                Assert.NotNull(summary);
                 Assert.True(Assert.IsType<Button>(summary.FindName("EditLayout")).IsEnabled);
                 Assert.Same(draft, editor.SelectedProcess);
                 Assert.Equal("MTF_V_Center_0F", Assert.Single(draft.Config.GetMetricKeys()));

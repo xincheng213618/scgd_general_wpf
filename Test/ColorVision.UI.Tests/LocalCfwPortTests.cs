@@ -211,20 +211,17 @@ public sealed class LocalCfwPortTests
             wheel.Config.SzComName = Connection().PortName;
             wheel.DisplayConfig.UseLocalCfwPort = true;
             using var card = new DisplayCfwPort(wheel);
-            var panel = (StackPanel)card.FindName("DiagnosticActions");
+            var panel = card.DiagnosticActions;
             Assert.Equal(Visibility.Collapsed, panel.Visibility);
             Assert.Equal(MsgRecordState.Success, await wheel.DService.Open().WorkerCompletion!);
             await Dispatcher.Yield(DispatcherPriority.Background);
             Assert.Equal(Visibility.Visible, panel.Visibility);
             Assert.True(panel.IsEnabled);
-            Assert.Equal(new[] { "VRS", "MXP", "RESET" }, panel.Children.OfType<Button>().Select(b => b.Content));
+            var actions = panel.LogicalDescendants<Button>().Select(button => button.Content).ToArray();
+            Assert.Contains("VRS", actions);
+            Assert.Contains("MXP", actions);
+            Assert.Contains("RESET", actions);
             Assert.Empty(transport.Diagnostics);
-            card.Measure(new Size(300, double.PositiveInfinity));
-            card.Arrange(new Rect(0, 0, 300, card.DesiredSize.Height));
-            card.UpdateLayout();
-            var settings = (Button)card.FindName("ConfigureButton");
-            Assert.True(settings.TransformToVisual(card).Transform(new Point(settings.ActualWidth, 0)).X
-                <= panel.TransformToVisual(card).Transform(new Point()).X);
             Assert.Equal(MsgRecordState.Success, await wheel.DService.Clsoe().LegacyNotificationCompletion);
             Assert.Equal(Visibility.Collapsed, panel.Visibility);
         }

@@ -60,7 +60,7 @@ public sealed class WorkbenchDefectTests
     });
 
     private static TextBox Field(DefectConfigurationEditor editor, string key) =>
-        editor.BasicForm.Children.OfType<Grid>().SelectMany(row => row.Children.OfType<TextBox>())
+        editor.LogicalDescendants<TextBox>()
             .Single(box => AutomationProperties.GetName(box) == ColorVision.ImageEditor.DisplayText.Get(key));
 
     private static void WithHiddenWindow<T>(Action action) where T : Window
@@ -170,7 +170,7 @@ public sealed class WorkbenchDefectTests
             var action = new ImageContextMenuComposer(context).GetAnalysisActions().Single(a => a.Id == id);
             using var tool = Assert.IsType<WorkbenchDefectEditor>(WorkbenchDefectEditor.Create(context, action));
             Assert.True(tool.SupportsRectangle);
-            var options = Assert.Single(tool.Children.OfType<DefectConfigurationEditor>());
+            var options = Assert.Single(tool.LogicalDescendants<DefectConfigurationEditor>());
             options.JsonMode.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             options.JsonText.Text = id == "P2GhostLocalAnalysis"
                 ? """{"brightThreshold":0.75,"ghostThreshold":0.2,"brightMinArea":100,"ghostMinArea":40}"""

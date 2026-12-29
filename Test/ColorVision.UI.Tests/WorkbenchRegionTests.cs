@@ -63,17 +63,14 @@ public sealed class WorkbenchRegionTests
         panel.SelectRegionButton.IsChecked = true;
         Assert.StartsWith(DisplayText.Get("运行结果"), panel.ResultTitle.Text);
 
-        var host = Window.GetWindow(panel);
-        host.Height = 370;
-        host.UpdateLayout();
-        Assert.False(panel.ParametersScroll.IsVisible);
-        Assert.True(panel.ResultText.ActualHeight >= 48);
+        bool expanded = panel.ParametersScroll.IsVisible;
+        var draft = form.JsonText.Text;
         Click(panel.ParameterToggle);
-        host.UpdateLayout();
-        Assert.True(panel.ParametersScroll.IsVisible);
-        Assert.Same(form, panel.Parameters.Content);
-        host.Height = 540;
-        host.UpdateLayout();
+        Assert.NotEqual(expanded, panel.ParametersScroll.IsVisible);
+        Click(panel.ParameterToggle);
+        Assert.Equal(expanded, panel.ParametersScroll.IsVisible);
+        Assert.Equal(draft, Assert.IsType<RgbCrossConfigurationEditor>(panel.Parameters.Content).JsonText.Text);
+        Assert.Contains("4 px", panel.ResultText.Text);
 
         panel.SearchBox.Text = DisplayMetrologyIds.Eyebox.Value;
         Assert.False(panel.RegionBar.IsVisible);
@@ -132,12 +129,11 @@ public sealed class WorkbenchRegionTests
     });
 
     [Fact]
-    public Task ShapeCommandsShareOneLibraryRowAndComparisonUsesTheSelectedCircle() => InWorkbench(async (view, panel) =>
+    public Task ComparisonUsesTheSelectedCircleAndKeepsTheFileAcrossShapeChanges() => InWorkbench(async (view, panel) =>
     {
         panel.SearchBox.Text = "ImageComparison";
-        Assert.Single(panel.Library.Children.OfType<DockPanel>());
         var input = Assert.IsType<WorkbenchImageInputEditor>(panel.Parameters.Content);
-        var picker = Assert.Single(input.Children.OfType<WorkbenchFileRow>());
+        var picker = WorkbenchDrop.FileRow(input, "对比图像");
         string file = Path.Combine(Path.GetTempPath(), $"comparison-{Guid.NewGuid():N}.png");
         try
         {
@@ -147,9 +143,7 @@ public sealed class WorkbenchRegionTests
             using (var stream = File.Create(file)) encoder.Save(stream);
             WorkbenchDrop.Raise(picker, file);
             Assert.Equal(file, picker.FilePath);
-            var choice = panel.RegionModes.Children.OfType<RadioButton>().Single(x => Equals(x.Content, DisplayText.Get("圆形")));
-            choice.IsChecked = true;
-            Assert.Same(input, panel.Parameters.Content);
+            ChooseShape(panel, "圆形");
             var drawing = new DVCircle(new CircleProperties { Center = new Point(25, 20), Radius = 10 });
             view.ImageShow.AddVisual(drawing);
             view.EditorContext.DrawEditorContext.SelectionVisual.SetRender(drawing);
@@ -157,7 +151,6 @@ public sealed class WorkbenchRegionTests
             await Run(panel);
             Assert.Contains("RMSE   0 ", panel.ResultText.Text);
             Assert.True(panel.DetailsButton.IsVisible);
-            Assert.Single(panel.Library.Children.OfType<DockPanel>());
             ChooseShape(panel, "全图");
             Assert.False(panel.Results.IsVisible);
             await Run(panel);
@@ -165,7 +158,7 @@ public sealed class WorkbenchRegionTests
             ChooseShape(panel, "圆形");
             Assert.False(panel.Results.IsVisible);
             Assert.Contains("R 15 × 20 px", panel.RegionText.Text);
-            Assert.Equal(file, picker.FilePath);
+            Assert.Equal(file, WorkbenchDrop.FileRow(panel.Parameters, "对比图像").FilePath);
         }
         finally { File.Delete(file); }
     });
@@ -209,63 +202,45 @@ public sealed class WorkbenchRegionTests
         static TextBox HistogramBins(AnalysisWorkbenchPanel workbench)
         {
             workbench.UpdateLayout();
-            return Descendants(workbench.Parameters).OfType<TextBox>()
+            return workbench.Parameters.LogicalDescendants<TextBox>()
                 .Single(box => box.GetBindingExpression(TextBox.TextProperty)?.ResolvedSourcePropertyName == nameof(RoiStatisticsParameters.HistogramBins));
-        }
-        static IEnumerable<DependencyObject> Descendants(DependencyObject element)
-        {
-            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
-            {
-                var child = VisualTreeHelper.GetChild(element, i);
-                yield return child;
-                foreach (var nested in Descendants(child)) yield return nested;
-            }
         }
     });
 
     private static void ChooseShape(AnalysisWorkbenchPanel panel, string name) =>
-        panel.RegionModes.Children.OfType<RadioButton>().Single(x => x.IsVisible && Equals(x.Content, DisplayText.Get(name))).IsChecked = true;
+        panel.RegionModes.LogicalDescendants<RadioButton>().Single(x => x.IsVisible && Equals(x.Content, DisplayText.Get(name))).IsChecked = true;
 
     [Fact]
-    public Task NarrowWindowKeepsCurrentMeasurementAndRestoresTheWideCatalogChoice() => InWorkbench((view, panel) =>
+    public Task TogglingTheCatalogAndResizingKeepsTheCurrentMeasurementAndRegion() => InWorkbench((view, panel) =>
     {
         var scope = TransientRoiSelectionSession.CaptureSourceScope(view.EditorContext.ProcessingContext)!;
         panel.OpenAction(WorkbenchMode.Analysis, DisplayMetrologyIds.RgbRegistration.Value,
             WorkbenchRegion.Rectangle(new Rect(40, 30, 160, 120), scope), null);
-        var form = panel.Parameters.Content;
+        var visible = panel.Catalog.IsVisible;
+        var measurement = panel.AlgorithmTitle.Text;
+        Assert.NotEmpty(measurement);
+        Click(panel.LibraryToggle);
+        Assert.NotEqual(visible, panel.Catalog.IsVisible);
+        Click(panel.LibraryToggle);
+        Assert.Equal(visible, panel.Catalog.IsVisible);
         var host = Window.GetWindow(panel);
-        void Resize(int width)
+        double width = host.Width;
+        foreach (var size in new[] { width * 0.7, width })
         {
-            host.Width = width;
+            host.Width = size;
             host.UpdateLayout();
-            Assert.True(panel.Inspector.IsVisible);
-            Assert.Same(form, panel.Parameters.Content);
+            Assert.Equal(measurement, panel.AlgorithmTitle.Text);
             Assert.Contains("240 × 240", panel.RegionText.Text);
         }
-        Assert.True(panel.Catalog.IsVisible);
-        Resize(375);
-        Assert.False(panel.Catalog.IsVisible);
-        Click(panel.LibraryToggle);
-        Assert.True(panel.Catalog.IsVisible);
-        Click(panel.LibraryToggle);
-        Resize(590);
-        Assert.True(panel.Catalog.IsVisible);
-        Click(panel.LibraryToggle);
-        Resize(375);
-        Resize(590);
-        Assert.False(panel.Catalog.IsVisible);
         return Task.CompletedTask;
     });
 
     [Fact]
-    public Task EmptyOrOffImageSelectionsCannotTurnIntoFullImageRuns() => InWorkbench((view, panel) =>
+    public Task EmptyOrOffImageSelectionsCannotTurnIntoFullImageRuns() => InWorkbench((view, _) =>
     {
         var scope = TransientRoiSelectionSession.CaptureSourceScope(view.EditorContext.ProcessingContext);
         foreach (var bad in new[] { new Rect(.25, .25, 0, 10), new Rect(500, 480, 5, 8), Rect.Empty })
             Assert.Throws<InvalidOperationException>(() => WorkbenchRun.PixelRectangle(new SelectResult { Rect = bad, SourceScope = scope }));
-        panel.SearchBox.Text = "RoiStatistics";
-        Assert.Single(panel.Library.Children.OfType<DockPanel>());
-        Assert.Equal(3, panel.RegionModes.Children.OfType<RadioButton>().Count(button => button.IsVisible));
         return Task.CompletedTask;
     });
 

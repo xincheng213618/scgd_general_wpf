@@ -6,7 +6,6 @@ using ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
 using ColorVision.Themes;
 using Newtonsoft.Json.Linq;
 using System.IO;
-using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -32,7 +31,7 @@ public sealed class WorkbenchP2Tests
         panel.SearchBox.Text = "P2RotatedTemplateLocalAnalysis";
         var tool = Assert.IsAssignableFrom<WorkbenchToolEditor>(panel.Parameters.Content);
         Assert.Equal(Visibility.Visible, panel.SelectRegionButton.Visibility);
-        var editor = Assert.Single(tool.Children.OfType<TemplateMatchingEditor>());
+        var editor = Assert.Single(tool.LogicalDescendants<TemplateMatchingEditor>());
         Assert.Equal(Visibility.Visible, editor.CaptureButton.Visibility);
         Assert.Throws<InvalidOperationException>(tool.ValidateInput);
 
@@ -77,7 +76,7 @@ public sealed class WorkbenchP2Tests
         Assert.Equal(2, (await Run(tool, null))["MatchCount"]);
         Assert.Single(image.AlgorithmOverlays.Snapshot());
         panel.ResetButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        var reset = Assert.Single(Assert.IsAssignableFrom<WorkbenchToolEditor>(panel.Parameters.Content).Children.OfType<TemplateMatchingEditor>()).Snapshot();
+        var reset = Assert.Single(panel.Parameters.LogicalDescendants<TemplateMatchingEditor>()).Snapshot();
         Assert.Equal(document.Image.Pixels, reset.Image.Pixels);
         Assert.Equal(new TemplateMatchingOptions().FeatureMode, reset.Options.FeatureMode);
         image.NotifySourcePixelsChanged();
@@ -95,8 +94,7 @@ public sealed class WorkbenchP2Tests
         var tool = Assert.IsAssignableFrom<WorkbenchToolEditor>(panel.Parameters.Content);
         Assert.Equal(Visibility.Visible, panel.SelectRegionButton.Visibility);
         Assert.Throws<InvalidOperationException>(tool.ValidateInput);
-        var editor = Assert.Single(tool.Children.OfType<StereoFusionEditor>());
-        var rows = editor.Children.OfType<WorkbenchFileRow>().ToArray();
+        var editor = Assert.Single(tool.LogicalDescendants<StereoFusionEditor>());
         var calibration = (JObject)JObject.Parse(editor.Configuration)["calibration"]!;
         calibration["leftCameraMatrix"] = calibration["rightCameraMatrix"] = new JArray(600, 0, 320, 0, 600, 240, 0, 0, 1);
         calibration["translation"] = new JArray(-80, 0, 0);
@@ -104,20 +102,24 @@ public sealed class WorkbenchP2Tests
         try
         {
             File.WriteAllText(file + ".json", calibration.ToString());
-            Drop(rows[1], file + ".json");
+            var calibrationRow = WorkbenchDrop.FileRow(editor, "标定 JSON");
+            WorkbenchDrop.Raise(calibrationRow, file + ".json");
+            Assert.Equal(file + ".json", calibrationRow.FilePath);
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(Crosses(-40)));
             using (var output = File.Create(file + ".png")) encoder.Save(output);
-            Drop(rows[0], file + ".png");
+            var rightImage = WorkbenchDrop.FileRow(editor, "右图");
+            WorkbenchDrop.Raise(rightImage, file + ".png");
+            Assert.Equal(file + ".png", rightImage.FilePath);
             Assert.True(JToken.DeepEquals(calibration, JObject.Parse(editor.Configuration)["calibration"]));
             Assert.NotNull(JObject.Parse(editor.Configuration)["leftDetection"]);
-            var text = Assert.Single(editor.Children.OfType<TextBox>());
+            var text = Assert.Single(editor.LogicalDescendants<TextBox>(), box => box.Text == editor.Configuration);
             var edited = JObject.Parse(text.Text);
             edited["leftDetection"]!["threshold"] = 254;
             text.Text = edited.ToString();
             panel.ResetButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             tool = Assert.IsAssignableFrom<WorkbenchToolEditor>(panel.Parameters.Content);
-            var reset = Assert.Single(tool.Children.OfType<StereoFusionEditor>()).Snapshot();
+            var reset = Assert.Single(tool.LogicalDescendants<StereoFusionEditor>()).Snapshot();
             Assert.Equal(file + ".png", reset.RightFile);
             Assert.Equal(-1, JObject.Parse(reset.Configuration)["leftDetection"]!.Value<double>("threshold"));
             Assert.True(JToken.DeepEquals(calibration, JObject.Parse(reset.Configuration)["calibration"]));
@@ -185,17 +187,6 @@ public sealed class WorkbenchP2Tests
         var bitmap = new WriteableBitmap(640, 480, 144, 144, PixelFormats.Gray8, null);
         bitmap.WritePixels(new Int32Rect(0, 0, 640, 480), pixels, 640, 0);
         return bitmap;
-    }
-
-    private static void Drop(WorkbenchFileRow row, string path)
-    {
-        // WPF creates file-drop events internally. Raise the same event without opening a system picker.
-        var data = new DataObject(DataFormats.FileDrop, new[] { path });
-        var args = (DragEventArgs)Activator.CreateInstance(typeof(DragEventArgs), BindingFlags.Instance | BindingFlags.NonPublic, null,
-            [data, DragDropKeyStates.None, DragDropEffects.Copy, row, new Point()], null)!;
-        args.RoutedEvent = UIElement.DropEvent;
-        row.RaiseEvent(args);
-        Assert.Equal(path, row.FilePath);
     }
 
     private static Task WithView(Func<ImageView, Task> run) => WpfTestHost.Invoke<Task>(async () =>

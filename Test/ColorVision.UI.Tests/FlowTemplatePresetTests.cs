@@ -82,7 +82,7 @@ public sealed class FlowTemplatePresetTests
                 var camera = Assert.Single(editor.Nodes.OfType<LocalCameraNode>());
                 var property = typeof(LocalCameraNode).GetProperty(nameof(LocalCameraNode.DeviceCode))!;
                 var panel = new DeviceNameEditor().GenProperties(property, camera);
-                Assert.Same(first, Assert.Single(panel.Children.OfType<ComboBox>()).SelectedItem);
+                Assert.Contains(panel.LogicalDescendants<ComboBox>(), box => ReferenceEquals(first, box.SelectedItem));
             }
         }
         finally

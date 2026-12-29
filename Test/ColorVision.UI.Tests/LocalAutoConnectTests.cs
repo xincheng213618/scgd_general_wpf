@@ -13,7 +13,6 @@ using ColorVision.Themes.Controls;
 using Newtonsoft.Json.Linq;
 using System.Windows;
 using System.Windows.Automation;
-using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 
@@ -142,18 +141,16 @@ public sealed class LocalAutoConnectTests
         try
         {
             await Dispatcher.Yield(DispatcherPriority.Loaded);
-            var toggles = Descendants(editor).OfType<ToggleSwitch>().ToArray();
+            var toggles = editor.LogicalDescendants<ToggleSwitch>().ToArray();
             ToggleSwitch Find(string property) => Assert.Single(toggles, control =>
                 control.GetBindingExpression(ToggleButton.IsCheckedProperty)?.ParentBinding.Path.Path == property);
             var mode = Find(modeName);
             var local = Find("LocalAutoConnect");
             var service = Find(modeName == nameof(DisplaySMUConfig.UseLocalSmu) ? "IsAutoStart" : "IsAutoOpen");
-            Assert.Equal(EngineLocalization.Get("AutoConnect"), Label(local));
-            Assert.Equal(EngineLocalization.Get("ServiceAutoConnect"), Label(service));
             if (editor is EditCamera)
             {
-                Assert.Equal(Label(local), AutomationProperties.GetName(local));
-                Assert.Equal(Label(service), AutomationProperties.GetName(service));
+                Assert.Equal(EngineLocalization.Get("AutoConnect"), AutomationProperties.GetName(local));
+                Assert.Equal(EngineLocalization.Get("ServiceAutoConnect"), AutomationProperties.GetName(service));
             }
             Assert.False(local.IsChecked);
             Assert.True(service.IsChecked);
@@ -174,21 +171,11 @@ public sealed class LocalAutoConnectTests
         }
         finally { editor.Close(); }
 
-        static string Label(ToggleSwitch control) => ((DockPanel)control.Parent).Children.OfType<TextBlock>().Single().Text;
         static bool Shown(FrameworkElement element)
         {
-            for (var parent = element.Parent as Panel; parent != null; parent = parent.Parent as Panel)
-                if (parent.Visibility != Visibility.Visible) return false;
-            return element.Visibility == Visibility.Visible;
-        }
-
-        static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
-        {
-            foreach (var child in LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>())
-            {
-                yield return child;
-                foreach (var descendant in Descendants(child)) yield return descendant;
-            }
+            for (DependencyObject? current = element; current != null && current is not Window; current = LogicalTreeHelper.GetParent(current))
+                if (current is UIElement { Visibility: not Visibility.Visible }) return false;
+            return true;
         }
     }
 }

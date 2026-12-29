@@ -23,15 +23,19 @@ public sealed class WorkbenchCorrectionTests
     {
         using var lens = Open("LensDistortionCorrection", view, host);
         Assert.True(lens.ReplacesImage);
-        var center = Descendants(lens).OfType<ComboBox>().Single(box => box.SelectedValue is LensDistortionPrincipalPointMode);
-        int visibleNumbers = Descendants(lens).OfType<TextBox>().Count(box => box.IsVisible);
+        var center = lens.LogicalDescendants<ComboBox>().Single(box => box.SelectedValue is LensDistortionPrincipalPointMode);
+        TextBox Coordinate(string name) => Assert.Single(lens.LogicalDescendants<TextBox>(),
+            box => box.GetBindingExpression(TextBox.TextProperty)?.ParentBinding.Path.Path == name);
+        Assert.False(Coordinate(nameof(LensDistortionCorrectionParameters.PrincipalPointX)).IsVisible);
+        Assert.False(Coordinate(nameof(LensDistortionCorrectionParameters.PrincipalPointY)).IsVisible);
         center.SelectedValue = LensDistortionPrincipalPointMode.Explicit;
-        Assert.Equal(visibleNumbers + 2, Descendants(lens).OfType<TextBox>().Count(box => box.IsVisible));
+        Assert.True(Coordinate(nameof(LensDistortionCorrectionParameters.PrincipalPointX)).IsVisible);
+        Assert.True(Coordinate(nameof(LensDistortionCorrectionParameters.PrincipalPointY)).IsVisible);
         lens.ValidateInput();
 
         using var transform = Open("GeometricTransform", view, host);
         Assert.True(transform.ReplacesImage);
-        var matrix = Descendants(transform).OfType<TextBox>().Single(cell => AutomationProperties.GetName(cell) == "M31");
+        var matrix = transform.LogicalDescendants<TextBox>().Single(cell => AutomationProperties.GetName(cell) == "M31");
         matrix.Text = "2";
         matrix.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
         Assert.Throws<InvalidDataException>(transform.ValidateInput);
@@ -41,8 +45,8 @@ public sealed class WorkbenchCorrectionTests
 
         using var correction = Open("ImagingCorrection", view, host);
         Assert.True(correction.ReplacesImage);
-        var toolbar = correction.Children.OfType<DockPanel>().Single(panel => panel.AllowDrop);
-        var preset = Assert.Single(toolbar.Children.OfType<TextBlock>());
+        var load = Assert.Single(correction.LogicalDescendants<Button>(), button => Equals(button.Content, DisplayText.Get("加载预设")));
+        bool ShowsReference() => correction.LogicalDescendants<TextBlock>().Any(block => block.Text == "reference");
         string path = Path.ChangeExtension(file, ".json");
         try
         {
@@ -50,25 +54,24 @@ public sealed class WorkbenchCorrectionTests
             {
                 EnableDarkFrame = true, DarkFramePath = file, FlatFieldPath = file
             }));
-            WorkbenchDrop.Raise(toolbar, path);
-            Assert.Equal("reference", preset.Text);
-            var rows = Descendants(correction).OfType<WorkbenchFileRow>().ToArray();
-            Assert.Equal(4, rows.Length);
-            var dark = Assert.Single(rows[0].Children.OfType<CheckBox>());
-            var flat = Assert.Single(rows[1].Children.OfType<CheckBox>());
+            WorkbenchDrop.Raise(load, path);
+            Assert.True(ShowsReference());
+            var dark = Assert.Single(WorkbenchDrop.FileRow(correction, "暗场").LogicalDescendants<CheckBox>());
+            var flatField = WorkbenchDrop.FileRow(correction, "平场");
+            var flat = Assert.Single(flatField.LogicalDescendants<CheckBox>());
             Assert.True(dark.IsChecked);
             Assert.False(flat.IsChecked);
-            Assert.Equal(file, rows[1].FilePath);
+            Assert.Equal(file, flatField.FilePath);
             flat.IsChecked = true;
-            Assert.NotEqual("reference", preset.Text);
+            Assert.False(ShowsReference());
             flat.IsChecked = false;
-            Assert.Equal("reference", preset.Text);
+            Assert.True(ShowsReference());
 
             // Reject a valid preset from a different correction without losing the current reference set.
             File.WriteAllText(path, GeometricTransformPresetSerializer.Serialize("wrong", new()));
-            WorkbenchDrop.Raise(toolbar, path);
-            Assert.Equal("reference", preset.Text);
-            Assert.Equal(file, Descendants(correction).OfType<WorkbenchFileRow>().First().FilePath);
+            WorkbenchDrop.Raise(load, path);
+            Assert.True(ShowsReference());
+            Assert.Equal(file, WorkbenchDrop.FileRow(correction, "暗场").FilePath);
         }
         finally { File.Delete(path); }
         return Task.CompletedTask;
@@ -80,7 +83,7 @@ public sealed class WorkbenchCorrectionTests
         using var editor = Open("ImageRegistration", view, host);
         Assert.False(editor.ReplacesImage);
         Assert.Throws<InvalidOperationException>(editor.ValidateInput);
-        var moving = Assert.Single(editor.Children.OfType<WorkbenchFileRow>());
+        var moving = WorkbenchDrop.FileRow(editor, "待配准图像");
         WorkbenchDrop.Raise(moving, file);
         Assert.True(editor.TryResetParameters());
         Assert.Equal(file, moving.FilePath);
@@ -114,15 +117,6 @@ public sealed class WorkbenchCorrectionTests
         host.Content = editor;
         host.UpdateLayout();
         return editor;
-    }
-
-    private static IEnumerable<DependencyObject> Descendants(DependencyObject source)
-    {
-        foreach (var child in LogicalTreeHelper.GetChildren(source).OfType<DependencyObject>())
-        {
-            yield return child;
-            foreach (var item in Descendants(child)) yield return item;
-        }
     }
 
     private static Task InEditor(Func<ImageView, Window, string, Task> exercise) => WpfTestHost.Invoke<Task>(async () =>

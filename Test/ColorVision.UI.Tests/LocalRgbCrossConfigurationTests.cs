@@ -25,7 +25,9 @@ public sealed class LocalRgbCrossConfigurationTests
             host.Show();
             editor.JudgmentSection.IsExpanded = true;
             host.UpdateLayout();
-            var limit = Assert.Single(editor.JudgmentForm.Children.OfType<Grid>().SelectMany(row => row.Children.OfType<TextBox>()));
+            TextBox Field(string name) => Assert.Single(editor.LogicalDescendants<TextBox>(),
+                box => box.GetBindingExpression(TextBox.TextProperty)?.ParentBinding.Path.Path == name);
+            var limit = Field(nameof(parameters.MaximumEdgeSeparationPixels));
             limit.SetCurrentValue(TextBox.TextProperty, "2.5");
             Assert.Equal(2.5, parameters.MaximumEdgeSeparationPixels);
             editor.JsonMode.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
@@ -45,8 +47,7 @@ public sealed class LocalRgbCrossConfigurationTests
             editor.JsonMode.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             Assert.True(editor.AdvancedSection.IsExpanded);
             Assert.False(editor.TryApply());
-            var coverage = editor.AdvancedForm.Children.OfType<Grid>().SelectMany(row => row.Children.OfType<TextBox>())
-                .Single(box => box.GetBindingExpression(TextBox.TextProperty)?.ParentBinding.Path.Path == nameof(parameters.MinimumArmCoverage));
+            var coverage = Field(nameof(parameters.MinimumArmCoverage));
             coverage.SetCurrentValue(TextBox.TextProperty, "0.7");
             editor.CheckButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             Assert.True(editor.TryApply());

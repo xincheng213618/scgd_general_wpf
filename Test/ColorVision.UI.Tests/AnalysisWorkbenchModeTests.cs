@@ -163,8 +163,8 @@ public sealed class AnalysisWorkbenchModeTests
             using var b = new AnalysisWorkbenchPanel(second.EditorContext, new());
             a.ProcessingModeButton.IsChecked = true;
             Assert.True(b.ProcessingModeButton.IsChecked);
-            var row = a.Library.Children.OfType<DockPanel>().Single(r => r.Children.OfType<Button>().Any(x => x.Tag as string == "Threshold"));
-            row.Children.OfType<Button>().Single(x => x.Tag as string == "Threshold").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var threshold = Assert.Single(a.Library.LogicalDescendants<Button>(), button => button.Tag as string == "Threshold");
+            threshold.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var chosen = a.AlgorithmTitle.Text;
             Assert.Equal(chosen, b.AlgorithmTitle.Text);
             a.SearchBox.Text = "GaussianBlur";

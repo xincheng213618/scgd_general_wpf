@@ -43,13 +43,12 @@ public sealed class AnalysisWorkbenchResultTests
     }
 
     [Fact]
-    public void StripeMethodIsVisibleAndProfileComesFirstWithoutRenumberingSavedChoices() => WpfTestHost.Invoke(() =>
+    public void StripeMethodDefaultsToProfileWithoutRenumberingSavedChoices() => WpfTestHost.Invoke(() =>
     {
         var options = new StripeMtfParameters();
         var panel = PropertyEditorHelper.GenProperties(typeof(StripeMtfParameters).GetProperty(nameof(options.Method))!, options);
         Assert.Equal(Visibility.Visible, panel.Visibility);
-        var selector = Assert.Single(panel.Children.OfType<ComboBox>());
-        Assert.Equal(0, selector.SelectedIndex);
+        var selector = Assert.Single(panel.LogicalDescendants<ComboBox>(), box => box.SelectedValue is StripeMtfMethod);
         Assert.Equal(StripeMtfMethod.PeriodProfile, selector.SelectedValue);
         Assert.Equal(StripeMtfMethod.PeriodProfile, StripeMtfParameters.FromJson(new LocalMtfNode().ParameterJson).Method);
         Assert.Equal(StripeMtfMethod.TailMean, StripeMtfParameters.FromJson("{}").Method);
