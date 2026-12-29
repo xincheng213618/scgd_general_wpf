@@ -166,9 +166,9 @@ class SqliteUpdateHistoryRepository:
             if tuple(previous) != (submission.completed_at, payload):
                 raise UpdateHistoryConflict()
 
-    def query_timeline(self, device_id: str, page: int, page_size: int, *, before: str | None = None) -> dict:
-        where = "WHERE device_id = ?"
-        parameters = [device_id]
+    def query_timeline(self, device_ids: list[str], page: int, page_size: int, *, before: str | None = None) -> dict:
+        where = "WHERE device_id IN (SELECT value FROM json_each(?))"
+        parameters = [json.dumps(device_ids)]
         if before is not None:
             where += " AND completed_at <= ?"
             parameters.append(before)
@@ -178,23 +178,29 @@ class SqliteUpdateHistoryRepository:
         with closing(self._connection_factory()) as db:
             db.execute("BEGIN")
             rows = db.execute(
-                f"""SELECT operation_id AS operationId, completed_at AS completedAt, components_json,
+                f"""SELECT device_id, operation_id AS operationId, completed_at AS completedAt, components_json,
                            report_ip, report_location
                     FROM update_install_history {where}
-                    ORDER BY completed_at DESC, operation_id DESC""",
+                    ORDER BY completed_at DESC, operation_id DESC, device_id""",
                 parameters,
             )
             installs = ((row["completedAt"], {"kind": "installed", **_install_item(row)}) for row in rows)
-            timeline = merge(installs, _timeline_observations(db, device_id, before), key=lambda entry: entry[0], reverse=True)
+            # Infer transitions within each source, then interleave events without inventing upgrades between routes.
+            observations = [_timeline_observations(db, device_id, before) for device_id in device_ids]
+            timeline = merge(installs, *observations, key=lambda entry: entry[0], reverse=True)
             for total, (_, item) in enumerate(timeline, start=1):
                 if offset < total <= offset + page_size:
                     items.append(item)
         return {"items": items, "total": total, "page": page, "pageSize": page_size}
 
-    def query(self, machine: str, component_type: str, page: int, page_size: int, *, before: str | None = None) -> dict:
+    def query(self, machine: str, component_type: str, page: int, page_size: int, *, before: str | None = None,
+              device_ids: list[str] | None = None) -> dict:
         filters = []
         parameters = []
-        if is_update_device_id(machine.lower()):
+        if device_ids:
+            filters.append("device_id IN (SELECT value FROM json_each(?))")
+            parameters.append(json.dumps(device_ids))
+        elif is_update_device_id(machine.lower()):
             filters.append("device_id = ?")
             parameters.append(machine.lower())
         elif machine:

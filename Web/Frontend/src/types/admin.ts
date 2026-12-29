@@ -50,6 +50,7 @@ export interface DeviceUpdateHistoryItem {
 export interface DeviceUpdateHistoryQuery {
   machine: string
   machineMatch?: 'exact'
+  groupBy?: 'machineIp'
   componentType?: UpdateHistoryComponentType
   page: number
   pageSize: number
@@ -104,6 +105,7 @@ export interface DeviceUpdateRequestItem {
 export interface DeviceUpdateOverviewItem {
   deviceId: string
   machineName: string | null
+  grouped?: boolean
   feedbackOnly?: boolean
   lastFeedbackAt?: string
   lastRequestAt: string | null

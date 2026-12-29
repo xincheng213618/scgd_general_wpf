@@ -10,7 +10,7 @@ import { FeedbackSubmitter } from '../components/FeedbackSubmitter'
 import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
 import { useAsyncResource } from '../hooks/useAsyncResource'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
-import { getDeviceUpdateTimeline, getDeviceUpdateHistory, getDeviceUpdateOverview, getDeviceUpdateRequests, getDeviceVersionRecords, getFeedbackInbox } from '../services/admin'
+import { getDeviceUpdateTimeline, getDeviceUpdateHistory, getDeviceUpdateOverview, getDeviceUpdateRequests, getDeviceVersionRecords, getFeedbackInbox, getGroupedDeviceFeedback } from '../services/admin'
 import { ApiRequestError, AuthRequiredError } from '../services/request'
 import type { DeviceUpdateHistoryQuery, FeedbackItem } from '../types/admin'
 import type { AuthSession } from '../types/site'
@@ -35,29 +35,30 @@ function describeError(error: unknown, timedOut: boolean) {
   return '暂时无法读取记录，请重试。'
 }
 
-function useDeviceDetails(deviceId: string, canViewFeedback: boolean) {
+function useDeviceDetails(deviceId: string, canViewFeedback: boolean, groupBy: DeviceUpdateHistoryQuery['groupBy']) {
   const load = useCallback(async (signal: AbortSignal) => {
-    const result = await getDeviceUpdateOverview({ machine: deviceId, page: 1, pageSize: 1, includeUpdateSource: true }, canViewFeedback, signal)
-    return result.items.find((item) => item.deviceId === deviceId) ?? null
-  }, [deviceId, canViewFeedback])
-  return useAsyncResource(true, load, { requestKey: `${deviceId}:${canViewFeedback}`, describeError })
+    const result = await getDeviceUpdateOverview({ machine: deviceId, groupBy, page: 1, pageSize: 1, includeUpdateSource: true }, canViewFeedback, signal)
+    return result.items.find((item) => item.deviceId === deviceId || (groupBy && item.grouped)) ?? null
+  }, [deviceId, canViewFeedback, groupBy])
+  return useAsyncResource(true, load, { requestKey: `${deviceId}:${canViewFeedback}:${groupBy}`, describeError })
 }
 
-function useDeviceRecords(view: DeviceView, { machine, componentType, page, pageSize }: DeviceUpdateHistoryQuery) {
+function useDeviceRecords(view: DeviceView, { machine, componentType, groupBy, page, pageSize }: DeviceUpdateHistoryQuery) {
   const load = useCallback(async (signal: AbortSignal) => {
-    const query = { machine, componentType, page, pageSize }
+    const query = { machine, componentType, groupBy, page, pageSize }
     if (view === 'updates') return { view, ...await getDeviceUpdateTimeline(query, signal) }
     if (view === 'versions') return { view, ...await getDeviceVersionRecords(query, signal) }
     if (view === 'history') return { view, ...await getDeviceUpdateHistory(query, signal) }
     if (view === 'requests') return { view, ...await getDeviceUpdateRequests(query, signal) }
+    if (groupBy) return { view, ...await getGroupedDeviceFeedback(query, signal) }
     const { access, items, total, limit, offset } = await getFeedbackInbox({ deviceId: machine, status: 'all', current: page, pageSize }, signal)
     if (access.scope !== 'all' || items.some((item) => item.update_device_id !== machine)) {
       throw new ApiRequestError('Feedback was not scoped to this device', 403, null)
     }
     return { view, items, total, page: Math.floor(offset / limit) + 1, pageSize: limit }
-  }, [view, machine, componentType, page, pageSize])
+  }, [view, machine, componentType, groupBy, page, pageSize])
   return useAsyncResource(true, load, {
-    requestKey: JSON.stringify([view, machine, componentType, page, pageSize]),
+    requestKey: JSON.stringify([view, machine, componentType, groupBy, page, pageSize]),
     describeError,
   })
 }
@@ -101,11 +102,12 @@ function DeviceDetails({ deviceId, session }: { deviceId: string; session: AuthS
   const inDiagnostics = view === 'history' || view === 'requests'
   const component = searchParams.get('componentType')
   const componentType = inDiagnostics && (component === 'app' || component === 'plugin') ? component : undefined
-  const scope = JSON.stringify([view, componentType])
+  const groupBy = searchParams.get('groupBy') === 'machineIp' ? 'machineIp' : undefined
+  const scope = JSON.stringify([view, componentType, groupBy])
   const [paging, setPaging] = useState({ scope, page: 1, pageSize: 20 })
   const page = paging.scope === scope ? paging.page : 1
-  const details = useDeviceDetails(deviceId, canViewFeedback)
-  const records = useDeviceRecords(view, { machine: deviceId, componentType, page, pageSize: paging.pageSize })
+  const details = useDeviceDetails(deviceId, canViewFeedback, groupBy)
+  const records = useDeviceRecords(view, { machine: deviceId, componentType, groupBy, page, pageSize: paging.pageSize })
   const device = details.data
   const version = device && deviceAppVersion(device)
   const check = device?.fallbackCheckSource
@@ -151,7 +153,7 @@ function DeviceDetails({ deviceId, session }: { deviceId: string; session: AuthS
       )}
       {view === 'feedback' && (
         <Flex align="baseline" gap={10} wrap>
-          <Typography.Text type="secondary">以下反馈按设备标识匹配。提交账号仅代表当次反馈的提交人。</Typography.Text>
+          <Typography.Text type="secondary">{groupBy ? '按机器名和来源 IP 汇总。' : '以下反馈按设备标识匹配。'}提交账号仅代表当次反馈的提交人。</Typography.Text>
           {legacyPath && legacyCount !== 0 && (
             <Link to={legacyPath} title="按机器名查看缺少设备标识的历史反馈">
               {typeof legacyCount === 'number' ? `另查同名历史 ${legacyCount} 条` : '另查同名历史反馈'}
@@ -212,7 +214,7 @@ function DeviceDetails({ deviceId, session }: { deviceId: string; session: AuthS
                 最近查版 IP {check.reportIp}{check.reportLocation && ` · ${check.reportLocation}`} · {formatDeviceUpdateTime(check.requestedAt)}（北京时间）
               </Typography.Text>
             )}
-            <Typography.Text type="secondary" copyable={{ text: deviceId }}>更新设备标识 {deviceId}</Typography.Text>
+            <Typography.Text type="secondary" copyable={{ text: device?.deviceId ?? deviceId }}>更新设备标识 {device?.deviceId ?? deviceId}</Typography.Text>
           </Flex>
           {details.initialLoading && <div role="status"><Spin size="small" /> 正在读取设备概况…</div>}
           <ResourceError {...details} />

@@ -129,7 +129,7 @@ Feedback/<安全机器标识>/yyyyMMdd_HHmmss_BJT_<12位唯一后缀>/
 
 后台 `GET /api/admin/users/<id>/feedback-devices` 需要 `users:manage`、`updates:history:read` 和全量反馈读取权限。按目标账号执行相同分组，额外返回设备号，方便从账号详情跳转到设备。两个接口均支持 `limit`（1–100）与非负 `offset`。有账号管理权限时也可从反馈的提交账号打开账号详情。共享设备可出现在多个账号的记录中，反馈只证明一次提交，不建立所有权。
 
-反馈全量查询可以用 `device_id` 筛选公开设备号，或用 `legacy_machine` 按完整机器名找缺少设备号的历史反馈。两种筛选口径独立。旧反馈跳往设备页时按完整历史机器名展示候选，同名的不同设备分别显示。设备号只用于排查关联，Web 账号归属和附件访问沿用各自的鉴权。直连与跳板使用不同更新源时，设备号也可能不同。
+反馈全量查询可以用 `device_id` 筛选公开设备号，或用 `legacy_machine` 按完整机器名找缺少设备号的历史反馈。旧反馈跳往设备页时按完整历史机器名展示候选。[客户端设备](./observability.md)将同名且来源 IP 相同的设备号合并显示，按设备号关联的反馈条数相加，无设备号的同名历史只显示一次。合并行的反馈详情使用 `GET /api/admin/stats/update-devices?view=feedback&groupBy=machineIp&includeFeedback=true&machine=<设备号>`，要求更新历史和全量反馈读取权限。原始归属、Web 账号权限和附件鉴权保持独立。
 
 前台 `/feedback` 供账号提交和查询本人反馈。未登录先登录，配置管理员转到后台。后台 `/admin/feedback` 按权限读取收件箱。具备全量反馈读取权限但没有后台入口的研发可从账号菜单访问 `/feedback?view=inbox`，该入口不提供内部处理记录和受限预览。旧服务未声明对应功能时，网页继续使用原列表和下载接口。只有 API 返回 `can_manage=true` 才显示状态操作。
 

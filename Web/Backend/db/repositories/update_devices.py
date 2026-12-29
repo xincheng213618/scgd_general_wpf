@@ -1,7 +1,9 @@
 """Page identified devices across update activity and optional feedback."""
 
 import json
+from collections import Counter
 from contextlib import closing
+from ipaddress import ip_address
 
 from db.repositories.update_history import latest_update_source
 from db.repositories.update_requests import latest_app_check_source
@@ -27,7 +29,7 @@ def _request_time_as_utc(value: str) -> str:
              ELSE '0000000' END || 'Z'"""
 
 
-def list_device_versions(get_db, *, device_id: str, page: int, page_size: int, before: str | None = None) -> dict:
+def list_device_versions(get_db, *, device_ids: list[str], page: int, page_size: int, before: str | None = None) -> dict:
     """Keep every main app check and each unique installation, including repeated versions."""
     records = f"""
         WITH app_installs AS ({_APP_INSTALLS}),
@@ -36,16 +38,17 @@ def list_device_versions(get_db, *, device_id: str, page: int, page_size: int, b
                    'received' AS timeSource, client_version AS version, report_ip AS reportIp,
                    report_location AS reportLocation
             FROM update_request_log
-            WHERE device_id = :device_id AND component_type = 'app' AND request_kind = 'check'
+            WHERE device_id IN (SELECT value FROM json_each(:ids)) AND component_type = 'app' AND request_kind = 'check'
             UNION ALL
-            SELECT operation_id, 'installed', recorded_at,
+            SELECT CASE WHEN :grouped THEN device_id || ':' || operation_id ELSE operation_id END, 'installed', recorded_at,
                    CASE WHEN use_completion_time THEN 'completed' ELSE 'received' END,
                    version, report_ip, report_location
-            FROM app_installs WHERE device_id = :device_id
+            FROM app_installs WHERE device_id IN (SELECT value FROM json_each(:ids))
         )
     """
     where = "WHERE recordedAt <= :before" if before else ""
-    params = {"device_id": device_id, "before": before, "limit": page_size, "offset": (page - 1) * page_size}
+    params = {"ids": json.dumps(device_ids), "grouped": len(device_ids) > 1, "before": before,
+              "limit": page_size, "offset": (page - 1) * page_size}
     with closing(get_db()) as db:
         db.execute("BEGIN")
         total = db.execute(f"{records} SELECT COUNT(*) FROM records {where}", params).fetchone()[0]
@@ -56,14 +59,76 @@ def list_device_versions(get_db, *, device_id: str, page: int, page_size: int, b
     return {"items": [dict(row) for row in rows], "total": total, "page": page, "pageSize": page_size}
 
 
+def _add_source(db, item):
+    if "latestUpdateSource" not in item:
+        source = latest_update_source(db, item["deviceId"])
+        item["latestUpdateSource"] = source
+        item["fallbackCheckSource"] = (
+            latest_app_check_source(db, item["deviceId"]) if source and not source["reportIp"] else None
+        )
+
+
+def _machine_ip_groups(db, items, anchor: str | None):
+    """Group in activity order, using exactly the source displayed by the device list."""
+    names = [(item["machineName"] or "").strip().casefold() for item in items]
+    counts = Counter(names)
+    if anchor:
+        anchor_name = next((name for item, name in zip(items, names) if item["deviceId"] == anchor), None)
+        if anchor_name is None:
+            return []
+    groups = {}
+    for item, name in zip(items, names):
+        if anchor and name != anchor_name:
+            continue
+        key = item["deviceId"]
+        # Most names are unique. Avoid reading their timelines until they reach the requested page.
+        if name and counts[name] > 1 and not item.get("feedbackOnly"):
+            _add_source(db, item)
+            source = item["fallbackCheckSource"] or item["latestUpdateSource"]
+            if source and source["reportIp"]:
+                try:
+                    key = (name, ip_address(source["reportIp"]))
+                except ValueError:
+                    pass  # A historical placeholder is not a shared address.
+        groups.setdefault(key, []).append(item)
+    if anchor:
+        return [members for members in groups.values() if any(item["deviceId"] == anchor for item in members)]
+    return list(groups.values())
+
+
+def _summarize_group(members, version_times):
+    if len(members) == 1:
+        return members[0]
+    # Feedback activity can put an older client first. Pick the version by report/receipt
+    # time, not by version number, so a later rollback is reflected in the summary.
+    current = max(members, key=lambda item: version_times[item["deviceId"]])
+    source = max(members, key=lambda item: item["latestUpdateSource"]["updatedAt"])
+    summary = dict(current, deviceIds=[item["deviceId"] for item in members], latestUpdateSource=source["latestUpdateSource"],
+                   fallbackCheckSource=source["fallbackCheckSource"])
+    for field in ("requestCount", "downloadCount"):
+        summary[field] = sum(item[field] for item in members)
+    for field in ("lastRequestAt", "lastDownloadAt", "lastFeedbackAt"):
+        if latest := max((item.get(field) or "" for item in members)):
+            summary[field] = latest
+    summary["latestDownload"] = max(
+        (item["latestDownload"] for item in members if item["latestDownload"]),
+        key=lambda download: download["updatedAt"], default=None,
+    )
+    return summary
+
+
 def list_update_devices(
     get_db, *, machine: str, component_type: str, page: int, page_size: int, exact_machine_name: bool = False,
     include_update_source: bool = False, feedback_devices: dict[str, tuple[str | None, str | None]] | None = None,
-    display_names: dict[str, str] | None = None,
+    display_names: dict[str, str] | None = None, group_by_machine_ip: bool = False,
 ) -> dict:
     name_matches = "INSTR(LOWER(machine_name), LOWER(:machine)) > 0"
     aliases = []
     filter_sql = "device_id > ''"
+    # A grouped detail link may reference either route, including a previous representative.
+    anchor = machine.lower() if group_by_machine_ip and not exact_machine_name and is_update_device_id(machine.lower()) else None
+    if anchor:
+        machine = ""
     if machine:
         if exact_machine_name:
             machine = machine.casefold()
@@ -84,10 +149,10 @@ def list_update_devices(
     parameters = {
         "machine": machine,
         "component_type": component_type,
-        "include_update_source": include_update_source,
+        "include_update_source": include_update_source or group_by_machine_ip,
         "download_component": component_type or "app",
-        "page_size": page_size,
-        "offset": (page - 1) * page_size,
+        "page_size": -1 if group_by_machine_ip else page_size,
+        "offset": 0 if group_by_machine_ip else (page - 1) * page_size,
         "feedback": json.dumps(feedback_devices or {}),
         "aliases": json.dumps(aliases),
     }
@@ -100,8 +165,7 @@ def list_update_devices(
             )
         rows = db.execute(
             f"""
-            WITH app_installs AS ({_APP_INSTALLS}),
-            feedback_devices AS (
+            WITH feedback_devices AS (
                 SELECT key AS device_id, json_extract(value, '$[0]') AS machine_name,
                        json_extract(value, '$[1]') AS received_at
                 FROM json_each(:feedback)
@@ -186,20 +250,53 @@ def list_update_devices(
                        ORDER BY observed_at DESC, source_order DESC LIMIT 1
                    ) AS machineName,
                    page.last_request_at AS lastRequestAt, page.last_download_at AS lastDownloadAt,
-                   page.request_count AS requestCount, page.download_count AS downloadCount,
-                   last_report.client_version AS lastReportedAppVersion,
+                   page.request_count AS requestCount, page.download_count AS downloadCount
+            FROM totals LEFT JOIN page ON 1 = 1
+            ORDER BY page.last_activity_at DESC, page.device_id
+            """,
+            parameters,
+        ).fetchall()
+
+        items = [dict(row) for row in rows if row["deviceId"] is not None]
+        for item in items:
+            del item["total"]
+            if item.pop("feedback_only"):
+                item["feedbackOnly"] = True
+            if feedback_devices and item["deviceId"] in feedback_devices:
+                _, received_at = feedback_devices[item["deviceId"]]
+                if received_at:
+                    item["lastFeedbackAt"] = received_at
+
+        if group_by_machine_ip:
+            groups = _machine_ip_groups(db, items, anchor)
+            total = len(groups)
+            offset = (page - 1) * page_size
+            groups = groups[offset:offset + page_size]
+        else:
+            total = rows[0]["total"]
+            groups = [[item] for item in items]
+
+        # Only load the selected page's versions and downloads, in the same read transaction.
+        selected = {item["deviceId"]: item for group in groups for item in group}
+        version_times = {}
+        details = db.execute(
+            f"""
+            WITH app_installs AS ({_APP_INSTALLS}),
+                 page AS (SELECT value AS device_id FROM json_each(:ids))
+            SELECT page.device_id, last_report.client_version AS lastReportedAppVersion,
+                   {_request_time_as_utc("last_report.requested_at")} AS reported_at,
                    CASE WHEN :include_update_source THEN (
-                       SELECT version FROM app_installs
+                       SELECT json_array(recorded_at, version) FROM app_installs
                        WHERE device_id = page.device_id
                          AND recorded_at > COALESCE({_request_time_as_utc("last_report.requested_at")}, '')
                        ORDER BY recorded_at DESC, operation_id DESC LIMIT 1
-                   ) END AS installedAppVersionAfterReport,
+                   ) END AS newer_install,
                    latest_download.updated_at AS download_updated_at,
                    latest_download.from_version AS download_from_version,
                    latest_download.to_version AS download_to_version,
                    latest_download.component_type AS download_component_type,
                    latest_download.component_id AS download_component_id
-            FROM totals LEFT JOIN page ON 1 = 1
+            FROM page
             LEFT JOIN update_request_log AS last_report ON last_report.id = (
                 SELECT id FROM update_request_log
                 WHERE device_id = page.device_id AND TRIM(client_version) <> ''
@@ -212,38 +309,26 @@ def list_update_devices(
                     WHERE device_id = page.device_id AND component_type = :download_component
                     ORDER BY updated_at DESC, event_id DESC LIMIT 1
                 )
-            ORDER BY page.last_activity_at DESC, page.device_id
             """,
-            parameters,
-        ).fetchall()
+            {**parameters, "ids": json.dumps(list(selected))},
+        )
+        for row in details:
+            item = selected[row["device_id"]]
+            # Feedback may supply a missing label, but must not change which update histories
+            # belong together depending on the operator's feedback permissions.
+            if not item["machineName"] and feedback_devices and item["deviceId"] in feedback_devices:
+                item["machineName"] = feedback_devices[item["deviceId"]][0]
+            item["lastReportedAppVersion"] = row["lastReportedAppVersion"]
+            item["latestDownload"] = {
+                "updatedAt": row["download_updated_at"], "fromVersion": row["download_from_version"],
+                "toVersion": row["download_to_version"], "componentType": row["download_component_type"],
+                "componentId": row["download_component_id"],
+            } if row["download_updated_at"] else None
+            if parameters["include_update_source"]:
+                _add_source(db, item)
+                recorded_at, version = json.loads(row["newer_install"]) if row["newer_install"] else (None, None)
+                item["installedAppVersionAfterReport"] = version
+                version_times[item["deviceId"]] = recorded_at or row["reported_at"] or ""
 
-        items = [dict(row) for row in rows if row["deviceId"] is not None]
-        for item in items:
-            if not include_update_source:
-                del item["installedAppVersionAfterReport"]
-                continue
-            source = latest_update_source(db, item["deviceId"])
-            item["latestUpdateSource"] = source
-            item["fallbackCheckSource"] = (
-                latest_app_check_source(db, item["deviceId"]) if source and not source["reportIp"] else None
-            )
-
-    for item in items:
-        del item["total"]
-        if item.pop("feedback_only"):
-            item["feedbackOnly"] = True
-        # Component filters restrict activity and ordering, not the identity of a matching device.
-        if feedback_devices and item["deviceId"] in feedback_devices:
-            name, received_at = feedback_devices[item["deviceId"]]
-            item["machineName"] = item["machineName"] or name
-            if received_at:
-                item["lastFeedbackAt"] = received_at
-        latest_download = {
-            "updatedAt": item.pop("download_updated_at"),
-            "fromVersion": item.pop("download_from_version"),
-            "toVersion": item.pop("download_to_version"),
-            "componentType": item.pop("download_component_type"),
-            "componentId": item.pop("download_component_id"),
-        }
-        item["latestDownload"] = latest_download if latest_download["updatedAt"] is not None else None
-    return {"items": items, "total": rows[0]["total"], "page": page, "pageSize": page_size}
+    return {"items": [_summarize_group(group, version_times) for group in groups],
+            "total": total, "page": page, "pageSize": page_size}
