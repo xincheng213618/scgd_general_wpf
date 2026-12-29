@@ -1,6 +1,5 @@
 using ColorVision.Database;
 using ColorVision.Engine.Backup;
-using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Editor;
 using ColorVision.Engine.Templates;
 using ColorVision.Settings.Maintenance;
@@ -170,7 +169,7 @@ public sealed partial class WorkstationBackupTests : IDisposable
                 new ThemeConfig(), new LanguageConfig(), new MainWindowConfig { IsOpenStatusBar = false },
                 new HotKeyConfig { Hotkeys = [new HotkeySetting { Id = "example", Hotkey = new Hotkey(Key.C, ModifierKeys.Control | ModifierKeys.Shift) }] },
                 new SearchConfig(), new SocketConfig { ServerPort = 2222, SocketBufferSize = 12345 },
-                new FlowEngineConfig(), new FlowEditorSettings(), new TemplateSetting()
+                new FlowEditorSettings(), new TemplateSetting()
             ];
             foreach (var section in sections) source.Configs[section.GetType()] = section;
             string path = FileInTest("application.xbak");
@@ -190,6 +189,29 @@ public sealed partial class WorkstationBackupTests : IDisposable
             Assert.Equal(3333, target.GetRequiredService<SocketConfig>().ServerPort);
             Assert.Equal(12345, target.GetRequiredService<SocketConfig>().SocketBufferSize);
         });
+
+    [Fact]
+    public async Task LegacyEndDelayDoesNotBlockOtherSettingsOrAllowUnknownFlowSettings()
+    {
+        var target = Settings("B.json", "{}");
+        var provider = new ApplicationSettingsBackupProvider();
+        var plan = new WorkstationRestorePlan(target, false, false, _ => { });
+        string file = FileInTest("application.json");
+        File.WriteAllText(file, """
+            {"settings":{"ColorVision.Engine.FlowProcessing.FlowEngineConfig":{"FlowEndDelayMilliseconds":300},
+                         "ColorVision.SocketProtocol.SocketConfig":{"SocketBufferSize":65536}}}
+            """);
+        provider.PrepareRestore(file, plan);
+        await plan.CompleteAsync(previewOnly: false);
+        var json = JObject.Parse(File.ReadAllText(target.ConfigFilePath));
+        Assert.Equal(65536, (int)json["ColorVision.SocketProtocol.SocketConfig"]!["SocketBufferSize"]!);
+        Assert.Null(json["ColorVision.Engine.FlowProcessing.FlowEngineConfig"]);
+
+        File.WriteAllText(file, """
+            {"settings":{"ColorVision.Engine.FlowProcessing.FlowEngineConfig":{"FlowEndDelayMilliseconds":0,"LastSelectFlow":42}}}
+            """);
+        Assert.Throws<InvalidDataException>(() => provider.PrepareRestore(file, new WorkstationRestorePlan(target, false, false, _ => { })));
+    }
 
     [Fact]
     public async Task OldNestedSettingsAreWrittenOnlyThroughKnownPropertyTypes()

@@ -33,7 +33,9 @@
                             Style="{DynamicResource CV.Button.SettingsIcon}"
                             ToolTip="{x:Static properties:Resources.WorkflowEngineTemplateManagement}"
                             AutomationProperties.Name="{x:Static properties:Resources.WorkflowEngineTemplateManagement}" />
-                    <local:FlowQuickPicker Margin="0,0,5,0" Height="24" VerticalAlignment="Center"/>
+                    <local:FlowQuickPicker x:Name="FlowPicker" Margin="0,0,5,0" Height="24" VerticalAlignment="Center"
+                                           CurrentFlow="{Binding SelectedFlowParam}"
+                                           RecentManualFlows="{Binding RecentManualFlows,Source={x:Static local:FlowEngineConfig.Instance}}"/>
                 </DockPanel>
                 <Grid>
                     <Grid.ColumnDefinitions>

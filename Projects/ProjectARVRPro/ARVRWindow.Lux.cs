@@ -108,7 +108,7 @@ public partial class ARVRWindow
             // 这是 LUX 的业务约定，性能优化须保留会话边界与结果累计行为。
             ProjectConfig.SN = session.Request.SerialNumber;
             CurrentTestType = ProcessMetas.IndexOf(_luxFlowMeta);
-            SelectToolbarFlowTemplate(_luxFlowTemplate);
+            ProjectConfig.SelectTemplate(_luxFlowTemplate);
             await RunLuxTemplateAsync();
         }
         catch (Exception ex)

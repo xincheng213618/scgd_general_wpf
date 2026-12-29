@@ -1,6 +1,4 @@
 using System;
-using System.Threading;
-using System.Threading.Tasks;
 using FlowEngineLib.Base;
 using log4net;
 using ST.Library.UI.NodeEditor;
@@ -13,14 +11,6 @@ public class CVEndNode : CVTerminalNode
 	protected override STNodeEndCap EndCap => STNodeEndCap.Right;
 
 	private static readonly ILog logger = LogManager.GetLogger(typeof(CVEndNode));
-
-	private static int endDelayMilliseconds;
-
-	public static int EndDelayMilliseconds
-	{
-		get => Volatile.Read(ref endDelayMilliseconds);
-		set => Volatile.Write(ref endDelayMilliseconds, value is > 0 and <= 1000 ? value : 0);
-	}
 
 	public STNodeOption m_in_start;
 
@@ -71,18 +61,11 @@ public class CVEndNode : CVTerminalNode
 		}
 	}
 
-	protected virtual async void DoNodeEnded(CVStartCFC startAction)
+	protected virtual void DoNodeEnded(CVStartCFC startAction)
 	{
 		try
 		{
 			if (!CanFinish(startAction)) return;
-			int delay = EndDelayMilliseconds;
-			if (delay > 0 && startAction.IsRunning && !startAction.TryGetStopStatus(out _)
-				&& DateTime.Now - startAction.StartTime >= TimeSpan.FromSeconds(0.5))
-			{
-				await Task.Delay(delay).ConfigureAwait(false);
-				if (!CanFinish(startAction)) return;
-			}
 			if (startAction.TryFinish() && logger.IsDebugEnabled)
 				logger.DebugFormat("Flow Finished[{0}/{1}/{2}]", startAction.SerialNumber, startAction.FinishedStatus, startAction.GetTotalTime());
 		}

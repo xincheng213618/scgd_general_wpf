@@ -48,6 +48,7 @@ public partial class DisplayFlow : UserControl, IDisPlayControl, IIcon, IDisposa
     {
         FlowEngineManager = flowEngineManager;
         InitializeComponent();
+        FlowPicker.SelectTemplateAsync = View.SelectRuntimeFlowTemplate;
     }
 
     private void UserControl_Initialized(object sender, EventArgs e)

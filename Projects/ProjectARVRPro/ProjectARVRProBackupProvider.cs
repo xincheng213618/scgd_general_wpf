@@ -17,7 +17,7 @@ public sealed class ProjectARVRProBackupProvider : SettingsBackupProvider
 
     protected override IReadOnlyDictionary<Type, string[]> Sections { get; } = new Dictionary<Type, string[]>
     {
-        [typeof(ProjectARVRProConfig)] = ["ShowOnlyActiveGroupFlowTemplates", "LogControlVisibility",
+        [typeof(ProjectARVRProConfig)] = ["LogControlVisibility",
             "ResultControlVisibility", "StatusControlVisibility", "ProgressControlVisibility", "TryCountMax",
             "AllowTestFailures", "LuxVidMode", "LuxVidUnit", "LuxVidMin", "LuxVidMax",
             "ResultOverlayShowName", "ResultOverlayShowDetail", "ResultOverlayFontSize", "ResultOverlayAutoRefresh"],
@@ -31,6 +31,12 @@ public sealed class ProjectARVRProBackupProvider : SettingsBackupProvider
 
     public override string? GetExportIssue(ConfigHandler.SectionTransfer settings) =>
         ProcessManager.HasWorkstationGroups ? null : ProcessManager.LegacyWorkstationIssue() ?? base.GetExportIssue(settings);
+
+    protected override void PrepareSettings(JObject settings, WorkstationRestorePlan plan)
+    {
+        RemoveObsoleteSetting<ProjectARVRProConfig>(settings, "ShowOnlyActiveGroupFlowTemplates");
+        base.PrepareSettings(settings, plan);
+    }
 
     protected override string CaptureAdditionalData(JObject data)
     {

@@ -49,6 +49,14 @@ public abstract class SettingsBackupProvider : IWorkstationBackupProvider
     protected virtual void PrepareSettings(JObject settings, WorkstationRestorePlan plan) => plan.Settings.Stage(settings, Sections);
     protected virtual void PrepareAdditionalData(JObject data, WorkstationRestorePlan plan) { }
 
+    // Drop only the retired field from older packages. Stage must still reject any unknown siblings.
+    protected static void RemoveObsoleteSetting<T>(JObject settings, string field) where T : IConfig
+    {
+        string section = ConfigSectionNames.GetSectionName(typeof(T));
+        if (settings[section] is JObject values && values.Remove(field) && !values.HasValues)
+            settings.Remove(section);
+    }
+
     public virtual string? GetExportIssue(ConfigHandler.SectionTransfer settings)
     {
         if (settings.Capture(Sections, AmbiguousShortNames, out var unresolved).HasValues) return null;

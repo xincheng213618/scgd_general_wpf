@@ -39,7 +39,6 @@ public sealed class ApplicationSettingsBackupProvider : SettingsBackupProvider
         [typeof(SearchConfig)] = ["EnableMenuIndex", "EnableTemplateIndex", "EnableThirdPartyAppIndex",
             "SearchEngine", "EnableEverythingSearch", "EnableBrowserSearch"],
         [typeof(SocketConfig)] = ["SocketBufferSize", "SocketPhraseType"],
-        [typeof(FlowEngineConfig)] = ["FlowEndDelayMilliseconds"],
         [typeof(FlowEditorSettings)] = ["ThemeMode", "ShowGrid", "ShowMagnet", "ShowNodeShadow", "NodeCornerRadius",
             "Curvature", "CustomIsDark", "CanvasColor", "SurfaceColor", "GridMajorColor", "GridMinorColor",
             "TextColor", "SecondaryTextColor", "BorderColor", "AccentColor", "SuccessColor", "ErrorColor", "WarningColor"],
@@ -59,6 +58,7 @@ public sealed class ApplicationSettingsBackupProvider : SettingsBackupProvider
 
     protected override void PrepareSettings(JObject settings, WorkstationRestorePlan plan)
     {
+        RemoveObsoleteSetting<FlowEngineConfig>(settings, "FlowEndDelayMilliseconds");
         if (settings.Remove(LayoutSection, out var layout))
         {
             plan.Settings.StageReplacement(ReadLayout(layout));

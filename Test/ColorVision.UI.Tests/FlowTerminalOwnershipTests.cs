@@ -1,8 +1,9 @@
+using ColorVision.Engine.FlowProcessing;
 using FlowEngineLib;
 using FlowEngineLib.Base;
 using FlowEngineLib.End;
-using FlowEngineLib.Logical;
 using FlowEngineLib.Start;
+using Newtonsoft.Json;
 using ST.Library.UI.NodeContainer;
 using ST.Library.UI.NodeEditor;
 
@@ -10,6 +11,23 @@ namespace ColorVision.UI.Tests;
 
 public sealed class FlowTerminalOwnershipTests
 {
+    [Fact]
+    public void LegacyDelayDoesNotDeferTheEndNodeOrBypassPendingCompletionWork() => StaTest.Run(() =>
+    {
+        var config = JsonConvert.DeserializeObject<FlowEngineConfig>("""{"LastSelectFlow":42,"FlowEndDelayMilliseconds":300}""");
+        Assert.Equal(42, config!.LastSelectFlow);
+        using var graph = new EndGraph();
+        var run = graph.StartRun();
+        run.StartTime = DateTime.Now.AddSeconds(-1);
+        using (run.DeferFlowCompletionNotification())
+        {
+            graph.EndInput.TransferData(run);
+            Assert.Equal(FlowStatus.Completed, run.FinishedStatus);
+            Assert.False(run.Completion.IsCompleted);
+        }
+        Assert.True(run.Completion.IsCompletedSuccessfully);
+    });
+
     [Fact]
     public void RepeatedStartFinishingCallbackDoesNotUnregisterOrPublishForTheRetry() => StaTest.Run(() =>
     {
@@ -75,14 +93,13 @@ public sealed class FlowTerminalOwnershipTests
     {
         internal const string SerialNumber = "terminal-retry";
         private readonly CVNodeContainer container = new();
-        private readonly int previousEndDelay = CVEndNode.EndDelayMilliseconds;
         internal RecordingStart Start { get; } = new();
         internal STNodeOption EndInput { get; }
 
-        internal EndGraph(int endDelay = 0, bool explicitTermination = false)
+        internal EndGraph()
         {
             var heldBranch = new HeldBranch();
-            STNode end = explicitTermination ? new FlowTerminationNode() : new CVEndNode();
+            var end = new CVEndNode();
             foreach (STNode node in new STNode[] { Start, heldBranch, end })
             {
                 node.Create();
@@ -91,7 +108,6 @@ public sealed class FlowTerminalOwnershipTests
             EndInput = heldBranch.Output;
             Assert.Equal(ConnectionStatus.Connected, Start.m_op_start.ConnectOption(heldBranch.Input, false));
             Assert.Equal(ConnectionStatus.Connected, EndInput.ConnectOption(end.GetAllInputOptions()[0], false));
-            CVEndNode.EndDelayMilliseconds = endDelay;
         }
 
         internal FlowEngineControl AttachEngine() => new(container, false, new FlowNodeManager());
@@ -100,7 +116,6 @@ public sealed class FlowTerminalOwnershipTests
 
         public void Dispose()
         {
-            CVEndNode.EndDelayMilliseconds = previousEndDelay;
             Start.StopForTeardown();
             Start.Dispose();
             container.Dispose();

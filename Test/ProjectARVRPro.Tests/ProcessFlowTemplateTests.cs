@@ -10,6 +10,25 @@ namespace ProjectARVRPro.Tests;
 public sealed class ProcessFlowTemplateTests
 {
     [Fact]
+    public void ToolbarSelectionUsesFullTemplateIndexAndNeverFallsThroughToANeighbor() => StaTest.Run(() =>
+    {
+        var first = new TemplateModel<FlowParam>("Same name", new() { Id = 31 });
+        var selected = new TemplateModel<FlowParam>("Same name", new() { Id = 42 });
+        var project = new ProjectARVRProConfig { TemplateItemSource = [first, selected], RecentManualFlows = ["previous"] };
+        Assert.True(project.SelectTemplate(selected));
+        Assert.Same(selected, project.SelectedTemplate);
+        Assert.Equal(1, project.TemplateSelectedIndex);
+        project.TemplateItemSource.Move(1, 0);
+        Assert.Same(selected, project.SelectedTemplate);
+        Assert.Equal(0, project.TemplateSelectedIndex);
+        project.TemplateItemSource.Remove(selected);
+        Assert.False(project.SelectTemplate(selected));
+        Assert.Null(project.SelectedTemplate);
+        Assert.Equal(-1, project.TemplateSelectedIndex);
+        Assert.Equal(["previous"], project.RecentManualFlows);
+    });
+
+    [Fact]
     public void RenamedOrDeletedFlowKeepsSavedNameAndReportsHowToRepairIt()
     {
         StaTest.Run(() =>

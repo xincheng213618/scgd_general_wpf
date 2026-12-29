@@ -13,6 +13,23 @@ namespace ProjectARVRPro.Tests;
 [Collection(ProcessManagerPersistenceTestGroup.Name)]
 public sealed class WorkstationProjectBackupTests
 {
+    [Fact]
+    public Task LegacyGroupFilterIsIgnoredWithoutLosingOtherProjectSettings() =>
+        InClosedProject(async folder =>
+        {
+            var config = new ConfigHandler { ConfigFilePath = Path.Combine(folder.FullName, "config.json") };
+            var plan = new WorkstationRestorePlan(config, false, false, _ => { });
+            string file = Path.Combine(folder.FullName, "project.json");
+            File.WriteAllText(file, """
+                {"settings":{"ProjectARVRPro.ProjectARVRProConfig":{"ShowOnlyActiveGroupFlowTemplates":true,"TryCountMax":5}}}
+                """);
+            new ProjectARVRProBackupProvider().PrepareRestore(file, plan);
+            await plan.CompleteAsync(previewOnly: false);
+            var restored = JObject.Parse(File.ReadAllText(config.ConfigFilePath))["ProjectARVRPro.ProjectARVRProConfig"]!;
+            Assert.Equal(5, (int)restored["TryCountMax"]!);
+            Assert.Null(restored["ShowOnlyActiveGroupFlowTemplates"]);
+        });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

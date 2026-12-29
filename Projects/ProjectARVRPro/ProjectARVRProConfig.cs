@@ -9,6 +9,7 @@ using ProjectARVRPro.PluginConfig;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Services;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Windows;
 
@@ -82,11 +83,6 @@ namespace ProjectARVRPro
         [Browsable(false)]
         public int StepIndex { get => _StepIndex; set { _StepIndex = value; OnPropertyChanged(); } }
         private int _StepIndex = 0;
-
-        [DisplayName("流程下拉仅显示当前组"), Category("界面")]
-        [Description("开启后，主窗口的流程下拉框仅显示当前流程组引用的模板。")]
-        public bool ShowOnlyActiveGroupFlowTemplates { get => _showOnlyActiveGroupFlowTemplates; set => SetProperty(ref _showOnlyActiveGroupFlowTemplates, value); }
-        private bool _showOnlyActiveGroupFlowTemplates;
 
         [DisplayName("显示日志栏"), Category("界面")]
         public bool LogControlVisibility { get => _LogControlVisibility; set { _LogControlVisibility = value; OnPropertyChanged(); } }
@@ -204,14 +200,58 @@ namespace ProjectARVRPro
         }
 
 
-        [JsonIgnore]
         [Browsable(false)]
-        public ObservableCollection<TemplateModel<FlowParam>> TemplateItemSource { get => _TemplateItemSource; set { _TemplateItemSource = value; OnPropertyChanged(); } }
-        private ObservableCollection<TemplateModel<FlowParam>> _TemplateItemSource;
+        public string[] RecentManualFlows { get; set; } = [];
+
+        [JsonIgnore, Browsable(false)]
+        public ObservableCollection<TemplateModel<FlowParam>> TemplateItemSource
+        {
+            get => _TemplateItemSource;
+            set
+            {
+                if (ReferenceEquals(_TemplateItemSource, value)) return;
+                if (_TemplateItemSource != null)
+                    CollectionChangedEventManager.RemoveHandler(_TemplateItemSource, TemplatesChanged);
+                _TemplateItemSource = value;
+                CollectionChangedEventManager.AddHandler(value, TemplatesChanged);
+                TemplateSelectedIndex = _TemplateSelectedIndex;
+                OnPropertyChanged();
+            }
+        }
+        private ObservableCollection<TemplateModel<FlowParam>> _TemplateItemSource = null!;
+
+        [JsonIgnore, Browsable(false)]
+        public TemplateModel<FlowParam>? SelectedTemplate { get; private set; }
 
         [Browsable(false)]
-        public int TemplateSelectedIndex { get => _TemplateSelectedIndex; set { _TemplateSelectedIndex = value; OnPropertyChanged(); } }
+        public int TemplateSelectedIndex
+        {
+            get => _TemplateSelectedIndex;
+            set
+            {
+                _TemplateSelectedIndex = value;
+                SelectedTemplate = TemplateItemSource.ElementAtOrDefault(value);
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(SelectedTemplate));
+            }
+        }
         private int _TemplateSelectedIndex;
+
+        private void TemplatesChanged(object? sender, NotifyCollectionChangedEventArgs e)
+        {
+            if (ReferenceEquals(SelectedTemplate, TemplateItemSource.ElementAtOrDefault(TemplateSelectedIndex))) return;
+            // A removed template must not silently select its successor at the same index.
+            TemplateSelectedIndex = SelectedTemplate == null ? _TemplateSelectedIndex : TemplateItemSource.IndexOf(SelectedTemplate);
+        }
+
+        internal bool SelectTemplate(TemplateModel<FlowParam> template)
+        {
+            int index = TemplateItemSource.IndexOf(template);
+            if (index < 0) return false;
+            TemplateSelectedIndex = index;
+            return true;
+        }
+
         public void OpenTemplate()
         {
             new FlowTemplateManagerWindow(new TemplateFlow(), TemplateSelectedIndex) { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner }.ShowDialog();
@@ -219,7 +259,7 @@ namespace ProjectARVRPro
 
         public void OpenFlowEngineTool()
         {
-            new FlowEngineToolWindow(TemplateFlow.GetParamOrDefault(TemplateSelectedIndex)) { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner }.ShowDialog();
+            new FlowEngineToolWindow(SelectedTemplate?.Value) { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner }.ShowDialog();
         }
 
         public event EventHandler<string> SNChanged;

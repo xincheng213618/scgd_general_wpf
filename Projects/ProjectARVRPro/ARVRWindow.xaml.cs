@@ -72,7 +72,6 @@ namespace ProjectARVRPro
 
         private readonly PictureSwitchService _pictureSwitchService;
         private readonly string[] _initialResultColumnOrder;
-        private readonly FlowTemplatePicker _flowTemplatePicker;
 
         private readonly ResultImagePlaceholderCache _resultImagePlaceholderCache = new();
         private long _resultImagePresentationVersion;
@@ -90,8 +89,8 @@ namespace ProjectARVRPro
         {
             _pictureSwitchService = new PictureSwitchService(ThunderbirdSerialController.GetInstance());
             InitializeComponent();
-            _flowTemplatePicker = new FlowTemplatePicker(FlowTemplate, index => ProjectConfig.TemplateSelectedIndex = index);
-            RefreshFlowTemplatePicker();
+            FlowTemplate.GroupProvider = new FlowPickerGroupProvider();
+            FlowTemplate.SelectTemplateAsync = template => Task.FromResult(ProjectConfig.SelectTemplate(template));
             this.ApplyCaption(false);
             var windowConfig = ARVRWindowConfig.Instance;
             windowConfig.SetWindow(this);
@@ -314,7 +313,7 @@ namespace ProjectARVRPro
                 return;
 
             SocketControl.Current.Stream = start.Stream;
-            SelectToolbarFlowTemplate(start.Template);
+            ProjectConfig.SelectTemplate(start.Template);
             _ = RunSingleTemplateAsync(start.Template, legacySocketFlow: true);
         }
 
@@ -551,30 +550,8 @@ namespace ProjectARVRPro
         private TemplateModel<FlowParam> SelectFlowTemplate(ProcessMeta processMeta)
         {
             var template = processMeta.RequireFlowTemplate();
-            SelectToolbarFlowTemplate(template);
+            ProjectConfig.SelectTemplate(template);
             return template;
-        }
-
-        private void SelectToolbarFlowTemplate(TemplateModel<FlowParam> template)
-        {
-            if (FlowTemplate.Items.Contains(template))
-            {
-                FlowTemplate.SelectedItem = template;
-                return;
-            }
-
-            int index = ProjectConfig.TemplateItemSource.IndexOf(template);
-            if (index >= 0)
-                ProjectConfig.TemplateSelectedIndex = index;
-        }
-
-        private void FlowTemplate_DropDownOpened(object sender, EventArgs e) => RefreshFlowTemplatePicker();
-
-        private void RefreshFlowTemplatePicker()
-        {
-            if (!_isDisposed)
-                _flowTemplatePicker?.ShowTemplates(ProjectConfig.TemplateItemSource, ProcessMetas,
-                    ProjectConfig.ShowOnlyActiveGroupFlowTemplates, ProjectConfig.TemplateSelectedIndex);
         }
  
         public STNodeEditor STNodeEditorMain { get; set; }
@@ -586,8 +563,6 @@ namespace ProjectARVRPro
 
         private LogOutput? logOutput;
         private volatile bool _isDisposed;
-        private EventHandler? _activeGroupChangedHandler;
-        private EventHandler? _activeProcessMetasChangedHandler;
         private void Window_Initialized(object sender, EventArgs e)
         {
             stepBar.CanEditConfiguration = () => !IsTestExecutionBusy;
@@ -597,10 +572,8 @@ namespace ProjectARVRPro
                 if (!IsTestExecutionBusy) ProcessManager.EditConfiguration(meta);
             };
             RefreshStepBar();
-            _activeGroupChangedHandler = ProcessManager_ActiveGroupChanged;
-            ProcessManager.ActiveGroupChanged += _activeGroupChangedHandler;
-            _activeProcessMetasChangedHandler = ProcessManager_ActiveProcessMetasChanged;
-            ProcessManager.ActiveProcessMetasChanged += _activeProcessMetasChangedHandler;
+            ProcessManager.ActiveGroupChanged += ProcessManager_ActiveStepsChanged;
+            ProcessManager.ActiveProcessMetasChanged += ProcessManager_ActiveStepsChanged;
             this.DataContext = ProjectARVRProConfig.Instance;
             ProjectConfig.PropertyChanged += ProjectConfig_PropertyChanged;
             ApplyResultOverlayConfig();
@@ -651,21 +624,10 @@ namespace ProjectARVRPro
             }
         }
 
-        private void ProcessManager_ActiveGroupChanged(object? sender, EventArgs e)
+        private void ProcessManager_ActiveStepsChanged(object? sender, EventArgs e)
         {
             if (!_isDisposed)
             {
-                RefreshFlowTemplatePicker();
-                RefreshStepBar();
-                ResetStepProgress();
-            }
-        }
-
-        private void ProcessManager_ActiveProcessMetasChanged(object? sender, EventArgs e)
-        {
-            if (!_isDisposed)
-            {
-                RefreshFlowTemplatePicker();
                 RefreshStepBar();
                 ResetStepProgress();
             }
@@ -840,7 +802,7 @@ namespace ProjectARVRPro
 
         public Task Refresh()
         {
-            if (FlowTemplate.SelectedItem is TemplateModel<FlowParam> template)
+            if (ProjectConfig.SelectedTemplate is { } template)
                 LoadFlowGraph(template);
             return Task.CompletedTask;
         }
@@ -979,7 +941,7 @@ namespace ProjectARVRPro
         public async Task RunTemplate()
         {
             if (_pendingLegacySocketFlowStart != null || _luxSession != null || IsJsonVidRunning || IsCompletingFlowBatch) return;
-            if (FlowTemplate.SelectedItem is not TemplateModel<FlowParam> template)
+            if (ProjectConfig.SelectedTemplate is not { } template)
                 return;
 
             await RunSingleTemplateAsync(template, legacySocketFlow: false);
@@ -2936,11 +2898,6 @@ namespace ProjectARVRPro
         private void ProjectConfig_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
             string? propertyName = e.PropertyName;
-            if (string.IsNullOrEmpty(propertyName) || propertyName is nameof(ProjectARVRProConfig.ShowOnlyActiveGroupFlowTemplates) or nameof(ProjectARVRProConfig.TemplateItemSource))
-                RefreshFlowTemplatePicker();
-            else if (propertyName == nameof(ProjectARVRProConfig.TemplateSelectedIndex))
-                _flowTemplatePicker?.RestoreSelection(ProjectConfig.TemplateSelectedIndex);
-
             if (string.IsNullOrEmpty(propertyName) || ResultOverlayConfigNames.Contains(propertyName))
                 ApplyResultOverlayConfig();
         }
@@ -3399,20 +3356,11 @@ namespace ProjectARVRPro
             ImageView.ExternalRenderCompleted -= ImageView_ExternalRenderCompleted;
             ViewResluts.CollectionChanged -= ViewResults_CollectionChanged;
             ProjectConfig.PropertyChanged -= ProjectConfig_PropertyChanged;
-            _flowTemplatePicker.Dispose();
             DisPlayManager.GetInstance().IDisPlayControls.CollectionChanged -= DisplayControls_CollectionChanged;
             foreach (ViewConfigBase config in ConfigHandler.GetInstance().Configs.Values.OfType<ViewConfigBase>())
                 config.PropertyChanged -= ViewRefreshConfig_PropertyChanged;
-            if (_activeGroupChangedHandler != null)
-            {
-                ProcessManager.ActiveGroupChanged -= _activeGroupChangedHandler;
-                _activeGroupChangedHandler = null;
-            }
-            if (_activeProcessMetasChangedHandler != null)
-            {
-                ProcessManager.ActiveProcessMetasChanged -= _activeProcessMetasChangedHandler;
-                _activeProcessMetasChangedHandler = null;
-            }
+            ProcessManager.ActiveGroupChanged -= ProcessManager_ActiveStepsChanged;
+            ProcessManager.ActiveProcessMetasChanged -= ProcessManager_ActiveStepsChanged;
             listView1.SelectionChanged -= listView1_SelectionChanged;
             listView1.ItemsSource = null;
             listView1.ContextMenu = null;

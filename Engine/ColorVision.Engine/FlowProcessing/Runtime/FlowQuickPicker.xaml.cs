@@ -1,9 +1,11 @@
+using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
 using ColorVision.UI;
 using log4net;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -11,19 +13,42 @@ using System.Windows.Threading;
 
 namespace ColorVision.Engine.FlowProcessing;
 
-internal partial class FlowQuickPicker : UserControl
+public partial class FlowQuickPicker : UserControl
 {
     private static readonly ILog Log = LogManager.GetLogger(typeof(FlowQuickPicker));
     private FlowPickerCatalog? catalog;
     private RadioButton? scope;
-    private static string[] History => FlowEngineConfig.Instance.RecentManualFlows ?? [];
+
+    public static readonly DependencyProperty CurrentFlowProperty = DependencyProperty.Register(
+        nameof(CurrentFlow), typeof(FlowParam), typeof(FlowQuickPicker));
+
+    public FlowParam? CurrentFlow
+    {
+        get => (FlowParam?)GetValue(CurrentFlowProperty);
+        set => SetValue(CurrentFlowProperty, value);
+    }
+
+    public static readonly DependencyProperty RecentManualFlowsProperty = DependencyProperty.Register(
+        nameof(RecentManualFlows), typeof(string[]), typeof(FlowQuickPicker),
+        new FrameworkPropertyMetadata(Array.Empty<string>(), FrameworkPropertyMetadataOptions.BindsTwoWayByDefault));
+
+    public string[] RecentManualFlows
+    {
+        get => (string[]?)GetValue(RecentManualFlowsProperty) ?? [];
+        set => SetValue(RecentManualFlowsProperty, value);
+    }
+
+    public IFlowPickerGroupProvider? GroupProvider { get; set; }
+    public Func<TemplateModel<FlowParam>, Task<bool>>? SelectTemplateAsync { get; set; }
 
     public FlowQuickPicker() => InitializeComponent();
 
-    private static IReadOnlyList<FlowPickerGroup> ReadGroups()
+    private IReadOnlyList<FlowPickerGroup> ReadGroups()
     {
         var groups = new List<FlowPickerGroup>();
-        foreach (var provider in AssemblyHandler.Instance.LoadImplementations<IFlowPickerGroupProvider>())
+        IEnumerable<IFlowPickerGroupProvider> providers = GroupProvider is { } project
+            ? [project] : AssemblyHandler.Instance.LoadImplementations<IFlowPickerGroupProvider>();
+        foreach (var provider in providers)
         {
             try { groups.AddRange(provider.GetGroups()); }
             catch (Exception ex) { Log.Warn($"Could not read flow groups from {provider.GetType().FullName}.", ex); }
@@ -38,7 +63,7 @@ internal partial class FlowQuickPicker : UserControl
         GroupTab.Visibility = catalog.Group.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         GroupTab.Content = EngineLocalization.Format($"当前组 {catalog.Group.Length}");
         AllTab.Content = EngineLocalization.Format($"全部 {catalog.All.Length}");
-        scope = catalog.Group.Length > 0 ? GroupTab : catalog.Recent(History).Length > 0 ? RecentTab : AllTab;
+        scope = catalog.Group.Length > 0 ? GroupTab : catalog.Recent(RecentManualFlows).Length > 0 ? RecentTab : AllTab;
         RefreshRows();
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
@@ -61,9 +86,8 @@ internal partial class FlowQuickPicker : UserControl
         var tab = searching ? AllTab : scope;
         tab.IsChecked = true;
         var items = searching ? catalog.Search(Search.Text) : tab == GroupTab ? catalog.Group :
-            tab == RecentTab ? catalog.Recent(History) : catalog.All;
-        var current = (DataContext as FlowEngineManager)?.SelectedFlowParam;
-        var rows = items.Select(item => item with { IsCurrent = item.Template.Id == current?.Id, Query = Search.Text }).ToArray();
+            tab == RecentTab ? catalog.Recent(RecentManualFlows) : catalog.All;
+        var rows = items.Select(item => item with { IsCurrent = item.Template.Id == CurrentFlow?.Id, Query = Search.Text }).ToArray();
         ScopeLabel.Text = searching && catalog.Group.Length > 0 ? EngineLocalization.Get("FlowPickerMatches") :
             tab == GroupTab ? EngineLocalization.Format($"{catalog.GroupName} · 按步骤顺序") :
             tab == RecentTab ? EngineLocalization.Get("FlowPickerRecent") : EngineLocalization.Get("FlowPickerByName");
@@ -125,8 +149,7 @@ internal partial class FlowQuickPicker : UserControl
 
     private async void Commit(FlowPickerItem item)
     {
-        if (DataContext is not FlowEngineManager manager) return;
-        if (!TemplateFlow.Params.Contains(item.Template))
+        if (SelectTemplateAsync is not { } select || !IsEnabled || !TemplateFlow.Params.Contains(item.Template))
         {
             TriggerButton.IsChecked = false;
             return;
@@ -136,8 +159,8 @@ internal partial class FlowQuickPicker : UserControl
             TriggerButton.IsChecked = false;
             TriggerButton.Focus();
         }
-        if (await manager.View.SelectRuntimeFlowTemplate(item.Template))
-            FlowEngineConfig.Instance.RecentManualFlows = History.Prepend(item.HistoryKey).Distinct().Take(9).ToArray();
+        if (await select(item.Template))
+            SetCurrentValue(RecentManualFlowsProperty, RecentManualFlows.Prepend(item.HistoryKey).Distinct().Take(9).ToArray());
 
         if (Flyout.IsOpen)
         {
