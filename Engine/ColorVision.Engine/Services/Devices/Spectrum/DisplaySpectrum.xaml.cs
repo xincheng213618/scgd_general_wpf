@@ -45,6 +45,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
             Device.SelfAdaptionInitDarkStarted += () =>
             {
+                if (Device.IsLocalSpectrumBackend) return;
                 Application.Current.Dispatcher.Invoke(() =>
                 {
                     Overlay.Visibility=Visibility.Visible;

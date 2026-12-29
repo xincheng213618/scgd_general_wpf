@@ -42,7 +42,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Calibration
             InitializeComponent();
             ColorVision.Themes.ThemeManagerExtensions.ApplyCaption(this);
             DataContext = config;
-            LocalNdEnabled.Visibility = opensLocally ? Visibility.Visible : Visibility.Collapsed;
+            LocalNdOptions.Visibility = opensLocally ? Visibility.Visible : Visibility.Collapsed;
             if (draftTarget != null) SaveHintText.Text = EngineLocalization.Get("SpectrumCalibrationGroups_DraftSaveHint");
             else if (opensLocally) SaveHintText.Text = EngineLocalization.Get("SpectrumCalibrationGroups_NdLocalSaveHint");
 
@@ -88,6 +88,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Calibration
             ComboBoxNDHole.ItemsSource = options;
             ComboBoxNDHole.SetCurrentValue(ComboBox.SelectedValueProperty, savedHole);
             LocalNdEnabled.IsEnabled = hasBinding || directWheelPortCount.HasValue;
+            IgnoreNdOpenFailure.IsEnabled = hasBinding;
             _isRefreshing = false;
             ShowAttenuation();
         }

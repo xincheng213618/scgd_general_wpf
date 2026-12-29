@@ -73,6 +73,11 @@ public partial class LocalSpectrumWindow : Window
     private async void Command_Click(object sender, RoutedEventArgs e)
     {
         if (!CanUseWindow || sender is not Button { Tag: string command }) return;
+        if (command == "InitAutoDark" && device.AdaptiveDarkRun is { } run)
+        {
+            run.RequestStop();
+            return;
+        }
         if (shutterCheck != null && command != "Close")
         {
             Message.Text = LocalizedText.Get("正在检测快门方向，请先停止检测或等待检测完成。");
@@ -84,9 +89,16 @@ public partial class LocalSpectrumWindow : Window
             Message.Text = command is "GetDataAutoStop" or "Close"
                 ? "正在停止，等待当前采集返回…" : LocalizedText.Get("正在执行…");
             MsgRecord record = device.RunLocalSpectrumCommand(command);
-            MsgRecordState state = await ScheduledDeviceJobHelper.WaitForTerminalStateAsync(record, TimeSpan.FromMinutes(20), cancellation);
+            MsgRecordState state = command == "InitAutoDark"
+                ? await ScheduledDeviceJobHelper.GetTerminalCompletion(record).WaitAsync(cancellation)
+                : await ScheduledDeviceJobHelper.WaitForTerminalStateAsync(record, TimeSpan.FromMinutes(20), cancellation);
             // Continuous startup only acknowledges the request. The first result or error owns the status.
             if (!CanUseWindow || (command == "GetDataAuto" && state == MsgRecordState.Success)) return;
+            if (record.MsgReturn?.Data is AdaptiveDarkProgress progress)
+            {
+                Message.Text = DeviceSpectrum.AdaptiveDarkResultText(progress);
+                return;
+            }
             Message.Text = state == MsgRecordState.Success
                 ? LocalizedText.Get(command switch
                 {

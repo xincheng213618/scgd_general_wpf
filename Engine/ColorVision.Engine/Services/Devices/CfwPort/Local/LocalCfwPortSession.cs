@@ -20,6 +20,9 @@ internal sealed record LocalCfwPortConnection(string PortName, int BaudRate, int
     }
 }
 
+internal sealed class LocalCfwPortOpenException(LocalCfwPortConnection config, Exception error)
+    : InvalidOperationException($"无法连接本地滤色轮 {config.PortName}（{config.BaudRate} baud）。{error.Message}", error);
+
 internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = null) : IAsyncDisposable
 {
     private static readonly Dictionary<string, LocalCfwPortSession> Owners = new(StringComparer.OrdinalIgnoreCase);
@@ -210,7 +213,8 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
         {
             CloseCore();
             token.ThrowIfCancellationRequested();
-            throw new InvalidOperationException($"无法连接本地滤色轮 {config.PortName}（{config.BaudRate} baud）。{error.Message}", error);
+            if (error is OperationCanceledException) throw;
+            throw new LocalCfwPortOpenException(config, error);
         }
     }
 

@@ -1,3 +1,4 @@
+using ColorVision.Engine.Services.Devices.CfwPort.Local;
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using cvColorVision;
 using log4net;
@@ -201,11 +202,11 @@ internal sealed class LocalSpectrumSession : IDisposable
         public SpectrumMeasuredDark AsMeasured(int deviceType) => new(deviceType, IntegralTime, NumberOfAverage, Samples.AsMemory(0, Count!.Value));
     }
     private DarkSpectrum measuredDark = DarkSpectrum.Empty();
-    private string? darkLoadFailure;
+    private string? measuredDarkLoadFailure;
     private bool disposed;
     private bool quarantined;
     private SpectrumAdaptiveDarkTable? adaptiveDarkTable;
-    private bool adaptiveDarkLoadFailed;
+    private string? adaptiveDarkLoadFailure;
     public bool IsOpen { get { lock (gate) return handle != IntPtr.Zero && !quarantined; } }
     public bool IsQuarantined { get { lock (gate) return quarantined; } }
 
@@ -285,21 +286,19 @@ internal sealed class LocalSpectrumSession : IDisposable
                 }
                 catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or FormatException)
                 {
-                    darkLoadFailure = $"读取光谱仪 {snapshot.SN} 的暗谱失败，请重新校零或重置。{ex.Message}";
-                    Log.Warn(darkLoadFailure, ex);
+                    measuredDarkLoadFailure = $"读取光谱仪 {snapshot.SN} 的暗谱失败，请重新校零或重置。{ex.Message}";
+                    Log.Warn(measuredDarkLoadFailure, ex);
                 }
                 try
                 {
                     adaptiveDarkTable = DarkStore.Load(snapshot.SN.Trim());
-                    if (adaptiveDarkTable == null && !measuredDark.Count.HasValue && darkLoadFailure == null)
+                    if (adaptiveDarkTable == null && !measuredDark.Count.HasValue && measuredDarkLoadFailure == null)
                         Log.Info($"本地光谱仪 {snapshot.SN} 无已保存的暗谱，首次使用请遮光校零。");
                 }
                 catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or FormatException)
                 {
-                    adaptiveDarkLoadFailed = true;
-                    string failure = $"读取光谱仪 {snapshot.SN} 的自适应暗表失败，请重新校零或重置。";
-                    Log.Warn(failure, ex);
-                    if (!measuredDark.Count.HasValue) darkLoadFailure ??= failure;
+                    adaptiveDarkLoadFailure = $"读取光谱仪 {snapshot.SN} 的自适应暗表失败，请重新校零或重置。";
+                    Log.Warn(adaptiveDarkLoadFailure, ex);
                 }
                 opticalScope?.EnsureCurrent();
                 licenseSource?.EnsureCurrent();
@@ -314,7 +313,7 @@ internal sealed class LocalSpectrumSession : IDisposable
     }
 
     public LocalSpectrumCapture Capture(LocalSpectrumParameters parameters, ConfigSpectrum config, CancellationToken cancellationToken = default,
-        LocalSpectrumOpticalScope? opticalScope = null)
+        LocalSpectrumOpticalScope? opticalScope = null, bool singleMeasurement = false)
     {
         lock (gate)
         {
@@ -322,13 +321,14 @@ internal sealed class LocalSpectrumSession : IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             parameters.Validate();
             if (parameters.SelfAdaptionInitDark && adaptiveDarkTable == null)
-                throw new InvalidOperationException(EngineLocalization.Get(adaptiveDarkLoadFailed
+                throw new InvalidOperationException(EngineLocalization.Get(adaptiveDarkLoadFailure != null
                     ? "自适应暗表加载失败。请重新执行“自适应校零”。"
                     : "尚未建立自适应暗表。请先执行“自适应校零”。"));
             // Legacy flows can set both flags. Forced adaptive correction never acquires a dark frame.
             bool captureDark = parameters.AutoInitDark && !parameters.SelfAdaptionInitDark;
-            if (darkLoadFailure != null && !captureDark && adaptiveDarkTable == null)
-                throw new InvalidOperationException(darkLoadFailure);
+            if (!captureDark && adaptiveDarkTable == null && !measuredDark.Count.HasValue
+                && (measuredDarkLoadFailure ?? adaptiveDarkLoadFailure) is string loadError)
+                throw new InvalidOperationException(loadError);
             opticalScope?.EnsureCurrent();
             // Freeze the selection and width together while native calls run; the UI can edit the live config.
             var configured = config.GetDataConfig;
@@ -347,10 +347,12 @@ internal sealed class LocalSpectrumSession : IDisposable
                 throw new InvalidOperationException(rangeError);
             SpectrumSmoothing.Validate(settings.SmoothingMethod, settings.FilterBW);
             var effective = parameters.AutoIntegration ? parameters : parameters.WithSyncFrequencyTiming(settings);
-            bool autoNd = parameters.AutoIntegration && parameters.IsWithND && config.NDConfig.IsNDPort;
-            using var ndOperation = config.NDConfig.HasConfiguredWheel ? nd.Acquire(config.NDConfig, opticalScope) : null;
-            var dual = opticalScope?.DualWheel;
-            int? observed = ndOperation?.GetPort();
+            // A bound wheel opens on the first read. Never skip a wheel needed to physically block the light.
+            bool needsNdForDark = captureDark && (!config.IsShutterEnable || SharesNdShutter(config, opticalScope))
+                && UsesNdDarkPath(config, opticalScope);
+            using var ndOperation = AcquireMeasurementNd(config, opticalScope, singleMeasurement && !needsNdForDark, cancellationToken, out int? observed);
+            var dual = observed.HasValue ? opticalScope?.DualWheel : null;
+            bool autoNd = observed.HasValue && parameters.AutoIntegration && parameters.IsWithND && config.NDConfig.IsNDPort;
             int? confirmedNd = dual == null ? observed : dual.ConfirmedNdPort(observed!.Value);
             int[]? autoPorts = autoNd ? GetAutoNdPorts(config, opticalScope) : null;
             int? ndPort = confirmedNd ?? dual?.InitialNdTarget(config, autoPorts);
@@ -428,9 +430,8 @@ internal sealed class LocalSpectrumSession : IDisposable
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 if (captureDark)
-                    capturedDark = CaptureDark(effective, config,
-                        UsesNdDarkPath(config, opticalScope) ? ndOperation : null, opticalScope, cancellationToken);
-                var (measurementDark, darkSource) = ResolveMeasurementDark(effective, wavelengthCount, capturedDark);
+                    capturedDark = CaptureDark(effective, config, needsNdForDark ? ndOperation : null, opticalScope, cancellationToken);
+                var (measurementDark, darkSource) = ResolveMeasurementDark(effective, wavelengthCount, capturedDark, singleMeasurement);
                 cancellationToken.ThrowIfCancellationRequested();
                 opticalScope?.EnsureCurrent();
                 var result = native.Capture(handle, effective, settings, measurementDark.Samples);
@@ -474,6 +475,33 @@ internal sealed class LocalSpectrumSession : IDisposable
         }
     }
 
+    private ILocalSpectrumNdOperation? AcquireMeasurementNd(ConfigSpectrum config, LocalSpectrumOpticalScope? scope,
+        bool optional, CancellationToken cancellation, out int? observed)
+    {
+        observed = null;
+        if (!config.NDConfig.HasConfiguredWheel) return null;
+        ILocalSpectrumNdOperation? operation = null;
+        try
+        {
+            // Acquiring a lease can also wait for a local connection that is already opening.
+            operation = nd.Acquire(config.NDConfig, scope);
+            observed = operation.GetPort();
+            return operation;
+        }
+        catch (InvalidOperationException failure) when (optional && config.NDConfig is { HasBoundWheel: true, IgnoreBoundWheelOpenFailure: true }
+            && failure is LocalCfwPortOpenException or { InnerException: LocalCfwPortOpenException })
+        {
+            cancellation.ThrowIfCancellationRequested();
+            scope?.EnsureCurrent();
+            Log.Warn($"本地光谱仪 {config.Code} 单次采集沿用当前标定，跳过 ND 孔位确认和换档。{failure.Message}");
+            return null;
+        }
+        finally
+        {
+            if (!observed.HasValue) operation?.Dispose();
+        }
+    }
+
     public void Dark(LocalSpectrumParameters p, ConfigSpectrum c, LocalSpectrumOpticalScope? opticalScope = null,
         CancellationToken cancellationToken = default)
     {
@@ -491,7 +519,8 @@ internal sealed class LocalSpectrumSession : IDisposable
         }
     }
 
-    private (DarkSpectrum Dark, string Source) ResolveMeasurementDark(LocalSpectrumParameters p, int wavelengthCount, DarkSpectrum? capturedDark)
+    private (DarkSpectrum Dark, string Source) ResolveMeasurementDark(LocalSpectrumParameters p, int wavelengthCount,
+        DarkSpectrum? capturedDark, bool singleMeasurement)
     {
         // A new measurement will also be saved, even when the adaptive table supplies this exposure.
         if (capturedDark != null && SpectrumCalibrationFileValidator.ValidateDarkSampleCount(capturedDark.Count, wavelengthCount) is string error)
@@ -505,6 +534,8 @@ internal sealed class LocalSpectrumSession : IDisposable
             {
                 if (p.SelfAdaptionInitDark)
                     throw new InvalidOperationException(EngineLocalization.Format($"本次积分时间 {p.IntegralTime} ms 超出自适应暗表范围 {adaptiveDarkTable.MinimumIntegrationTimeMs}–{adaptiveDarkTable.MaximumIntegrationTimeMs} ms。请调整积分时间，或扩大范围后重新执行“自适应校零”。"));
+                if (singleMeasurement && capturedDark == null && !measuredDark.Count.HasValue && measuredDarkLoadFailure == null)
+                    return (measuredDark, "None");
                 reason = "当前积分时间超出自适应暗表范围。";
             }
             else
@@ -520,7 +551,7 @@ internal sealed class LocalSpectrumSession : IDisposable
         // Use the measured samples as recorded, without scaling them to the current exposure.
         if (capturedDark == null)
         {
-            if (darkLoadFailure != null) throw new InvalidOperationException(darkLoadFailure);
+            if (measuredDarkLoadFailure != null) throw new InvalidOperationException(measuredDarkLoadFailure);
             if (SpectrumCalibrationFileValidator.ValidateDarkSampleCount(measuredDark.Count, wavelengthCount) is string countError)
                 throw new InvalidOperationException(countError);
         }
@@ -566,7 +597,7 @@ internal sealed class LocalSpectrumSession : IDisposable
             throw new InvalidOperationException($"保存暗谱失败，保留上一次校零数据。{ex.Message}", ex);
         }
         measuredDark = captured;
-        darkLoadFailure = null;
+        measuredDarkLoadFailure = null;
         Log.Info($"本地光谱仪 {config.SN} 保存实采暗谱，积分时间={captured.IntegralTime} ms，平均={captured.NumberOfAverage}，点数={captured.Count}");
     }
 
@@ -581,7 +612,7 @@ internal sealed class LocalSpectrumSession : IDisposable
         {
             EnsureOpen(config);
             return new(openedConfig!.SN.Trim(), measuredDark.Count.HasValue ? measuredDark.AsMeasured((int)openedConfig.SpectrometerType) : null,
-                adaptiveDarkTable, darkLoadFailure != null, adaptiveDarkLoadFailed);
+                adaptiveDarkTable, measuredDarkLoadFailure != null, adaptiveDarkLoadFailure != null);
         }
         finally { Monitor.Exit(gate); }
     }
@@ -599,14 +630,15 @@ internal sealed class LocalSpectrumSession : IDisposable
                 throw new InvalidOperationException($"清除已保存的校零数据失败。{ex.Message}", ex);
             }
             measuredDark = DarkSpectrum.Empty();
-            darkLoadFailure = null;
+            measuredDarkLoadFailure = null;
             adaptiveDarkTable = null;
-            adaptiveDarkLoadFailed = false;
+            adaptiveDarkLoadFailure = null;
             Log.Info($"本地光谱仪 {openedConfig!.SN} 已重置暗谱和自适应暗表。");
         }
     }
 
-    public void InitAutoDark(ConfigSpectrum c, LocalSpectrumOpticalScope? opticalScope = null, CancellationToken cancellationToken = default)
+    public void InitAutoDark(ConfigSpectrum c, LocalSpectrumOpticalScope? opticalScope = null, CancellationToken cancellationToken = default,
+        LocalAdaptiveDarkRun? run = null)
     {
         lock (gate)
         {
@@ -634,19 +666,28 @@ internal sealed class LocalSpectrumSession : IDisposable
             SpectrumAdaptiveDarkTable? newTable = null;
             WithDarkPath(c, ndOperation, () =>
             {
-                int code = SpectrumAdaptiveDarkTable.Capture(settings.BeginIntegralTime, settings.StepTime, settings.StepCount,
-                    settings.NumberOfAverage, CaptureStep, out newTable, cancellationToken);
+                int code = SpectrumAdaptiveDarkTable.CaptureUntilStopped(settings.BeginIntegralTime, settings.StepTime, settings.StepCount,
+                    settings.NumberOfAverage, CaptureStep, out newTable, cancellationToken,
+                    (count, time) => run?.BeginSample(count, time, cancellationToken) ?? true);
                 Check(code, "自适应校零");
+                run?.BeginRestoring();
             }, opticalScope);
             cancellationToken.ThrowIfCancellationRequested();
             opticalScope?.EnsureCurrent();
-            try { DarkStore.Save(openedConfig!.SN.Trim(), newTable!, cancellationToken); }
+            run?.BeginSaving();
+            try
+            {
+                // A deliberate stop replaces the previous run, even if stopped before its first exposure.
+                string serial = openedConfig!.SN.Trim();
+                if (newTable == null) DarkStore.ClearAdaptive(serial, cancellationToken);
+                else DarkStore.Save(serial, newTable, cancellationToken);
+            }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
             {
                 throw new InvalidOperationException($"保存自适应暗表失败。{ex.Message}", ex);
             }
             adaptiveDarkTable = newTable;
-            adaptiveDarkLoadFailed = false;
+            adaptiveDarkLoadFailure = null;
 
             int CaptureStep(float time, int average, float[] data, out int sampleCount)
             {
@@ -928,9 +969,9 @@ internal sealed class LocalSpectrumSession : IDisposable
             handle = IntPtr.Zero;
             openedConfig = null;
             measuredDark = DarkSpectrum.Empty();
-            darkLoadFailure = null;
+            measuredDarkLoadFailure = null;
             adaptiveDarkTable = null;
-            adaptiveDarkLoadFailed = false;
+            adaptiveDarkLoadFailure = null;
             lease?.Dispose();
             if (!quarantined) lease = null;
             Attempt(shutter.Disconnect);

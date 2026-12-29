@@ -101,7 +101,7 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
             try
             {
                 if (opening.WorkerCompletion!.GetAwaiter().GetResult() != MsgRecordState.Success)
-                    throw new InvalidOperationException($"本地滤色轮连接失败：{opening.MsgReturn?.Message}");
+                    throw new InvalidOperationException($"本地滤色轮连接失败：{opening.MsgReturn?.Message}", (opening as LocalCfwPortRecord)?.OpenFailure);
                 ObjectDisposedException.ThrowIf(disposed, this);
                 return lease;
             }

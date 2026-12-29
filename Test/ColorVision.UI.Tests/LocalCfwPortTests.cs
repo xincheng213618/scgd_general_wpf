@@ -79,6 +79,7 @@ public sealed class LocalCfwPortTests
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
+    [InlineData(true, true)]
     public Task BoundDevicesShareTheInitialWheelRead(bool useSpectrum, bool failRead) => WpfTestHost.Invoke(async () =>
     {
         var manager = ServiceManager.GetInstance();
@@ -123,6 +124,8 @@ public sealed class LocalCfwPortTests
             {
                 var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => read.WaitAsync(TimeSpan.FromSeconds(5)));
                 Assert.Contains(wheel.Config.SzComName, failure.Message);
+                Assert.Equal($"本地滤色轮连接失败：{opening.MsgReturn?.Message}", failure.Message);
+                if (useSpectrum) Assert.IsType<LocalCfwPortOpenException>(failure.InnerException);
                 Assert.Equal((1, 1, 1, 0), (transport.Opens, transport.Closes, transport.Reads, transport.Sets));
                 transport.ReadTimesOut = false;
                 using var retry = await Task.Run(() => wheel.ReserveLocalCameraCapture());

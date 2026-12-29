@@ -86,6 +86,92 @@ public sealed class SpectrumAdaptiveDarkStoreTests
     }
 
     [Fact]
+    public void StoppingAfterOneExposureReplacesOldRowsAndKeepsMeasuredDark()
+    {
+        using var files = new StoreFiles();
+        var store = files.Open();
+        const string serial = "device";
+        store.SaveMeasured(serial, new(0, 19, 10, new float[] { 7, 8 }));
+        string path = files.StoredPath(serial);
+        byte[] measured = File.ReadAllBytes(path);
+        store.Save(serial, CaptureTable(1));
+        byte[] both = File.ReadAllBytes(path);
+        Assert.Throws<OperationCanceledException>(() => store.ClearAdaptive(serial, new CancellationToken(true)));
+        Assert.Equal(both, File.ReadAllBytes(path));
+
+        store.ClearAdaptive(serial, CancellationToken.None);
+        Assert.Equal(measured, File.ReadAllBytes(path));
+        Assert.Null(files.Open().Load(serial));
+        var steps = new List<(int Completed, float Time)>();
+        int result = SpectrumAdaptiveDarkTable.CaptureUntilStopped(5, 10, 3, 2,
+            (float time, int average, float[] samples, out int count) =>
+            {
+                samples[0] = time * average;
+                count = 1;
+                return 1;
+            }, out var partial, CancellationToken.None, (completed, time) =>
+            {
+                steps.Add((completed, time));
+                return completed < 1;
+            });
+        Assert.Equal(1, result);
+        Assert.Equal([(0, 5f), (1, 15f)], steps);
+        store.Save(serial, Assert.IsType<SpectrumAdaptiveDarkTable>(partial));
+
+        var reopened = files.Open();
+        Assert.Equal([7f, 8f], reopened.LoadMeasured(serial)!.Samples.ToArray());
+        var table = Assert.IsType<SpectrumAdaptiveDarkTable>(reopened.Load(serial));
+        Assert.Equal(5f, Assert.Single(table.GetRows()).IntegrationTimeMs);
+        float[] values = [99, 99];
+        Assert.Equal(1, table.Read(5, values, out int validCount));
+        Assert.Equal(1, validCount);
+        Assert.Equal([10f, 0f], values);
+        Assert.Equal(0, table.Read(MathF.BitDecrement(5f), values, out _));
+        Assert.Equal(0, table.Read(MathF.BitIncrement(5f), values, out _));
+    }
+
+    [Fact]
+    public void StoppingBeforeFirstExposureLeavesNoAdaptiveRows()
+    {
+        using var files = new StoreFiles();
+        var store = files.Open();
+        store.Save("device", CaptureTable(1));
+        store.ClearAdaptive("device", CancellationToken.None);
+        int code = SpectrumAdaptiveDarkTable.CaptureUntilStopped(5, 10, 3, 2,
+            (float _, int _, float[] _, out int _) => throw new InvalidOperationException("Unexpected exposure"),
+            out var table, CancellationToken.None, (_, _) => false);
+        Assert.Equal(1, code);
+        Assert.Null(table);
+        Assert.Null(files.Open().Load("device"));
+        Assert.Null(files.Open().LoadMeasured("device"));
+    }
+
+    [Fact]
+    public void InvalidSamplesAndCancellationDoNotReturnPartialTables()
+    {
+        static int Read(float time, int average, float[] values, out int count)
+        {
+            values[0] = time > 5 ? float.NaN : 1;
+            count = 1;
+            return 1;
+        }
+
+        int code = SpectrumAdaptiveDarkTable.CaptureUntilStopped(5, 10, 3, 2, Read, out var table,
+            CancellationToken.None, (_, _) => true);
+        Assert.NotEqual(1, code);
+        Assert.Null(table);
+        using var stop = new CancellationTokenSource();
+        Assert.Throws<OperationCanceledException>(() => SpectrumAdaptiveDarkTable.CaptureUntilStopped(5, 10, 3, 2,
+            Read, out table, stop.Token, (completed, _) =>
+            {
+                if (completed == 0) return true;
+                stop.Cancel();
+                return false;
+            }));
+        Assert.Null(table);
+    }
+
+    [Fact]
     public async Task ConcurrentMeasuredAndAdaptiveSavesKeepBothUpdatesForTheSameSerial()
     {
         using var files = new StoreFiles();
@@ -156,7 +242,6 @@ public sealed class SpectrumAdaptiveDarkStoreTests
     [Theory]
     [InlineData("invalid signature")]
     [InlineData("truncated")]
-    [InlineData("single row")]
     [InlineData("duplicate time")]
     [InlineData("nonfinite sample")]
     public void Load_RejectsIncompleteOrInvalidAdaptiveTables(string fault)
@@ -166,15 +251,12 @@ public sealed class SpectrumAdaptiveDarkStoreTests
         {
             writer.Write(fault == "invalid signature" ? "BROKEN\0\0"u8 : "CVDARK\0\0"u8);
             writer.Write(1); // Version
-            writer.Write(fault == "single row" ? 1 : 2);
+            writer.Write(2);
             writer.Write(1); // Valid samples per row
             writer.Write(10f);
             writer.Write(fault == "nonfinite sample" ? float.NaN : 1f);
-            if (fault != "single row")
-            {
-                writer.Write(fault == "duplicate time" ? 10f : 20f);
-                if (fault != "truncated") writer.Write(2f);
-            }
+            writer.Write(fault == "duplicate time" ? 10f : 20f);
+            if (fault != "truncated") writer.Write(2f);
         }
 
         Assert.Throws<InvalidDataException>(() => files.Open().Load("device"));

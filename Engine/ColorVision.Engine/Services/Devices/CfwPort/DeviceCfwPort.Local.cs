@@ -12,7 +12,10 @@ using System.Windows;
 namespace ColorVision.Engine.Services.Devices.CfwPort;
 
 // Local serial commands have no MQTT timer. Calibration owns the port until the command completes.
-internal sealed class LocalCfwPortRecord(bool completeWithoutDispatcher) : MsgRecord(completeWithoutDispatcher) { }
+internal sealed class LocalCfwPortRecord(bool completeWithoutDispatcher) : MsgRecord(completeWithoutDispatcher)
+{
+    internal LocalCfwPortOpenException? OpenFailure { get; set; }
+}
 
 // The SDK can invoke callbacks on a different thread. Never wait for another callback or
 // release the physical port while the final callback is still reading its confirmation.
@@ -225,7 +228,11 @@ public partial class DeviceCfwPort : ILocalAutoConnect
                 int? requested = message.Params == null ? null : JObject.FromObject(message.Params).Value<int?>("PortNum");
                 port = await ExecuteLocalCfwAsync(message.EventName, config, requested, false, CancellationToken.None).ConfigureAwait(false);
             }
-            catch (Exception ex) { failure = ex; }
+            catch (Exception ex)
+            {
+                failure = ex;
+                record.OpenFailure = ex as LocalCfwPortOpenException;
+            }
             string timing = $"本地滤色轮 {config.PortName} {message.EventName} 耗时 {elapsed.ElapsedMilliseconds} ms";
             if (failure == null) MQTTServiceBase.log.Info($"{timing}，孔位 {port?.ToString() ?? "—"}。");
             else MQTTServiceBase.log.Error(timing, failure);

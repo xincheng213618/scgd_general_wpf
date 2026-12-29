@@ -41,18 +41,31 @@ public sealed class DeviceExposurePanelTests
             await Dispatcher.Yield(DispatcherPriority.Loaded);
             Assert.True(device.CalculateIntegrationTimeCommand.CanExecute(null));
             Assert.Equal(1, card.SpectrumSliderAveNum.Minimum);
-            var average = ((Panel)card.SpectrumSliderAveNum.Parent).Children.OfType<TextBox>().Single();
+            var average = InputFor(card.SpectrumSliderAveNum);
             Enter(average, "0");
             await Dispatcher.Yield(DispatcherPriority.DataBind);
             Assert.Equal("1", average.Text);
             Assert.Equal(1, device.DisplayConfig.AveNum);
 
-            var time = ((Panel)card.SpectrumSliderIntTime.Parent).Children.OfType<TextBox>().Single();
+            var time = InputFor(card.SpectrumSliderIntTime);
             device.DisplayConfig.IntTime = 12500.25;
             await Dispatcher.Yield(DispatcherPriority.DataBind);
             Assert.Equal("12500.25", time.Text);
             Enter(time, "9001");
             Assert.Equal(device.DisplayConfig.MaxIntTime, device.DisplayConfig.IntTime);
+
+            card.Measure(new Size(300, double.PositiveInfinity));
+            card.Arrange(new Rect(0, 0, 300, card.DesiredSize.Height));
+            card.UpdateLayout();
+            AssertAligned(average, time);
+            AssertAligned(card.SpectrumSliderAveNum, card.SpectrumSliderIntTime);
+
+            void AssertAligned(FrameworkElement top, FrameworkElement bottom)
+            {
+                Assert.True(top.ActualWidth > 0);
+                Assert.Equal(top.ActualWidth, bottom.ActualWidth);
+                Assert.Equal(top.TranslatePoint(default, card).X, bottom.TranslatePoint(default, card).X);
+            }
 
             device.DisplayConfig.IsAutoIntTime = true;
             device.SpectrumBackend.SetLocalStatus(DeviceStatusType.Closed);
@@ -66,6 +79,9 @@ public sealed class DeviceExposurePanelTests
             foreach (var dictionary in theme) resources.Remove(dictionary);
             TestEnvironment.SetConfig(previous);
         }
+
+        static TextBox InputFor(FrameworkElement slider) => ((Panel)slider.Parent).Children.OfType<TextBox>()
+            .Single(input => Grid.GetRow(input) == Grid.GetRow(slider));
 
         static void Enter(TextBox input, string text)
         {

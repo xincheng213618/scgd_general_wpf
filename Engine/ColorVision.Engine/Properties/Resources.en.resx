@@ -3298,8 +3298,24 @@ Please close camera or other programs using this serial port, or check device co
   <data name="SpectrumCalibrationGroups_AddGroup" xml:space="preserve"><value>Add group</value></data>
   <data name="SpectrumCalibrationGroups_AmplitudeCalibration" xml:space="preserve"><value>Amplitude calibration</value></data>
   <data name="SpectrumCalibrationGroups_AutoApplyNdHint" xml:space="preserve"><value>Reaching the linked position applies this group's calibration files.</value></data>
-  <data name="SpectrumCalibrationGroups_AutoSwitchNd" xml:space="preserve"><value>Switch ND automatically during capture</value></data>
+  <data name="SpectrumCalibrationGroups_AutoSwitchNd" xml:space="preserve"><value>Auto-switch ND</value></data>
   <data name="SpectrumCalibrationGroups_AutoSwitchNdHint" xml:space="preserve"><value>Switches positions based on attenuation when capture uses ND and auto integration.</value></data>
+  <data name="SpectrumCalibrationGroups_IgnoreNdOpenFailure" xml:space="preserve"><value>Ignore open errors</value></data>
+  <data name="SpectrumCalibrationGroups_IgnoreNdOpenFailureHint" xml:space="preserve"><value>If the wheel cannot open, continue the single measurement with the current calibration.</value></data>
+  <data name="SpectrumAdaptiveDark_Stop" xml:space="preserve"><value>Stop</value></data>
+  <data name="SpectrumAdaptiveDark_Pause" xml:space="preserve"><value>Pause</value></data>
+  <data name="SpectrumAdaptiveDark_Resume" xml:space="preserve"><value>Resume</value></data>
+  <data name="正在恢复光路…" xml:space="preserve"><value>Restoring light path…</value></data>
+  <data name="正在保存暗表…" xml:space="preserve"><value>Saving dark table…</value></data>
+  <data name="正在停止自适应校零…" xml:space="preserve"><value>Stopping adaptive zeroing…</value></data>
+  <data name="已暂停 · 已完成 {0}/{1} 档" xml:space="preserve"><value>Paused · {0}/{1} done</value></data>
+  <data name="本档完成后暂停…" xml:space="preserve"><value>Pausing after this step…</value></data>
+  <data name="准备校零 · 共 {0} 档" xml:space="preserve"><value>Preparing · {0} steps</value></data>
+  <data name="第 {0}/{1} 档 · {2} ms" xml:space="preserve"><value>Step {0}/{1} · {2} ms</value></data>
+  <data name="已完成 {0}/{1} 档" xml:space="preserve"><value>{0}/{1} steps completed</value></data>
+  <data name="预计剩余 {0} · 共约 {1}" xml:space="preserve"><value>~{0} left · ~{1} total</value></data>
+  <data name="自适应校零完成，已保存 {0} 档。" xml:space="preserve"><value>Adaptive zeroing complete. Saved {0} steps.</value></data>
+  <data name="已停止自适应校零，已保存 {0}/{1} 档。" xml:space="preserve"><value>Adaptive zeroing stopped. Saved {0}/{1} steps.</value></data>
   <data name="SpectrumCalibrationGroups_CurrentGroup" xml:space="preserve"><value>Current group</value></data>
   <data name="SpectrumCalibrationGroups_DatFileFilter" xml:space="preserve"><value>DAT files (*.dat)|*.dat|All files|*.*</value></data>
   <data name="SpectrumCalibrationGroups_FilterWheelPosition" xml:space="preserve"><value>Linked position</value></data>

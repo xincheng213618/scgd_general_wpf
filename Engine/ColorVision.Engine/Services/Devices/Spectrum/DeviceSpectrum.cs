@@ -11,6 +11,7 @@ using ColorVision.Engine.Services.Devices.Spectrum.Calibration;
 using ColorVision.Engine.Services.Devices.Spectrum.Correction;
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using ColorVision.Engine.Services.Devices.Spectrum.Dao;
+using ColorVision.Engine.Services.Devices.Spectrum.Local;
 using ColorVision.Engine.Services.Devices.Spectrum.Tools;
 using ColorVision.Engine.Services.Devices.Spectrum.Views;
 using ColorVision.Engine.Services.PhyCameras.Configs;
@@ -1480,10 +1481,27 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             }
         }
 
-        public void SelfAdaptionInitDark()
+        public async void SelfAdaptionInitDark()
         {
+            if (AdaptiveDarkRun is { } run)
+            {
+                run.RequestStop();
+                return;
+            }
+            bool local = IsLocalSpectrumBackend;
             MsgRecord msgRecord = DService.SelfAdaptionInitDark();
             SelfAdaptionInitDarkStarted?.Invoke();
+            if (local)
+            {
+                var state = await ScheduledDeviceJobHelper.GetTerminalCompletion(msgRecord);
+                SelfAdaptionInitDarkCompleted?.Invoke();
+                if (IsDisposed) return;
+                string message = msgRecord.MsgReturn?.Data is AdaptiveDarkProgress result
+                    ? AdaptiveDarkResultText(result) : msgRecord.MsgReturn?.Message ?? LocalizedText.Get("操作失败");
+                MessageBox.Show(Application.Current.GetActiveWindow(), message, Properties.Resources.AdaptiveZeroCalibration,
+                    MessageBoxButton.OK, state == MsgRecordState.Success ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                return;
+            }
             msgRecord.MsgRecordStateChanged +=(s,e) =>
             {
                 SelfAdaptionInitDarkCompleted?.Invoke();

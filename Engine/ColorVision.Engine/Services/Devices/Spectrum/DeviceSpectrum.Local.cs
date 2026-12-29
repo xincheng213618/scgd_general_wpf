@@ -34,6 +34,24 @@ public partial class DeviceSpectrum : ILocalAutoConnect
     public event Action<string>? LocalCaptureFailed;
     [Browsable(false)]
     public bool IsLocalSpectrumBackend => SpectrumBackend.OpensLocally;
+    internal LocalAdaptiveDarkRun? AdaptiveDarkRun
+    {
+        get;
+        private set
+        {
+            field = value;
+            OnPropertyChanged(nameof(IsAdaptiveDarkRunning));
+            OnPropertyChanged(nameof(AdaptiveDarkButtonText));
+            ManageDarkTableCommand.RaiseCanExecuteChanged();
+            CalculateIntegrationTimeCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    [Browsable(false)]
+    public bool IsAdaptiveDarkRunning => AdaptiveDarkRun != null;
+    [Browsable(false)]
+    public string AdaptiveDarkButtonText => IsAdaptiveDarkRunning ? EngineLocalization.Get("SpectrumAdaptiveDark_Stop") : Properties.Resources.AdaptiveZeroCalibration;
+
     [Browsable(false)]
     public string? LocalContinuousError
     {
@@ -227,11 +245,12 @@ public partial class DeviceSpectrum : ILocalAutoConnect
         catch { SpectrumBackend.SetLocalStatus(LocalSession.IsQuarantined ? DeviceStatusType.Unknown : DeviceStatusType.Closed); throw; }
     }
 
-    internal LocalSpectrumCapture CaptureLocalSpectrum(LocalSpectrumParameters parameters, LocalSpectrumOpticalScope optics, CancellationToken cancellationToken = default)
+    internal LocalSpectrumCapture CaptureLocalSpectrum(LocalSpectrumParameters parameters, LocalSpectrumOpticalScope optics,
+        CancellationToken cancellationToken = default, bool singleMeasurement = false)
     {
         EnsureLocalSpectrumConnected(optics);
         CancellationToken token = cancellationToken.CanBeCanceled ? cancellationToken : SpectrumBackend.LocalCancellationToken;
-        LocalSpectrumCapture result = LocalSession.Capture(parameters, optics.Configuration, token, opticalScope: optics);
+        LocalSpectrumCapture result = LocalSession.Capture(parameters, optics.Configuration, token, optics, singleMeasurement);
         result.DeviceCode = Code;
         return result;
     }
@@ -308,7 +327,7 @@ public partial class DeviceSpectrum : ILocalAutoConnect
 
             return RunLocalSpectrumWork(eventName, () =>
             {
-                var result = CaptureLocalSpectrum(parameters, optics);
+                var result = CaptureLocalSpectrum(parameters, optics, singleMeasurement: true);
                 result.DeviceCode = deviceCode;
                 var model = LocalSpectrumResultService.Save(result, parameters, resultDatabase);
                 PublishLocalSpectrum(result, optics);
@@ -317,16 +336,25 @@ public partial class DeviceSpectrum : ILocalAutoConnect
         }
         if (eventName is not ("Open" or "InitDark" or "InitAutoDark" or "ShutterConnect" or "ShutterDisconnect" or "ShutterDoOpen" or "ShutterDoClose"))
             return StartLocalRecord(eventName, () => Task.FromException<object?>(new NotSupportedException($"本地光谱仪暂不支持 {eventName} 操作。")));
+        var run = eventName == "InitAutoDark" ? new LocalAdaptiveDarkRun(config.SelfAdaptionInitDark) : null;
         return RunLocalSpectrumWork(eventName, () =>
         {
             EnsureLocalSpectrumConnected(optics, licenseSource);
             if (eventName == "Open") return null;
             if (eventName == "InitDark") LocalSession.Dark(parameters, config, optics, SpectrumBackend.LocalCancellationToken);
-            else if (eventName == "InitAutoDark") LocalSession.InitAutoDark(config, optics, SpectrumBackend.LocalCancellationToken);
+            else if (run != null)
+            {
+                LocalSession.InitAutoDark(config, optics, SpectrumBackend.LocalCancellationToken, run);
+                return run.GetProgress();
+            }
             else if (eventName is "ShutterConnect" or "ShutterDisconnect" or "ShutterDoOpen" or "ShutterDoClose") LocalSession.ControlShutter(eventName, config, opticalScope: optics);
             return null;
-        });
+        }, adaptiveRun: run);
     }
+
+    internal static string AdaptiveDarkResultText(AdaptiveDarkProgress progress) => progress.Completed == progress.Total
+        ? EngineLocalization.Format($"自适应校零完成，已保存 {progress.Completed} 档。")
+        : EngineLocalization.Format($"已停止自适应校零，已保存 {progress.Completed}/{progress.Total} 档。");
 
     internal MsgRecord RunLocalShutterCheck(IProgress<int> progress, CancellationToken cancellationToken)
     {
@@ -405,7 +433,8 @@ public partial class DeviceSpectrum : ILocalAutoConnect
         return true;
     }
 
-    private MsgRecord RunLocalSpectrumWork(string eventName, Func<object?> work, Func<bool>? ownsResult = null)
+    private MsgRecord RunLocalSpectrumWork(string eventName, Func<object?> work, Func<bool>? ownsResult = null,
+        LocalAdaptiveDarkRun? adaptiveRun = null)
     {
         Exception? reservationError = null;
         try { SpectrumBackend.BeginLocalCommand(); }
@@ -413,8 +442,21 @@ public partial class DeviceSpectrum : ILocalAutoConnect
         return StartLocalRecord(eventName, async () =>
         {
             if (reservationError != null) throw reservationError;
-            try { return await Task.Run(() => { ObjectDisposedException.ThrowIf(localDisposed, this); SpectrumBackend.LocalCancellationToken.ThrowIfCancellationRequested(); return work(); }); }
-            finally { SpectrumBackend.EndLocalCommand(); }
+            try
+            {
+                if (adaptiveRun != null) AdaptiveDarkRun = adaptiveRun;
+                return await Task.Run(() =>
+                {
+                    ObjectDisposedException.ThrowIf(localDisposed, this);
+                    SpectrumBackend.LocalCancellationToken.ThrowIfCancellationRequested();
+                    return work();
+                });
+            }
+            finally
+            {
+                SpectrumBackend.EndLocalCommand();
+                if (adaptiveRun != null) AdaptiveDarkRun = null;
+            }
         }, ownsResult);
     }
 

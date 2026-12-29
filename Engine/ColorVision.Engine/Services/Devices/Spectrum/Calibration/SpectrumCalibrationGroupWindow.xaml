@@ -38,6 +38,9 @@
                 <Setter Property="FontSize" Value="12" />
                 <Setter Property="TextWrapping" Value="Wrap" />
             </Style>
+            <DataTemplate x:Key="NdOptionLabel">
+                <TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=CheckBox}}" />
+            </DataTemplate>
             <Style x:Key="CompactButton" TargetType="Button" BasedOn="{StaticResource CV.Button.Secondary}">
                 <Setter Property="MinWidth" Value="74" />
                 <Setter Property="MinHeight" Value="32" />
@@ -181,16 +184,16 @@
                                           DisplayMemberPath="DisplayName" SelectedValuePath="Code" SelectionChanged="ComboBoxCfwService_SelectionChanged"
                                           AutomationProperties.Name="{x:Static properties:Resources.SpectrumCalibrationGroups_FilterWheelService}" />
                             </StackPanel>
-                            <StackPanel Grid.Column="2" VerticalAlignment="Bottom" Visibility="{Binding Visibility, ElementName=LocalNdEnabled}">
-                                <CheckBox x:Name="LocalNdEnabled" FontWeight="SemiBold"
-                                          Content="{engine:EngineLang SpectrumCalibrationGroups_AutoSwitchNd}"
-                                          IsChecked="{Binding NDConfig.IsNDPort, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
-                                    <CheckBox.ContentTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=CheckBox}}" />
-                                        </DataTemplate>
-                                    </CheckBox.ContentTemplate>
-                                </CheckBox>
+                            <StackPanel x:Name="LocalNdOptions" Grid.Column="2" VerticalAlignment="Bottom">
+                                <WrapPanel>
+                                    <CheckBox x:Name="LocalNdEnabled" FontWeight="SemiBold" ContentTemplate="{StaticResource NdOptionLabel}"
+                                              Content="{engine:EngineLang SpectrumCalibrationGroups_AutoSwitchNd}"
+                                              IsChecked="{Binding NDConfig.IsNDPort, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    <CheckBox x:Name="IgnoreNdOpenFailure" Margin="16,0,0,0" FontWeight="SemiBold" ContentTemplate="{StaticResource NdOptionLabel}"
+                                              Content="{engine:EngineLang SpectrumCalibrationGroups_IgnoreNdOpenFailure}"
+                                              ToolTip="{engine:EngineLang SpectrumCalibrationGroups_IgnoreNdOpenFailureHint}" ToolTipService.ShowOnDisabled="True"
+                                              IsChecked="{Binding NDConfig.IgnoreBoundWheelOpenFailure, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                </WrapPanel>
                                 <TextBlock Margin="0,4,0,0" Style="{StaticResource Hint}" Text="{engine:EngineLang SpectrumCalibrationGroups_AutoSwitchNdHint}" />
                             </StackPanel>
                         </Grid>

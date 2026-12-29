@@ -132,7 +132,11 @@ public sealed class SpectrumAdaptiveDarkStore
     }
 
     /// <summary>Persists an empty state for this serial number.</summary>
-    public void Clear(string serialNumber) => Write(GetFileName(serialNumber), null, null, CancellationToken.None);
+    public void Clear(string serialNumber) => Write(GetFileName(serialNumber), null, null, CancellationToken.None, clearAll: true);
+
+    /// <summary>Remove the adaptive calibration while preserving the measured dark block verbatim.</summary>
+    public void ClearAdaptive(string serialNumber, CancellationToken cancellationToken)
+        => Write(GetFileName(serialNumber), null, null, cancellationToken);
 
     private static SpectrumAdaptiveDarkTable? Read(FileStream stream)
     {
@@ -163,8 +167,6 @@ public sealed class SpectrumAdaptiveDarkStore
         long payloadLength = stream.Length - stream.Position;
         if (rowCount > Array.MaxLength || payloadLength != rowSize * rowCount)
             throw InvalidFile(stream, "file length does not match the row and sample counts");
-        if (rowCount < 2)
-            throw InvalidFile(stream, "at least two integration times are required");
 
         var times = new float[rowCount];
         var samples = new float[times.Length][];
@@ -188,7 +190,8 @@ public sealed class SpectrumAdaptiveDarkStore
         return new SpectrumAdaptiveDarkTable(times, samples);
     }
 
-    private void Write(string fileName, SpectrumAdaptiveDarkTable? table, byte[]? measured, CancellationToken cancellationToken)
+    private void Write(string fileName, SpectrumAdaptiveDarkTable? table, byte[]? measured, CancellationToken cancellationToken,
+        bool clearAll = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         Directory.CreateDirectory(storageDirectory);
@@ -206,11 +209,12 @@ public sealed class SpectrumAdaptiveDarkStore
         {
             // Ownership transferred to us. Read the last committed file below.
         }
-        try { WriteLocked(destination, table, measured, cancellationToken); }
+        try { WriteLocked(destination, table, measured, cancellationToken, clearAll); }
         finally { gate.ReleaseMutex(); }
     }
 
-    private void WriteLocked(string destination, SpectrumAdaptiveDarkTable? table, byte[]? measured, CancellationToken cancellationToken)
+    private void WriteLocked(string destination, SpectrumAdaptiveDarkTable? table, byte[]? measured, CancellationToken cancellationToken,
+        bool clearAll)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string temporaryPath = Path.Combine(storageDirectory, $".{Guid.NewGuid():N}.tmp");
@@ -220,7 +224,7 @@ public sealed class SpectrumAdaptiveDarkStore
             using (temporary)
             {
                 using BinaryWriter writer = new(temporary, Encoding.UTF8, leaveOpen: true);
-                using var previous = table != null || measured != null ? OpenIfPresent(destination) : null;
+                using var previous = clearAll ? null : OpenIfPresent(destination);
                 var existing = ReadMeasuredBlock(previous, replacing: true);
                 if ((measured ?? existing) is { } block)
                 {
@@ -233,7 +237,7 @@ public sealed class SpectrumAdaptiveDarkStore
                 {
                     previous?.CopyTo(temporary);
                 }
-                else
+                else if (table != null || existing == null)
                 {
                     int rowCount = table?.RowCount ?? 0;
                     writer.Write(FileMagic);

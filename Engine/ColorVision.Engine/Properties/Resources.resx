@@ -814,6 +814,22 @@
   <data name="SpectrumCalibrationGroups_AutoApplyNdHint" xml:space="preserve"><value>滤光轮到达关联孔位后，自动应用此分组的标定文件。</value></data>
   <data name="SpectrumCalibrationGroups_AutoSwitchNd" xml:space="preserve"><value>采集时自动切换 ND</value></data>
   <data name="SpectrumCalibrationGroups_AutoSwitchNdHint" xml:space="preserve"><value>采集启用 ND 和自动积分后，按衰减倍率切换孔位。</value></data>
+  <data name="SpectrumCalibrationGroups_IgnoreNdOpenFailure" xml:space="preserve"><value>忽略打开错误</value></data>
+  <data name="SpectrumCalibrationGroups_IgnoreNdOpenFailureHint" xml:space="preserve"><value>单次测量时若无法打开滤光轮，沿用当前标定继续测量。</value></data>
+  <data name="SpectrumAdaptiveDark_Stop" xml:space="preserve"><value>停止</value></data>
+  <data name="SpectrumAdaptiveDark_Pause" xml:space="preserve"><value>暂停</value></data>
+  <data name="SpectrumAdaptiveDark_Resume" xml:space="preserve"><value>继续</value></data>
+  <data name="正在恢复光路…" xml:space="preserve"><value>正在恢复光路…</value></data>
+  <data name="正在保存暗表…" xml:space="preserve"><value>正在保存暗表…</value></data>
+  <data name="正在停止自适应校零…" xml:space="preserve"><value>正在停止自适应校零…</value></data>
+  <data name="已暂停 · 已完成 {0}/{1} 档" xml:space="preserve"><value>已暂停 · 已完成 {0}/{1} 档</value></data>
+  <data name="本档完成后暂停…" xml:space="preserve"><value>本档完成后暂停…</value></data>
+  <data name="准备校零 · 共 {0} 档" xml:space="preserve"><value>准备校零 · 共 {0} 档</value></data>
+  <data name="第 {0}/{1} 档 · {2} ms" xml:space="preserve"><value>第 {0}/{1} 档 · {2} ms</value></data>
+  <data name="已完成 {0}/{1} 档" xml:space="preserve"><value>已完成 {0}/{1} 档</value></data>
+  <data name="预计剩余 {0} · 共约 {1}" xml:space="preserve"><value>预计剩余 {0} · 共约 {1}</value></data>
+  <data name="自适应校零完成，已保存 {0} 档。" xml:space="preserve"><value>自适应校零完成，已保存 {0} 档。</value></data>
+  <data name="已停止自适应校零，已保存 {0}/{1} 档。" xml:space="preserve"><value>已停止自适应校零，已保存 {0}/{1} 档。</value></data>
   <data name="SpectrumCalibrationGroups_CurrentGroup" xml:space="preserve"><value>当前分组</value></data>
   <data name="SpectrumCalibrationGroups_DatFileFilter" xml:space="preserve"><value>DAT 文件 (*.dat)|*.dat|所有文件|*.*</value></data>
   <data name="SpectrumCalibrationGroups_FilterWheelPosition" xml:space="preserve"><value>关联孔位</value></data>

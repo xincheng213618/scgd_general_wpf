@@ -40,6 +40,20 @@ public sealed class SpectrumAdaptiveDarkTable
     public static int Capture(float beginIntegralTime, int stepTime, int stepCount, int numberOfAverage,
         CaptureSamples capture, out SpectrumAdaptiveDarkTable? table, CancellationToken cancellationToken = default,
         Action<float>? progress = null)
+        => CaptureCore(beginIntegralTime, stepTime, stepCount, numberOfAverage, capture, out table, cancellationToken, progress, null);
+
+    /// <summary>Before each exposure, report the completed count and next integration time. Returning false
+    /// finishes successfully with the validated rows so far, or null if none completed. Cancellation discards them.</summary>
+    public static int CaptureUntilStopped(float beginIntegralTime, int stepTime, int stepCount, int numberOfAverage,
+        CaptureSamples capture, out SpectrumAdaptiveDarkTable? table, CancellationToken cancellationToken, Func<int, float, bool> beginSample)
+    {
+        ArgumentNullException.ThrowIfNull(beginSample);
+        return CaptureCore(beginIntegralTime, stepTime, stepCount, numberOfAverage, capture, out table, cancellationToken, null, beginSample);
+    }
+
+    private static int CaptureCore(float beginIntegralTime, int stepTime, int stepCount, int numberOfAverage,
+        CaptureSamples capture, out SpectrumAdaptiveDarkTable? table, CancellationToken cancellationToken,
+        Action<float>? progress, Func<int, float, bool>? beginSample)
     {
         ArgumentNullException.ThrowIfNull(capture);
         table = null;
@@ -55,6 +69,16 @@ public sealed class SpectrumAdaptiveDarkTable
         {
             cancellationToken.ThrowIfCancellationRequested();
             float time = beginIntegralTime + (long)step * stepTime;
+            if (beginSample != null)
+            {
+                bool proceed = beginSample(step, time);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!proceed)
+                {
+                    if (step > 0) table = new SpectrumAdaptiveDarkTable(times[..step], samples[..step]);
+                    return 1;
+                }
+            }
             progress?.Invoke(time);
             int code = capture(time, numberOfAverage, buffer, out int sampleCount);
             cancellationToken.ThrowIfCancellationRequested();

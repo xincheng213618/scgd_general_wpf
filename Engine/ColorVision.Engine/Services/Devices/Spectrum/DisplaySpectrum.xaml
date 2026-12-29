@@ -6,6 +6,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:hc="https://handyorg.github.io/handycontrol"
              xmlns:local="clr-namespace:ColorVision.Engine.Services.Devices.Spectrum"
+             xmlns:localSpectrum="clr-namespace:ColorVision.Engine.Services.Devices.Spectrum.Local"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:properties="clr-namespace:ColorVision.Engine.Properties"
              mc:Ignorable="d"
@@ -62,31 +63,40 @@
                 </Grid>
                 <StackPanel x:Name="StackPanelContent">
                     <StackPanel x:Name="StackPanelOpen" Margin="0,3,0,0">
-                        <DockPanel Margin="0,0,0,5">
-                            <TextBlock Margin="0,0,5,0" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{x:Static properties:Resources.AverageTimes}" />
-                            <TextBox Width="62" DockPanel.Dock="Right" Text="{Binding ElementName=SpectrumSliderAveNum, Path=Value}" />
-                            <hc:PreviewSlider x:Name="SpectrumSliderAveNum" IsSnapToTickEnabled="True" LargeChange="1" Minimum="1" Maximum="{Binding DisplayConfig.MaxAveNum}" SmallChange="1" TickFrequency="1" Value="{Binding DisplayConfig.AveNum}">
+                        <Grid Margin="0,0,0,5">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="62" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" MinHeight="24" />
+                                <RowDefinition Height="5" />
+                                <RowDefinition Height="Auto" MinHeight="24" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Margin="0,0,5,0" Text="{x:Static properties:Resources.AverageTimes}" />
+                            <TextBox Grid.Column="2" Text="{Binding ElementName=SpectrumSliderAveNum, Path=Value}" />
+                            <hc:PreviewSlider x:Name="SpectrumSliderAveNum" Grid.Column="1" IsSnapToTickEnabled="True" LargeChange="1" Minimum="1" Maximum="{Binding DisplayConfig.MaxAveNum}" SmallChange="1" TickFrequency="1" Value="{Binding DisplayConfig.AveNum}">
                                 <hc:PreviewSlider.PreviewContent>
                                     <Label Content="{Binding Path=(hc:PreviewSlider.PreviewPosition), RelativeSource={RelativeSource Self}}" ContentStringFormat="#0" Style="{StaticResource LabelPrimary}" />
                                 </hc:PreviewSlider.PreviewContent>
                             </hc:PreviewSlider>
-                        </DockPanel>
-                        <DockPanel Margin="0,0,0,5">
-                            <TextBlock Margin="0,0,5,0" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{x:Static properties:Resources.IntegrationTime}" />
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="2,0,0,0"
+                            <TextBlock Grid.Row="2" Margin="0,0,5,0" Text="{x:Static properties:Resources.IntegrationTime}" />
+                            <StackPanel Grid.Row="2" Grid.Column="3" Orientation="Horizontal" Margin="2,0,0,0"
                                         Visibility="{Binding IsLocalSpectrumBackend, Converter={StaticResource bool2VisibilityConverter}}">
                                 <Button Style="{DynamicResource CV.Button.AutoIcon}" Command="{Binding CalculateIntegrationTimeCommand}"
                                         ToolTip="{display:EngineLang Spectrum_CalculateIntegrationTime}" ToolTipService.ShowOnDisabled="True"/>
                                 <Button Style="{DynamicResource CV.Button.SettingsIcon}" Command="{Binding EditCommand}" CommandParameter="Acquisition"
                                         ToolTip="{x:Static properties:Resources.SpectrumAcquisitionSettings}"/>
                             </StackPanel>
-                            <TextBox Width="62" DockPanel.Dock="Right" Text="{Binding DisplayConfig.PanelIntTime, StringFormat={}{0:G7}}" />
-                            <hc:PreviewSlider x:Name="SpectrumSliderIntTime" IsSnapToTickEnabled="True" LargeChange="1" Maximum="{Binding DisplayConfig.MaxIntTime}" SmallChange="1" TickFrequency="1" Value="{Binding DisplayConfig.IntTime}">
+                            <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding DisplayConfig.PanelIntTime, StringFormat={}{0:G7}}" />
+                            <hc:PreviewSlider x:Name="SpectrumSliderIntTime" Grid.Row="2" Grid.Column="1" IsSnapToTickEnabled="True" LargeChange="1" Maximum="{Binding DisplayConfig.MaxIntTime}" SmallChange="1" TickFrequency="1" Value="{Binding DisplayConfig.IntTime}">
                                 <hc:PreviewSlider.PreviewContent>
                                     <Label Content="{Binding Path=(hc:PreviewSlider.PreviewPosition), RelativeSource={RelativeSource Self}}" ContentStringFormat="#0" Style="{StaticResource LabelPrimary}" />
                                 </hc:PreviewSlider.PreviewContent>
                             </hc:PreviewSlider>
-                        </DockPanel>
+                        </Grid>
                         <StackPanel Margin="0,0,0,5">
                             <UniformGrid Columns="2">
                                 <DockPanel Margin="0,0,0,2">
@@ -151,7 +161,12 @@
                                         <TextBlock Margin="0,10,0,0" HorizontalAlignment="Center" Text="{x:Static properties:Resources.Processing}" />
                                     </StackPanel>
                                 </Border>
-                                <Button Margin="2" Command="{Binding SelfAdaptionInitDarkCommand}" Content="{x:Static properties:Resources.AdaptiveZeroCalibration}" />
+                                <Button Margin="2" Command="{Binding SelfAdaptionInitDarkCommand}" AutomationProperties.Name="{Binding AdaptiveDarkButtonText}">
+                                    <Grid>
+                                        <TextBlock Visibility="Hidden" Text="{x:Static properties:Resources.AdaptiveZeroCalibration}" />
+                                        <TextBlock HorizontalAlignment="Center" Text="{Binding AdaptiveDarkButtonText}" />
+                                    </Grid>
+                                </Button>
                                 <Button Grid.Column="1" Margin="5,0,5,0" HorizontalAlignment="Left" Style="{DynamicResource CV.Button.SettingsIcon}"
                                         ContentTemplate="{x:Null}" Command="{Binding SelfAdaptionInitDarkSettingCommand}" ToolTip="{x:Static properties:Resources.AdaptiveZeroCalibration}">
                                     <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}"/>
@@ -159,6 +174,7 @@
                                 <Button Margin="2" Command="{Binding ManageDarkTableCommand}" Content="{display:EngineLang Key='暗表管理'}"
                                         Visibility="{Binding IsLocalSpectrumBackend, Converter={StaticResource bool2VisibilityConverter}}" />
                             </WrapPanel>
+                            <localSpectrum:AdaptiveDarkProgressView />
                         </StackPanel>
                         <StackPanel Margin="0,0,0,5" Orientation="Horizontal" Visibility="{Binding Config.IsShutterEnable, Converter={StaticResource bool2VisibilityConverter}}">
                             <Button Click="BlockLight_Click" Content="{display:EngineLang Key='遮光'}" ToolTip="{display:EngineLang Key='按光闸配置遮光。此按钮只切换光路，不执行校零。'}" />
