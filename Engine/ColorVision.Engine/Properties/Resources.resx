@@ -3066,6 +3066,14 @@
   <data name="光谱文本为空。" xml:space="preserve"><value>光谱文本为空。</value></data>
   <data name="光谱校正" xml:space="preserve"><value>光谱校正</value></data>
   <data name="光谱校正预览" xml:space="preserve"><value>光谱校正预览</value></data>
+  <data name="应用 DAT" xml:space="preserve"><value>应用 DAT</value></data>
+  <data name="实测光谱" xml:space="preserve"><value>实测光谱</value></data>
+  <data name="实测值" xml:space="preserve"><value>实测值</value></data>
+  <data name="采集后显示实测光谱" xml:space="preserve"><value>采集后显示实测光谱</value></data>
+  <data name="正在采集实测光谱……" xml:space="preserve"><value>正在采集实测光谱……</value></data>
+  <data name="已按目标值等比缩放，光谱形状不变。" xml:space="preserve"><value>已按目标值等比缩放，光谱形状不变。</value></data>
+  <data name="已预览 {0} 点。" xml:space="preserve"><value>已预览 {0} 点。</value></data>
+  <data name="已为 {0} 个低信号点补齐倍率。" xml:space="preserve"><value>已为 {0} 个低信号点补齐倍率。</value></data>
   <data name="全图" xml:space="preserve"><value>全图</value></data>
   <data name="全局入口" xml:space="preserve"><value>全局入口</value></data>
   <data name="全选可用表" xml:space="preserve"><value>全选可用表</value></data>

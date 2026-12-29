@@ -3875,6 +3875,14 @@
   <data name="光谱校正预览" xml:space="preserve">
     <value>光譜校正預覽</value>
   </data>
+  <data name="应用 DAT" xml:space="preserve"><value>套用 DAT</value></data>
+  <data name="实测光谱" xml:space="preserve"><value>實測光譜</value></data>
+  <data name="实测值" xml:space="preserve"><value>實測值</value></data>
+  <data name="采集后显示实测光谱" xml:space="preserve"><value>採集後顯示實測光譜</value></data>
+  <data name="正在采集实测光谱……" xml:space="preserve"><value>正在採集實測光譜……</value></data>
+  <data name="已按目标值等比缩放，光谱形状不变。" xml:space="preserve"><value>已按目標值等比縮放，光譜形狀不變。</value></data>
+  <data name="已预览 {0} 点。" xml:space="preserve"><value>已預覽 {0} 點。</value></data>
+  <data name="已为 {0} 个低信号点补齐倍率。" xml:space="preserve"><value>已為 {0} 個低訊號點補齊倍率。</value></data>
   <data name="全图" xml:space="preserve">
     <value>全圖</value>
   </data>

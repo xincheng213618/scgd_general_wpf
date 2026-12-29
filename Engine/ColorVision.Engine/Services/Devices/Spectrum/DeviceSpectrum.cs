@@ -449,8 +449,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             (double start, double end, double interval, int pointCount) = ResolveCorrectionWavelengthMetadata(entity, relativeSpectrum.Length);
             double[] croppedSpectrum = relativeSpectrum.Take(pointCount).ToArray();
 
-            if (croppedSpectrum.Any(value => !double.IsFinite(value) || value < 0))
-                throw new InvalidOperationException("服务返回的相对光谱包含无效或负数值，不能用于光谱校正。");
+            if (croppedSpectrum.Any(value => !double.IsFinite(value)))
+                throw new InvalidOperationException("服务返回的相对光谱包含非有限数值，不能用于光谱校正。");
 
             double absoluteScale = entity.fPlambda ?? double.NaN;
             if (!double.IsFinite(absoluteScale) || absoluteScale <= 0)
@@ -686,7 +686,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             }
 
             return new SpectrumCorrectionHost(Capture, (request, token) => ApplyCorrectionMagnitudeFileAsync(
-                request, target, measurement, wavelengthFile, local, IsCurrent, token));
+                request, target, measurement, wavelengthFile, local, IsCurrent, token)) { IsLocal = local };
         }
 
         private const string CorrectionTargetChangedMessage = "光谱仪或校正配置已变化，请重新打开校正窗口并采集。";

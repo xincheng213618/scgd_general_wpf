@@ -1,3 +1,5 @@
+using ColorVision.ImageEditor.Draw;
+using ColorVision.Themes;
 using Microsoft.Win32;
 using ScottPlot;
 using System;
@@ -23,7 +25,7 @@ public partial class SpectrumCorrectionWindow : Window
     private SpectrumMeasurementSnapshot? _snapshot;
     private ServiceSpectrumMeasurement? _measurement;
     private MagnitudeCalibrationFile? _currentFile;
-    private SpectrumCorrectionResult? _previewResult;
+    private bool _showingPreview;
     private string? _generatedFilePath;
     private string? _generatedMagnitudeSha256;
     private string _sourceMagnitudeSha256 = string.Empty;
@@ -37,7 +39,12 @@ public partial class SpectrumCorrectionWindow : Window
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _lifetimeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         InitializeComponent();
-        ColorVision.Themes.ThemeManagerExtensions.ApplyCaption(this);
+        ThemeManagerExtensions.ApplyCaption(this);
+        if (host.IsLocal)
+        {
+            ApplyButton.Content = EngineLocalization.Get("应用 DAT");
+            ApplyButton.ToolTip = null;
+        }
         DataContext = this;
         StandardRows.CollectionChanged += StandardRows_CollectionChanged;
         InitializePlot();
@@ -47,13 +54,25 @@ public partial class SpectrumCorrectionWindow : Window
     private void InitializePlot()
     {
         string fontName = Fonts.Detect(EngineLocalization.Get("标准光谱 / 实测光谱 / 校正预测"));
-        PreviewPlot.Plot.Title(EngineLocalization.Get("光谱校正预览"));
         PreviewPlot.Plot.XLabel(EngineLocalization.Get("波长 (nm)"));
-        PreviewPlot.Plot.YLabel(EngineLocalization.Get("绝对光谱值"));
-        PreviewPlot.Plot.Axes.Title.Label.FontName = fontName;
+        PreviewPlot.Plot.YLabel(Properties.Resources.AbsoluteSpectrum);
         PreviewPlot.Plot.Axes.Left.Label.FontName = fontName;
         PreviewPlot.Plot.Axes.Bottom.Label.FontName = fontName;
+        PreviewPlot.Plot.Axes.Left.Label.FontSize = 14;
         PreviewPlot.Plot.Legend.FontName = fontName;
+        PreviewPlot.Plot.Legend.FontSize = 15;
+        ApplyPlotTheme(ThemeManager.Current.CurrentUITheme);
+        ThemeManager.Current.CurrentUIThemeChanged += ApplyPlotTheme;
+    }
+
+    private void ApplyPlotTheme(Theme theme)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.BeginInvoke(() => ApplyPlotTheme(theme));
+            return;
+        }
+        SpectrumPlotStyle.ApplyTheme(PreviewPlot.Plot, theme == Theme.Dark);
         PreviewPlot.Refresh();
     }
 
@@ -65,7 +84,7 @@ public partial class SpectrumCorrectionWindow : Window
         try
         {
             ClearCapturedMeasurement();
-            SetBusy(true, EngineLocalization.Get("正在通过服务采集实测光谱……"));
+            SetBusy(true, EngineLocalization.Get("正在采集实测光谱……"));
             SpectrumMeasurementSnapshot snapshot = await _host.CaptureAsync(_lifetimeCts.Token);
             _lifetimeCts.Token.ThrowIfCancellationRequested();
 
@@ -90,28 +109,24 @@ public partial class SpectrumCorrectionWindow : Window
                 throw new InvalidOperationException(EngineLocalization.Get("当前 DAT 已在采集后发生变化。请重新采集，确保实测数据和旧系数来自同一份文件。"));
             }
 
+            SpectrumSeries measured = measurement.ToAbsoluteSpectrum();
             _snapshot = snapshot;
             _measurement = measurement;
             _currentFile = currentFile;
-            _previewResult = null;
-            _generatedFilePath = null;
-            _generatedMagnitudeSha256 = null;
             _sourceMagnitudeSha256 = actualHash;
-            ApplyButton.IsEnabled = false;
 
             DeviceText.Text = EmptyAsDash(snapshot.DeviceCode);
             SerialNumberText.Text = EmptyAsDash(snapshot.SerialNumber);
             CalibrationGroupText.Text = EmptyAsDash(snapshot.CalibrationGroupName);
             ResultText.Text = $"#{snapshot.ResultId} · {snapshot.MeasuredAt:yyyy-MM-dd HH:mm:ss}";
-            MagnitudeFileText.Text = snapshot.MagnitudeFilePath;
+            MagnitudeFileText.Text = Path.GetFileName(snapshot.MagnitudeFilePath);
+            MagnitudeFileText.ToolTip = snapshot.MagnitudeFilePath;
             MeasuredBrightnessTextBox.Text = double.IsFinite(snapshot.PhotometricValue)
                 ? snapshot.PhotometricValue.ToString("G10", CultureInfo.CurrentCulture)
                 : "—";
             UpdateBrightnessRatio();
-            PopulateMeasuredRows(measurement.ToAbsoluteSpectrum());
-            PlotMeasurementOnly();
-
-            StatusText.Text = EngineLocalization.Format($"采集完成：{measurement.Count} 点，{snapshot.StartWavelength:G6}–{snapshot.EndWavelength:G6} nm，间隔 {snapshot.Interval:G6} nm。");
+            PopulateMeasuredRows(measured);
+            PlotMeasurementOnly(measured, measurement.Interval);
         }
         catch (OperationCanceledException) when (_lifetimeCts.IsCancellationRequested)
         {
@@ -163,6 +178,13 @@ public partial class SpectrumCorrectionWindow : Window
             return;
 
         e.Handled = true;
+        PasteStandardSpectrum();
+    }
+
+    private void PasteStandardButton_Click(object sender, RoutedEventArgs e) => PasteStandardSpectrum();
+
+    private void PasteStandardSpectrum()
+    {
         try
         {
             if (!Clipboard.ContainsText())
@@ -213,10 +235,7 @@ public partial class SpectrumCorrectionWindow : Window
     {
         try
         {
-            SpectrumCorrectionResult result = CalculateCorrection();
-            _previewResult = result;
-            PlotPreview(result);
-            StatusText.Text = BuildPreviewStatus(result);
+            ShowPreview();
         }
         catch (Exception ex)
         {
@@ -228,9 +247,7 @@ public partial class SpectrumCorrectionWindow : Window
     {
         try
         {
-            SpectrumCorrectionResult result = CalculateCorrection();
-            _previewResult = result;
-            PlotPreview(result);
+            SpectrumCorrectionResult result = ShowPreview();
 
             string sourcePath = _snapshot!.MagnitudeFilePath;
             string sourceDirectory = Path.GetDirectoryName(sourcePath) ?? AppContext.BaseDirectory;
@@ -253,7 +270,7 @@ public partial class SpectrumCorrectionWindow : Window
             _generatedFilePath = savedPath;
             _generatedMagnitudeSha256 = sha256;
             GeneratedFileText.Text = EngineLocalization.Format($"已生成：{savedPath}");
-            ApplyButton.IsEnabled = true;
+            UpdateActions();
             StatusText.Text = EngineLocalization.Get("新 DAT 已生成，原文件未修改。") + BuildFilledPointWarning(result);
         }
         catch (Exception ex)
@@ -290,8 +307,6 @@ public partial class SpectrumCorrectionWindow : Window
                     ? EngineLocalization.Get("服务恢复后请重新采集验证。")
                     : EngineLocalization.Get("新 DAT 已应用。")
                 : result.Message;
-            if (!string.IsNullOrWhiteSpace(result.AppliedMagnitudeFilePath))
-                MagnitudeFileText.Text = result.AppliedMagnitudeFilePath;
         }
         catch (OperationCanceledException) when (_lifetimeCts.IsCancellationRequested)
         {
@@ -307,21 +322,31 @@ public partial class SpectrumCorrectionWindow : Window
         }
     }
 
+    private SpectrumCorrectionResult ShowPreview()
+    {
+        SpectrumCorrectionResult result = CalculateCorrection();
+        PlotPreview(result);
+        _showingPreview = true;
+        StatusText.Text = BuildPreviewStatus(result);
+        UpdateActions();
+        return result;
+    }
+
     private SpectrumCorrectionResult CalculateCorrection()
     {
-        CommitStandardGridEdits();
         MagnitudeCalibrationFile currentFile = _currentFile
             ?? throw new InvalidOperationException(EngineLocalization.Get("请先点击“采集实测”，获取本次服务结果和当前 DAT。"));
         ServiceSpectrumMeasurement measurement = _measurement
             ?? throw new InvalidOperationException(EngineLocalization.Get("请先点击“采集实测”。"));
 
-        if (CorrectionTabs.SelectedIndex == 0)
+        if (BrightnessMode.IsChecked == true)
         {
             double target = ParsePositiveNumber(TargetBrightnessTextBox.Text, EngineLocalization.Get("目标亮度/光度值"));
             double measured = _snapshot?.PhotometricValue ?? 0;
             return SpectrumMagnitudeCorrector.CorrectBrightness(currentFile, target, measured);
         }
 
+        CommitStandardGridEdits();
         if (StandardRows.Count < 2)
             throw new InvalidOperationException(EngineLocalization.Get("请导入、粘贴或编辑至少两个标准绝对光谱点。"));
 
@@ -337,15 +362,12 @@ public partial class SpectrumCorrectionWindow : Window
         StandardDataGrid.CommitEdit(DataGridEditingUnit.Row, true);
     }
 
-    private void PlotMeasurementOnly()
+    private void PlotMeasurementOnly(SpectrumSeries measured, double interval)
     {
-        if (_measurement == null)
-            return;
-
-        SpectrumSeries measured = _measurement.ToAbsoluteSpectrum();
         PreviewPlot.Plot.Clear();
-        AddLine(measured.Wavelengths, measured.Values, EngineLocalization.Get("服务实测"), System.Drawing.Color.DodgerBlue);
+        AddLine(measured.Wavelengths, measured.Values, EngineLocalization.Get("实测光谱"), System.Drawing.Color.DodgerBlue);
         FinishPlot();
+        StatusText.Text = EngineLocalization.Format($"采集完成：{measured.Count} 点，{measured.StartWavelength:G6}–{measured.EndWavelength:G6} nm，间隔 {interval:G6} nm。");
     }
 
     private void PlotPreview(SpectrumCorrectionResult result)
@@ -353,7 +375,6 @@ public partial class SpectrumCorrectionWindow : Window
         if (_currentFile == null || _measurement == null)
             return;
 
-        double[] wavelengths = _currentFile.Wavelengths.ToArray();
         PreviewPlot.Plot.Clear();
 
         if (result.Mode == SpectrumCorrectionMode.BrightnessOnly)
@@ -361,8 +382,8 @@ public partial class SpectrumCorrectionWindow : Window
             SpectrumSeries measured = _measurement.ToAbsoluteSpectrum();
             double factor = result.UniformCorrectionFactor!.Value;
             double[] predicted = measured.Values.Select(value => value * factor).ToArray();
-            AddLine(measured.Wavelengths, measured.Values, EngineLocalization.Get("服务实测"), System.Drawing.Color.DodgerBlue);
-            AddLine(measured.Wavelengths, predicted, EngineLocalization.Get("校正预测"), System.Drawing.Color.OrangeRed);
+            AddLine(measured.Wavelengths, measured.Values, EngineLocalization.Get("实测光谱"), System.Drawing.Color.DodgerBlue);
+            AddLine(measured.Wavelengths, predicted, EngineLocalization.Get("校正预测"), System.Drawing.Color.OrangeRed, dashed: true);
         }
         else
         {
@@ -370,26 +391,28 @@ public partial class SpectrumCorrectionWindow : Window
             for (int index = 0; index < predicted.Length; index++)
                 predicted[index] = result.MeasuredValues[index] * result.CorrectionFactors[index];
 
-            AddLine(wavelengths, result.MeasuredValues, EngineLocalization.Get("服务实测"), System.Drawing.Color.DodgerBlue);
+            var wavelengths = _currentFile.Wavelengths;
+            AddLine(wavelengths, result.MeasuredValues, EngineLocalization.Get("实测光谱"), System.Drawing.Color.DodgerBlue);
             AddLine(wavelengths, result.StandardValues, EngineLocalization.Get("标准光谱"), System.Drawing.Color.ForestGreen);
-            AddLine(wavelengths, predicted, EngineLocalization.Get("校正预测"), System.Drawing.Color.OrangeRed);
+            AddLine(wavelengths, predicted, EngineLocalization.Get("校正预测"), System.Drawing.Color.OrangeRed, dashed: true);
         }
 
         FinishPlot();
     }
 
-    private void AddLine(IReadOnlyList<double> xs, IReadOnlyList<double> ys, string label, System.Drawing.Color color)
+    private void AddLine(IReadOnlyList<double> xs, IReadOnlyList<double> ys, string label, System.Drawing.Color color, bool dashed = false)
     {
         var scatter = PreviewPlot.Plot.Add.Scatter(xs.ToArray(), ys.ToArray());
         scatter.LegendText = label;
         scatter.Color = ScottPlot.Color.FromColor(color);
-        scatter.LineWidth = 1.4f;
+        scatter.LineWidth = 1.7f;
+        if (dashed) scatter.LinePattern = LinePattern.Dashed;
         scatter.MarkerSize = 0;
     }
 
     private void FinishPlot()
     {
-        PreviewPlot.Plot.ShowLegend();
+        PreviewPlot.Plot.ShowLegend(Alignment.UpperRight);
         PreviewPlot.Plot.Axes.AutoScale();
         PreviewPlot.Refresh();
     }
@@ -397,22 +420,20 @@ public partial class SpectrumCorrectionWindow : Window
     private static string BuildPreviewStatus(SpectrumCorrectionResult result)
     {
         if (result.Mode == SpectrumCorrectionMode.BrightnessOnly)
-            return EngineLocalization.Format($"亮度校正比例：{result.UniformCorrectionFactor:G8}。点击“导出 DAT”后写入文件。");
-        return EngineLocalization.Format($"完整光谱校正预览完成，共 {result.CorrectionFactors.Count} 点。") + BuildFilledPointWarning(result);
+            return EngineLocalization.Get("已按目标值等比缩放，光谱形状不变。");
+        return EngineLocalization.Format($"已预览 {result.CorrectionFactors.Count} 点。") + BuildFilledPointWarning(result);
     }
 
     private static string BuildFilledPointWarning(SpectrumCorrectionResult result) =>
         result.FilledFactorCount == 0
             ? string.Empty
-            : EngineLocalization.Format($"注意：{result.FilledFactorCount} 个低/零实测点未参与除法，校正比例由相邻有效点插值或延伸。");
+            : " " + EngineLocalization.Format($"已为 {result.FilledFactorCount} 个低信号点补齐倍率。");
 
-    private void CorrectionTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void Mode_Changed(object sender, RoutedEventArgs e)
     {
-        if (!IsLoaded || e.Source != CorrectionTabs)
+        if (!IsInitialized)
             return;
         InvalidateCorrectionOutput();
-        if (_measurement != null)
-            PlotMeasurementOnly();
     }
 
     private void CorrectionInput_Changed(object sender, TextChangedEventArgs e)
@@ -432,18 +453,22 @@ public partial class SpectrumCorrectionWindow : Window
         }
         else
         {
-            BrightnessRatioTextBox.Text = string.Empty;
+            BrightnessRatioTextBox.Text = "—";
         }
     }
 
     private void InvalidateCorrectionOutput()
     {
-        _previewResult = null;
+        if (!_showingPreview)
+            return;
+
+        _showingPreview = false;
         _generatedFilePath = null;
         _generatedMagnitudeSha256 = null;
         GeneratedFileText.Text = string.Empty;
-        if (!_operationInProgress)
-            ApplyButton.IsEnabled = false;
+        if (_measurement != null)
+            PlotMeasurementOnly(_measurement.ToAbsoluteSpectrum(), _measurement.Interval);
+        UpdateActions();
     }
 
     private void ClearCapturedMeasurement()
@@ -453,28 +478,34 @@ public partial class SpectrumCorrectionWindow : Window
         _currentFile = null;
         _sourceMagnitudeSha256 = string.Empty;
         InvalidateCorrectionOutput();
+        GeneratedFileText.Text = string.Empty;
         MeasuredRows.Clear();
-        MeasuredBrightnessTextBox.Text = string.Empty;
-        BrightnessRatioTextBox.Text = string.Empty;
-        DeviceText.Text = EngineLocalization.Get("采集后显示");
-        SerialNumberText.Text = "—";
-        CalibrationGroupText.Text = "—";
-        ResultText.Text = "—";
-        MagnitudeFileText.Text = EngineLocalization.Get("采集后自动读取当前标定组");
+        MeasuredBrightnessTextBox.Text = "—";
+        BrightnessRatioTextBox.Text = "—";
+        ResultText.Text = string.Empty;
         PreviewPlot.Plot.Clear();
-        FinishPlot();
     }
 
     private void SetBusy(bool busy, string? status = null)
     {
         _operationInProgress = busy;
-        bool hasCapturedMeasurement = _snapshot != null && _measurement != null && _currentFile != null;
-        CaptureButton.IsEnabled = !busy;
-        PreviewButton.IsEnabled = !busy && hasCapturedMeasurement;
-        GenerateButton.IsEnabled = !busy && hasCapturedMeasurement;
-        ApplyButton.IsEnabled = !busy && !string.IsNullOrWhiteSpace(_generatedFilePath);
+        Modes.IsEnabled = !busy;
+        MeasurementDetails.Visibility = PreviewPlot.Visibility = _measurement == null ? Visibility.Collapsed : Visibility.Visible;
+        EmptyPlot.Visibility = _measurement == null && !busy ? Visibility.Visible : Visibility.Collapsed;
+        UpdateActions();
         if (status != null)
             StatusText.Text = status;
+    }
+
+    private void UpdateActions()
+    {
+        CaptureButton.IsEnabled = !_operationInProgress;
+        PreviewButton.IsEnabled = GenerateButton.IsEnabled = !_operationInProgress && _measurement != null;
+        ApplyButton.IsEnabled = !_operationInProgress && _generatedFilePath != null;
+        Button next = _measurement == null ? CaptureButton : !_showingPreview ? PreviewButton
+            : _generatedFilePath == null ? GenerateButton : ApplyButton;
+        foreach (var button in new[] { CaptureButton, PreviewButton, GenerateButton, ApplyButton })
+            button.Style = (Style)FindResource(button == next ? "PrimaryAction" : "Action");
     }
 
     private void ShowError(string title, Exception exception)
@@ -513,6 +544,7 @@ public partial class SpectrumCorrectionWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        ThemeManager.Current.CurrentUIThemeChanged -= ApplyPlotTheme;
         _lifetimeCts.Cancel();
         _lifetimeCts.Dispose();
         base.OnClosed(e);

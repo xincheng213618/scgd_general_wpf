@@ -28,8 +28,6 @@ public sealed class ServiceSpectrumMeasurement
         {
             if (!double.IsFinite(_relativeSpectrum[index]))
                 throw new ArgumentException($"Relative spectrum value at index {index} is not finite.", nameof(relativeSpectrum));
-            if (_relativeSpectrum[index] < 0)
-                throw new ArgumentException($"Relative spectrum value at index {index} is negative.", nameof(relativeSpectrum));
         }
 
         StartWavelength = startWavelength;

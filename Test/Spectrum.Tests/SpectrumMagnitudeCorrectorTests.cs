@@ -196,14 +196,16 @@ public class SpectrumMagnitudeCorrectorTests
             SpectrumMagnitudeCorrector.CorrectFullSpectrum(CreateMagnitudeFile(), measured, incompleteStandard));
     }
 
-    [Fact]
-    public void FullSpectrumCorrection_FillsMeasuredValuesAtOrBelowEpsilonFromNeighbors()
+    [Theory]
+    [InlineData(0d)]
+    [InlineData(-0.002d)]
+    public void FullSpectrumCorrection_PreservesNonpositiveSamplesAndFillsOnlyTheirFactors(double noise)
     {
         MagnitudeCalibrationFile current = LoadGeneratedMagnitude(
             4.5f,
             [380d, 381d, 382d, 383d, 384d],
             [1d, 1d, 1d, 1d, 1d]);
-        ServiceSpectrumMeasurement measured = new(380, 384, 1, new[] { 0d, 1d, 0d, 0.5d, 0d }, 1);
+        ServiceSpectrumMeasurement measured = new(380, 384, 1, new[] { noise, 0.5d, noise, 0.25d, noise }, 2);
         SpectrumSeries standard = new([380d, 384d], [2d, 2d]);
 
         SpectrumCorrectionResult result = SpectrumMagnitudeCorrector.CorrectFullSpectrum(
@@ -213,7 +215,19 @@ public class SpectrumMagnitudeCorrectorTests
             new SpectrumCorrectionOptions { MeasuredEpsilon = 1e-9 });
 
         Assert.Equal(3, result.FilledFactorCount);
+        Assert.Equal([noise * 2, 1d, noise * 2, 0.5d, noise * 2], result.MeasuredValues);
         Assert.Equal([2d, 2d, 3d, 4d, 4d], result.CorrectionFactors);
+        Assert.Equal(result.CorrectionFactors, result.CorrectedFile.Coefficients);
+    }
+
+    [Fact]
+    public void FullSpectrumCorrection_RejectsNegativeStandardEvenAtLowSignal()
+    {
+        ServiceSpectrumMeasurement measured = new(380, 382, 1, new[] { 1d, -0.001d, 1d }, 1);
+        SpectrumSeries standard = new([380d, 381d, 382d], [1d, -0.002d, 1d]);
+
+        Assert.Throws<ArgumentException>(() =>
+            SpectrumMagnitudeCorrector.CorrectFullSpectrum(CreateMagnitudeFile(), measured, standard));
     }
 
     [Fact]

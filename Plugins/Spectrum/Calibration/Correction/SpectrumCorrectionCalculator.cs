@@ -99,7 +99,7 @@ internal static class SpectrumCorrectionCalculator
         for (int index = 0; index < PointCount; index++)
         {
             absolute[index] = result.fPL[index] * result.fPlambda;
-            if (!double.IsFinite(absolute[index]) || absolute[index] < 0)
+            if (!double.IsFinite(absolute[index]))
                 throw new InvalidOperationException($"实测光谱在索引 {index} 处无效。");
         }
         return absolute;

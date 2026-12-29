@@ -42,7 +42,7 @@ public sealed class SpectrumCorrectionResult
     public ReadOnlyCollection<double> MeasuredValues { get; }
     public ReadOnlyCollection<double> StandardValues { get; }
     /// <summary>
-    /// Number of low/zero measured points whose correction factor was filled from
+    /// Number of low-signal points (including negative samples) whose correction factor was filled from
     /// neighboring valid factors instead of dividing by an unstable value.
     /// </summary>
     public int FilledFactorCount { get; }
@@ -61,6 +61,12 @@ public static class SpectrumMagnitudeCorrector
         ArgumentNullException.ThrowIfNull(measuredSpectrum);
         ArgumentNullException.ThrowIfNull(standardSpectrum);
         SpectrumCorrectionOptions validatedOptions = ValidateOptions(options);
+
+        for (int index = 0; index < standardSpectrum.Count; index++)
+        {
+            if (standardSpectrum.Values[index] < 0)
+                throw new ArgumentException(EngineLocalization.Format($"第 {index + 1} 行的光谱值不能为负数。"), nameof(standardSpectrum));
+        }
 
         var targetWavelengths = currentFile.Wavelengths;
         SpectrumSeries measuredAbsoluteSpectrum = measuredSpectrum.ToAbsoluteSpectrum();

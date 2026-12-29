@@ -68,9 +68,9 @@ public class SpectrumPluginCorrectionCalculatorTests
     public void FullCorrection_InterpolatesIrregularReferenceAndFillsMissingFactors()
     {
         MagnitudeCalibrationFile source = CreateCanonicalFile(2d);
-        ViewResultSpectrum measured = CreateResult(relativeValue: 1f, absoluteScale: 1f, brightness: 100f);
-        measured.fPL[0] = 0;
-        measured.fPL[2001] = 0;
+        ViewResultSpectrum measured = CreateResult(relativeValue: 0.5f, absoluteScale: 2f, brightness: 100f);
+        measured.fPL[0] = -0.125f;
+        measured.fPL[2001] = -0.0625f;
         measured.fPL[^1] = 0;
         (double Wavelength, double Value)[] standard = [(380d, 2d), (403.827d, 7.125d), (580d, 9.5d), (625.027d, 4.75d), (780d, 5.625d)];
 
@@ -92,6 +92,8 @@ public class SpectrumPluginCorrectionCalculatorTests
             double expected = lowValue + (wavelength - left) / (right - left) * (highValue - lowValue);
             Assert.Equal(BitConverter.DoubleToInt64Bits(expected), BitConverter.DoubleToInt64Bits(output.StandardValues[index]));
         }
+        Assert.Equal(-0.25d, output.MeasuredValues[0]);
+        Assert.Equal(-0.125d, output.MeasuredValues[2001]);
         Assert.Equal(3, output.FilledFactorCount);
         Assert.Equal(output.CorrectionFactors[1], output.CorrectionFactors[0]);
         Assert.Equal(output.CorrectionFactors[2000] + 0.5 * (output.CorrectionFactors[2002] - output.CorrectionFactors[2000]), output.CorrectionFactors[2001]);

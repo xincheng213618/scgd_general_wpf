@@ -4015,6 +4015,14 @@ Please close camera or other programs using this serial port, or check device co
   <data name="应用并重启服务" xml:space="preserve"><value>Apply and Restart Service</value></data>
   <data name="标准光谱 / 实测光谱 / 校正预测" xml:space="preserve"><value>Standard Spectrum / Measured Spectrum / Correction Prediction</value></data>
   <data name="光谱校正预览" xml:space="preserve"><value>Spectral Correction Preview</value></data>
+  <data name="应用 DAT" xml:space="preserve"><value>Apply DAT</value></data>
+  <data name="实测光谱" xml:space="preserve"><value>Measured Spectrum</value></data>
+  <data name="实测值" xml:space="preserve"><value>Measured Value</value></data>
+  <data name="采集后显示实测光谱" xml:space="preserve"><value>Capture a measurement to see the spectrum</value></data>
+  <data name="正在采集实测光谱……" xml:space="preserve"><value>Capturing spectrum…</value></data>
+  <data name="已按目标值等比缩放，光谱形状不变。" xml:space="preserve"><value>The preview scales the spectrum uniformly, preserving its shape.</value></data>
+  <data name="已预览 {0} 点。" xml:space="preserve"><value>Previewing {0} points.</value></data>
+  <data name="已为 {0} 个低信号点补齐倍率。" xml:space="preserve"><value>Filled factors for {0} low-signal points.</value></data>
   <data name="绝对光谱值" xml:space="preserve"><value>Absolute Spectral Value</value></data>
   <data name="正在通过服务采集实测光谱……" xml:space="preserve"><value>Capturing the measured spectrum through the service...</value></data>
   <data name="当前标定组没有幅值标定文件路径。" xml:space="preserve"><value>The current calibration group has no magnitude calibration file path.</value></data>

@@ -6,7 +6,7 @@ using System.Linq;
 namespace ColorVision.Engine.Services.Devices.Spectrum.Correction;
 
 /// <summary>
-/// A non-negative spectrum on an explicitly defined, strictly increasing wavelength grid.
+/// Finite samples on a strictly increasing wavelength grid. Measured noise can be negative.
 /// </summary>
 public sealed class SpectrumSeries
 {
@@ -34,8 +34,6 @@ public sealed class SpectrumSeries
 
             if (!double.IsFinite(_values[index]))
                 throw new ArgumentException($"Spectrum value at index {index} is not finite.", nameof(values));
-            if (_values[index] < 0)
-                throw new ArgumentException($"Spectrum value at index {index} is negative.", nameof(values));
         }
 
         Wavelengths = Array.AsReadOnly(_wavelengths);
