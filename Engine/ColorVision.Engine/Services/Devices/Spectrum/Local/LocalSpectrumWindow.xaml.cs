@@ -58,10 +58,18 @@ public partial class LocalSpectrumWindow : Window
         node = value;
         ApplyNodeButton.Visibility = node == null ? Visibility.Collapsed : Visibility.Visible;
     }
+
+    private void SettingsScroll_Changed(object sender, ScrollChangedEventArgs e)
+    {
+        if (e.OriginalSource == sender && device.IsAdaptiveDarkRunning && (e.ExtentHeightChange > 0 || e.ViewportHeightChange < 0))
+            DarkPanel.BringIntoView();
+    }
+
     private void ResultAvailable(LocalSpectrumCapture result, bool continuous)
     {
         if (!CanUseWindow) return;
         latest = result;
+        ExportButton.IsEnabled = true;
         results.AddViewResultSpectrum(DeviceSpectrum.CreateLocalSpectrumView(result));
         Message.Text = LocalizedText.Format($"采集完成  {result.CapturedAt:HH:mm:ss}  积分 {result.IntegralTime:0.###} ms");
     }
@@ -87,7 +95,7 @@ public partial class LocalSpectrumWindow : Window
         {
             CancellationToken cancellation = lifetime.Token;
             Message.Text = command is "GetDataAutoStop" or "Close"
-                ? "正在停止，等待当前采集返回…" : LocalizedText.Get("正在执行…");
+                ? LocalizedText.Get("正在停止，等待当前采集返回…") : LocalizedText.Get("正在执行…");
             MsgRecord record = device.RunLocalSpectrumCommand(command);
             MsgRecordState state = command == "InitAutoDark"
                 ? await ScheduledDeviceJobHelper.GetTerminalCompletion(record).WaitAsync(cancellation)
@@ -196,9 +204,8 @@ public partial class LocalSpectrumWindow : Window
         });
         CheckAdvice.Text = LocalizedText.Get(result.MatchesSetting switch
         {
-            true => result.ReverseShutter ? "保持「反接（本地）」开启。" : "保持「反接（本地）」关闭。",
-            false => result.ReverseShutter
-                ? "建议关闭「反接（本地）」，复测后重新校零。" : "建议开启「反接（本地）」，复测后重新校零。",
+            true => "遮光和通光方向与当前设置一致。",
+            false => "请确认快门接线和光路，复测方向后重新校零。",
             _ when result.BothSaturated => "两次信号均饱和，请缩短积分时间后重试。",
             _ => "明暗差异不足，请确认光源常亮、快门动作正常，调整积分时间后重试。"
         });

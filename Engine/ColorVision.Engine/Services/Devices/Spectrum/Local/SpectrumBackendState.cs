@@ -18,6 +18,7 @@ internal sealed class SpectrumBackendState
     public CancellationToken LocalCancellationToken { get { lock (Sync) return localCancellation?.Token ?? CancellationToken.None; } }
     private DeviceStatusType serviceStatus = DeviceStatusType.UnInit;
     private DeviceStatusType localStatus = DeviceStatusType.Closed;
+    internal DeviceStatusType LocalStatus { get { lock (Sync) return localStatus; } }
     public bool LocalOwned { get; private set; }
     internal bool IsLocalIdle { get { lock (Sync) return LocalOwned && localStatus == DeviceStatusType.Opened && localCommands == 0; } }
     public bool OpensLocally { get { lock (Sync) return LocalOwned || (preferLocal && !serviceMayOwn && serviceCommands == 0); } }

@@ -208,7 +208,6 @@
                             <StackPanel>
                                 <TextBlock Text="{x:Static properties:Resources.SpectrumAcquisitionSettings}" Style="{StaticResource SectionTitleStyle}"/>
                                 <StackPanel x:Name="AcquisitionFields"/>
-
                             </StackPanel>
                         </Border>
                     </ScrollViewer>
@@ -224,7 +223,6 @@
                                         <StackPanel x:Name="ShutterModeFields"/>
                                         <StackPanel x:Name="ShutterWheelFields" Visibility="{Binding EditConfig.ShutterCfg.UseFilterWheel, Converter={StaticResource VisibleWhen}}"/>
                                         <StackPanel x:Name="SerialShutterFields" Visibility="{Binding EditConfig.ShutterCfg.UseFilterWheel, Converter={StaticResource HiddenWhen}}">
-                                            <StackPanel x:Name="ReverseShutterFields" Visibility="{Binding Draft.DisplayConfig.UseLocalSpectrum, Converter={StaticResource VisibleWhen}}"/>
                                             <StackPanel x:Name="ShutterConnectionFields"/>
                                             <StackPanel x:Name="ServiceShutterCommandFields" Visibility="{Binding Draft.DisplayConfig.UseLocalSpectrum, Converter={StaticResource HiddenWhen}}"/>
                                             <StackPanel x:Name="ShutterDelayFields"/>

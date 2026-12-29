@@ -489,10 +489,11 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         }
         public MsgRecord SelfAdaptionInitDark()
         {
+            var settings = Device.DisplayConfig.SelfAdaptionInitDark;
             MsgSend msg = new()
             {
                 EventName = "InitAutoDark",
-                Params = Config.SelfAdaptionInitDark
+                Params = new { settings.BeginIntegralTime, settings.NumberOfAverage, settings.StepTime, settings.StepCount }
             };
             return PublishAsyncClient(msg);
         }

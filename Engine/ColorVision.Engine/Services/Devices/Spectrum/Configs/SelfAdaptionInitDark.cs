@@ -3,7 +3,8 @@ using System.ComponentModel;
 
 namespace ColorVision.Engine.Services.Devices.Spectrum.Configs
 {
-    public class SelfAdaptionInitDark :ViewModelBase
+    [DisplayName("SpectrumDarkSettings")]
+    public class SelfAdaptionInitDark : ViewModelBase
     {
         /// <summary>
         /// 积分起始时间

@@ -1053,6 +1053,36 @@
   <data name="SpectrumReverseLocalShutter" xml:space="preserve"><value>反接（本地）</value></data>
   <data name="SpectrumShutterSettings" xml:space="preserve"><value>快门设置</value></data>
   <data name="SpectrumDarkSettings" xml:space="preserve"><value>自适应校零设置</value></data>
+  <data name="SpectrumLocalContinuous" xml:space="preserve"><value>连续采集</value></data>
+  <data name="SpectrumLocalUseAdaptiveDark" xml:space="preserve"><value>自适应暗校正</value></data>
+  <data name="快门控制" xml:space="preserve"><value>快门控制</value></data>
+  <data name="快门方向检测" xml:space="preserve"><value>快门方向检测</value></data>
+  <data name="请保持光源常亮。按相同积分时间和平均次数分别测量 a 和 b，较小的 IP 对应遮光。检测不自动积分、不校零、不切换 ND。" xml:space="preserve"><value>请保持光源常亮。按相同积分时间和平均次数分别测量 a 和 b，较小的 IP 对应遮光。检测不自动积分、不校零、不切换 ND。</value></data>
+  <data name="正在停止，等待当前采集返回…" xml:space="preserve"><value>正在停止，等待当前采集返回…</value></data>
+  <data name="正在检测快门方向，请先停止检测或等待检测完成。" xml:space="preserve"><value>正在检测快门方向，请先停止检测或等待检测完成。</value></data>
+  <data name="正在停止检测…" xml:space="preserve"><value>正在停止检测…</value></data>
+  <data name="请等待当前操作和快门复位完成。" xml:space="preserve"><value>请等待当前操作和快门复位完成。</value></data>
+  <data name="请填写有效的积分时间和平均次数。" xml:space="preserve"><value>请填写有效的积分时间和平均次数。</value></data>
+  <data name="光谱仪配置已更改，请重新打开本地光谱仪窗口。" xml:space="preserve"><value>光谱仪配置已更改，请重新打开本地光谱仪窗口。</value></data>
+  <data name="停止检测" xml:space="preserve"><value>停止检测</value></data>
+  <data name="准备检测快门方向…" xml:space="preserve"><value>准备检测快门方向…</value></data>
+  <data name="请保持光源常亮，检测期间不要切换 ND。" xml:space="preserve"><value>请保持光源常亮，检测期间不要切换 ND。</value></data>
+  <data name="快门检测  {0}/2  指令 {1}" xml:space="preserve"><value>快门检测  {0}/2  指令 {1}</value></data>
+  <data name="快门检测失败。" xml:space="preserve"><value>快门检测失败。</value></data>
+  <data name="快门设置已更改，请重新检测。" xml:space="preserve"><value>快门设置已更改，请重新检测。</value></data>
+  <data name="检测未完成" xml:space="preserve"><value>检测未完成</value></data>
+  <data name="a · 遮光" xml:space="preserve"><value>a · 遮光</value></data>
+  <data name="a · 通光" xml:space="preserve"><value>a · 通光</value></data>
+  <data name="b · 遮光" xml:space="preserve"><value>b · 遮光</value></data>
+  <data name="b · 通光" xml:space="preserve"><value>b · 通光</value></data>
+  <data name="快门方向正常" xml:space="preserve"><value>快门方向正常</value></data>
+  <data name="快门方向与设置相反" xml:space="preserve"><value>快门方向与设置相反</value></data>
+  <data name="无法判断快门方向" xml:space="preserve"><value>无法判断快门方向</value></data>
+  <data name="遮光和通光方向与当前设置一致。" xml:space="preserve"><value>遮光和通光方向与当前设置一致。</value></data>
+  <data name="请确认快门接线和光路，复测方向后重新校零。" xml:space="preserve"><value>请确认快门接线和光路，复测方向后重新校零。</value></data>
+  <data name="两次信号均饱和，请缩短积分时间后重试。" xml:space="preserve"><value>两次信号均饱和，请缩短积分时间后重试。</value></data>
+  <data name="明暗差异不足，请确认光源常亮、快门动作正常，调整积分时间后重试。" xml:space="preserve"><value>明暗差异不足，请确认光源常亮、快门动作正常，调整积分时间后重试。</value></data>
+  <data name="快门检测  {0:HH:mm:ss}  原始 IP  a {1}  b {2}  积分 {3:0.###} ms  平均 {4} 次" xml:space="preserve"><value>快门检测  {0:HH:mm:ss}  原始 IP  a {1}  b {2}  积分 {3:0.###} ms  平均 {4} 次</value></data>
   <data name="SpectrumNdSettings" xml:space="preserve"><value>ND 滤光轮设置</value></data>
   <data name="SpectrumAcquisitionSettings" xml:space="preserve"><value>采集参数</value></data>
   <data name="SpectrumGroupName" xml:space="preserve"><value>分组名称</value></data>

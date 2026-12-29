@@ -4171,6 +4171,36 @@ Please close camera or other programs using this serial port, or check device co
   <data name="SpectrumReverseLocalShutter" xml:space="preserve"><value>Reverse shutter (local)</value></data>
   <data name="SpectrumShutterSettings" xml:space="preserve"><value>Shutter settings</value></data>
   <data name="SpectrumDarkSettings" xml:space="preserve"><value>Adaptive dark settings</value></data>
+  <data name="SpectrumLocalContinuous" xml:space="preserve"><value>Continuous</value></data>
+  <data name="SpectrumLocalUseAdaptiveDark" xml:space="preserve"><value>Adaptive dark</value></data>
+  <data name="快门控制" xml:space="preserve"><value>Shutter</value></data>
+  <data name="快门方向检测" xml:space="preserve"><value>Check shutter direction</value></data>
+  <data name="请保持光源常亮。按相同积分时间和平均次数分别测量 a 和 b，较小的 IP 对应遮光。检测不自动积分、不校零、不切换 ND。" xml:space="preserve"><value>Keep the light on. The check compares a and b at the same integration time and averaging count. The lower IP indicates the blocked position. It does not run auto integration, zero the device or switch ND.</value></data>
+  <data name="正在停止，等待当前采集返回…" xml:space="preserve"><value>Stopping after the current acquisition…</value></data>
+  <data name="正在检测快门方向，请先停止检测或等待检测完成。" xml:space="preserve"><value>Stop the shutter check or wait for it to finish.</value></data>
+  <data name="正在停止检测…" xml:space="preserve"><value>Stopping the check…</value></data>
+  <data name="请等待当前操作和快门复位完成。" xml:space="preserve"><value>Wait for the current operation to finish and the shutter to return to its measurement position.</value></data>
+  <data name="请填写有效的积分时间和平均次数。" xml:space="preserve"><value>Enter a valid integration time and averaging count.</value></data>
+  <data name="光谱仪配置已更改，请重新打开本地光谱仪窗口。" xml:space="preserve"><value>The spectrometer settings changed. Reopen the Local Spectrometer window.</value></data>
+  <data name="停止检测" xml:space="preserve"><value>Stop check</value></data>
+  <data name="准备检测快门方向…" xml:space="preserve"><value>Preparing to check shutter direction…</value></data>
+  <data name="请保持光源常亮，检测期间不要切换 ND。" xml:space="preserve"><value>Keep the light on and do not switch ND during the check.</value></data>
+  <data name="快门检测  {0}/2  指令 {1}" xml:space="preserve"><value>Shutter check  {0}/2  Command {1}</value></data>
+  <data name="快门检测失败。" xml:space="preserve"><value>Shutter check failed.</value></data>
+  <data name="快门设置已更改，请重新检测。" xml:space="preserve"><value>The shutter settings changed. Run the check again.</value></data>
+  <data name="检测未完成" xml:space="preserve"><value>Check incomplete</value></data>
+  <data name="a · 遮光" xml:space="preserve"><value>a · Blocked</value></data>
+  <data name="a · 通光" xml:space="preserve"><value>a · Unblocked</value></data>
+  <data name="b · 遮光" xml:space="preserve"><value>b · Blocked</value></data>
+  <data name="b · 通光" xml:space="preserve"><value>b · Unblocked</value></data>
+  <data name="快门方向正常" xml:space="preserve"><value>Shutter direction is correct</value></data>
+  <data name="快门方向与设置相反" xml:space="preserve"><value>Shutter direction is reversed</value></data>
+  <data name="无法判断快门方向" xml:space="preserve"><value>Shutter direction is unclear</value></data>
+  <data name="遮光和通光方向与当前设置一致。" xml:space="preserve"><value>The blocked and open positions match the current settings.</value></data>
+  <data name="请确认快门接线和光路，复测方向后重新校零。" xml:space="preserve"><value>Check the shutter wiring and optical path. Verify the direction again before zeroing.</value></data>
+  <data name="两次信号均饱和，请缩短积分时间后重试。" xml:space="preserve"><value>Both signals are saturated. Reduce integration time and try again.</value></data>
+  <data name="明暗差异不足，请确认光源常亮、快门动作正常，调整积分时间后重试。" xml:space="preserve"><value>The readings are too similar. Check the light source and shutter movement, adjust integration time and try again.</value></data>
+  <data name="快门检测  {0:HH:mm:ss}  原始 IP  a {1}  b {2}  积分 {3:0.###} ms  平均 {4} 次" xml:space="preserve"><value>Shutter check  {0:HH:mm:ss}  Raw IP  a {1}  b {2}  Integration {3:0.###} ms  Averages {4}</value></data>
   <data name="SpectrumNdSettings" xml:space="preserve"><value>ND filter wheel settings</value></data>
   <data name="SpectrumAcquisitionSettings" xml:space="preserve"><value>Acquisition settings</value></data>
   <data name="SpectrumGroupName" xml:space="preserve"><value>Group name</value></data>

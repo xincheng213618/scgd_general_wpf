@@ -34,6 +34,8 @@ public partial class DeviceSpectrum : ILocalAutoConnect
     public event Action<string>? LocalCaptureFailed;
     [Browsable(false)]
     public bool IsLocalSpectrumBackend => SpectrumBackend.OpensLocally;
+    [Browsable(false)]
+    public DeviceStatusType LocalConnectionStatus => SpectrumBackend.LocalStatus;
     internal LocalAdaptiveDarkRun? AdaptiveDarkRun
     {
         get;
@@ -59,8 +61,7 @@ public partial class DeviceSpectrum : ILocalAutoConnect
         private set { if (field != value) { field = value; OnPropertyChanged(); } }
     }
 
-    [CommandDisplay("本地光谱仪管理", Order = -2, CategoryOrder = 0), Category("DeviceConnection")]
-    [Description("CommandLocalSpectrumHint")]
+    [Browsable(false)]
     public RelayCommand OpenLocalSpectrumManagerCommand { get; private set; } = null!;
 
     [Browsable(false)]
@@ -89,6 +90,7 @@ public partial class DeviceSpectrum : ILocalAutoConnect
     {
         DService?.RefreshBackendStatus();
         OnPropertyChanged(nameof(IsLocalSpectrumBackend));
+        OnPropertyChanged(nameof(LocalConnectionStatus));
         CalculateIntegrationTimeCommand.RaiseCanExecuteChanged();
     }
 
@@ -336,7 +338,7 @@ public partial class DeviceSpectrum : ILocalAutoConnect
         }
         if (eventName is not ("Open" or "InitDark" or "InitAutoDark" or "ShutterConnect" or "ShutterDisconnect" or "ShutterDoOpen" or "ShutterDoClose"))
             return StartLocalRecord(eventName, () => Task.FromException<object?>(new NotSupportedException($"本地光谱仪暂不支持 {eventName} 操作。")));
-        var run = eventName == "InitAutoDark" ? new LocalAdaptiveDarkRun(config.SelfAdaptionInitDark) : null;
+        var run = eventName == "InitAutoDark" ? new LocalAdaptiveDarkRun(DisplayConfig.SelfAdaptionInitDark) : null;
         return RunLocalSpectrumWork(eventName, () =>
         {
             EnsureLocalSpectrumConnected(optics, licenseSource);
@@ -344,7 +346,7 @@ public partial class DeviceSpectrum : ILocalAutoConnect
             if (eventName == "InitDark") LocalSession.Dark(parameters, config, optics, SpectrumBackend.LocalCancellationToken);
             else if (run != null)
             {
-                LocalSession.InitAutoDark(config, optics, SpectrumBackend.LocalCancellationToken, run);
+                LocalSession.InitAutoDark(config, run, optics, SpectrumBackend.LocalCancellationToken);
                 return run.GetProgress();
             }
             else if (eventName is "ShutterConnect" or "ShutterDisconnect" or "ShutterDoOpen" or "ShutterDoClose") LocalSession.ControlShutter(eventName, config, opticalScope: optics);

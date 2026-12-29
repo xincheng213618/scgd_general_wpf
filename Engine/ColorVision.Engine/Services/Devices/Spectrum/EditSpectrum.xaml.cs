@@ -82,16 +82,21 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             AddFields(SerialFields, Draft, nameof(SpectrumConfigurationDraft.SerialPortName));
             AddFields(SerialFields, EditConfig, nameof(ConfigSpectrum.BaudRate));
             AddFields(CalibrationFileFields, EditConfig, nameof(ConfigSpectrum.WavelengthFile), nameof(ConfigSpectrum.MaguideFile));
-            AddGroup(CalibrationFields, Properties.Resources.SpectrumDarkSettings, EditConfig.SelfAdaptionInitDark);
             AddGroup(CalibrationFields, Properties.Resources.EmissionSP100Set, EditConfig.SetEmissionSP100Config);
             AddFields(AcquisitionFields, EditConfig, nameof(ConfigSpectrum.Saturation), nameof(ConfigSpectrum.MaxIntegralTime),
                 nameof(ConfigSpectrum.BeginIntegralTime), nameof(ConfigSpectrum.AutoTestTime));
-            AddGroup(AcquisitionFields, Properties.Resources.SpectrumAcquisitionSettings, EditConfig.GetDataConfig);
+            var acquisition = EditConfig.GetDataConfig;
+            var smoothing = AddField(AcquisitionFields, acquisition, nameof(GetDataConfig.SmoothingMethod));
+            smoothing.SetBinding(VisibilityProperty, new Binding(nameof(DisplaySpectrumConfig.UseLocalSpectrum))
+            {
+                Source = Draft.DisplayConfig, Converter = PropertyEditorHelper.Bool2VisibilityConverter
+            });
+            AddFields(AcquisitionFields, acquisition, nameof(GetDataConfig.FilterBW), nameof(GetDataConfig.SetWL1), nameof(GetDataConfig.SetWL2),
+                nameof(GetDataConfig.IsSyncFrequencyEnabled), nameof(GetDataConfig.Syncfreq), nameof(GetDataConfig.SyncfreqFactor));
             AddFields(ShutterFields, EditConfig, nameof(ConfigSpectrum.IsShutterEnable));
             AddFields(ShutterModeFields, EditConfig.ShutterCfg, nameof(ShutterConfig.UseFilterWheel));
             AddFields(ShutterWheelFields, EditConfig.ShutterCfg, nameof(ShutterConfig.FilterWheelDeviceCode),
                 nameof(ShutterConfig.MeasurementPort), nameof(ShutterConfig.DarkPort));
-            AddFields(ReverseShutterFields, Draft.DisplayConfig, nameof(DisplaySpectrumConfig.ReverseLocalShutter));
             AddFields(ShutterConnectionFields, EditConfig.ShutterCfg, nameof(ShutterConfig.Addr), nameof(ShutterConfig.BaudRate));
             AddFields(ServiceShutterCommandFields, EditConfig.ShutterCfg, nameof(ShutterConfig.OpenCmd), nameof(ShutterConfig.CloseCmd));
             AddFields(ShutterDelayFields, EditConfig.ShutterCfg, nameof(ShutterConfig.DelayTime));

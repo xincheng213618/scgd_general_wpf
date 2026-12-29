@@ -58,8 +58,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         public bool LocalAutoConnect { get => _localAutoConnect; set => SetProperty(ref _localAutoConnect, value); }
         private bool _localAutoConnect;
 
-        [DisplayName("SpectrumReverseLocalShutter")]
-        [Description("对调本地串口快门的遮光和通光动作。确认方向后请重新校零。")]
+        // Older installations may have reversed the serial shutter. Keep that direction on upgrade.
+        [Browsable(false)]
         public bool ReverseLocalShutter { get => _reverseLocalShutter; set { _reverseLocalShutter = value; OnPropertyChanged(); } }
         private bool _reverseLocalShutter;
 
@@ -92,6 +92,10 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         [DisplayName("SpectrumUseShutter")]
         public bool IsShutter { get => _IsShutter; set { if (value) IsAutoDark = false; _IsShutter = value; OnPropertyChanged(); } }
         private bool _IsShutter;
+
+        // Per-device inputs for the next InitAutoDark command, independent of the shared device configuration.
+        [Browsable(false)]
+        public SelfAdaptionInitDark SelfAdaptionInitDark { get; } = new();
 
 
         [DisplayName("SpectrumIntegrationTime")]
@@ -284,35 +288,27 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
         public ObservableCollection<TemplateModel<SpectrumResourceParam>> SpectrumResourceParams { get; set; } = new ObservableCollection<TemplateModel<SpectrumResourceParam>>();
 
-        [CommandDisplay("PhysicalSpectrumManager", Order = -1, CategoryOrder = 0)]
-        [Category("DeviceConnection")]
-        [Description("SpectrumManagerHint")]
+        [Browsable(false)]
         public RelayCommand OpenPhysicalSpectrumManagerCommand { get; set; }
 
         [Browsable(false)]
         public RelayCommand RefreshDeviceIdCommand { get; set; }
 
-        [CommandDisplay("SpectrumDriverTool", Order = 3, CategoryOrder = 0)]
-        [Category("DeviceConnection")]
+        [CommandDisplay("SpectrumDriverTool", Order = 3, CategoryOrder = 4)]
+        [Category("MaintenanceDiagnostics")]
         [Description("SpectrumDriverToolHint")]
         public RelayCommand OpenSpectrumDriverToolCommand { get; set; }
 
         [Browsable(false)]
         public RelayCommand UploadLincenseCommand { get; set; }
 
-        [CommandDisplay("AdaptiveZeroCalibration", Order = 3, CategoryOrder = 1)]
-        [Category("CalibrationCorrection")]
-        [Description("SpectrumDarkHint")]
+        [Browsable(false)]
         public RelayCommand SelfAdaptionInitDarkCommand { get; set; }
 
-        [CommandDisplay("ApaptivezeroCaliSet", Order = 4, CategoryOrder = 1)]
-        [Category("CalibrationCorrection")]
-        [Description("SpectrumDarkSettingsHint")]
+        [Browsable(false)]
         public RelayCommand SelfAdaptionInitDarkSettingCommand { get; set; }
 
-        [CommandDisplay("EmissionSP100Set", Order = 5, CategoryOrder = 1)]
-        [Category("CalibrationCorrection")]
-        [Description("SpectrumSp100Hint")]
+        [Browsable(false)]
         public RelayCommand EmissionSP100SettingCommand { get; set; }
 
         public event Action SelfAdaptionInitDarkStarted;
@@ -328,9 +324,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         [Description("SpectrumCalibrationGroupHint")]
         public RelayCommand OpenCalibrationGroupWindowCommand { get; set; }
 
-        [CommandDisplay("ApplyCalibrationGroup", Order = 1, CategoryOrder = 1)]
-        [Category("CalibrationCorrection")]
-        [Description("SpectrumApplyGroupHint")]
+        [Browsable(false)]
         public RelayCommand ApplyCalibrationGroupCommand { get; set; }
 
         [CommandDisplay("SpectrumCorrection", Order = 2, CategoryOrder = 1)]
@@ -359,7 +353,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
                 var audit = new DeviceConfigurationAudit(DisplayConfig,
                     [nameof(DisplaySpectrumConfig.UseLocalSpectrum), nameof(DisplaySpectrumConfig.LocalAutoConnect), nameof(DisplaySpectrumConfig.IsLuminousFluxMode),
-                        nameof(DisplaySpectrumConfig.Divisor), nameof(DisplaySpectrumConfig.ReverseLocalShutter)]);
+                        nameof(DisplaySpectrumConfig.Divisor)]);
                 if (window.ShowDialog() == true && window.OpeningConfigurationTarget is { } target
                     && TryAdmitConfigurationEdit(target, window.Owner))
                 {
@@ -1510,14 +1504,23 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             };
         }
 
-        public void SelfAdaptionInitDarkSetting() => EditImmediateConfiguration(Config.SelfAdaptionInitDark);
+        public void SelfAdaptionInitDarkSetting()
+        {
+            var display = DisplayConfig;
+            var audit = new DeviceConfigurationAudit(display, [nameof(DisplaySpectrumConfig.SelfAdaptionInitDark)]);
+            var editor = new PropertyEditorWindow(display.SelfAdaptionInitDark, PropertyEditorEditMode.Transactional)
+            {
+                Owner = Application.Current.GetActiveWindow(),
+                WindowStartupLocation = WindowStartupLocation.CenterOwner
+            };
+            editor.Submitted += (_, _) => audit.SaveDisplaySettings(Code, ConfigService.Instance);
+            editor.ShowDialog();
+        }
 
-        public void EmissionSP100Setting() => EditImmediateConfiguration(Config.SetEmissionSP100Config);
-
-        private void EditImmediateConfiguration(object settings)
+        public void EmissionSP100Setting()
         {
             var target = CaptureConfigurationTarget();
-            new PropertyEditorWindow(settings, PropertyEditorEditMode.Immediate)
+            new PropertyEditorWindow(Config.SetEmissionSP100Config, PropertyEditorEditMode.Immediate)
             {
                 Owner = Application.Current.GetActiveWindow(),
                 WindowStartupLocation = WindowStartupLocation.CenterOwner

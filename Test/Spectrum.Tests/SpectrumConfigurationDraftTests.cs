@@ -9,6 +9,44 @@ namespace Spectrum.Tests;
 
 public sealed class SpectrumConfigurationDraftTests
 {
+    [Fact]
+    public void AdaptiveDarkInputsPersistPerWorkstationDeviceWithoutChangingSharedCalibration()
+    {
+        var shared = ServiceObjectBaseExtensions.TryDeserializeConfig<ConfigSpectrum>("""
+            {
+              "SelfAdaptionInitDark": { "StepCount": 9, "BeginIntegralTime": 80 },
+              "BeginIntegralTime": 27,
+              "ActiveCalibrationGroupName": "ND16",
+              "CalibrationGroups": [{ "GroupName": "ND16", "NDHoleIndex": 3 }],
+              "NDConfig": { "NDBindDeviceCode": "Wheel-A", "LocalNDRates": { "3": 16 } },
+              "SetEmissionSP100Config": { "dMeanThreshold": 57 }
+            }
+            """);
+        var local = new DisplayConfigManager();
+        var settings = local.GetDisplayConfig<DisplaySpectrumConfig>("SP-A").SelfAdaptionInitDark;
+        settings.BeginIntegralTime = 125;
+        settings.StepTime = 75;
+        settings.StepCount = 12;
+        settings.NumberOfAverage = 3;
+        var restored = new DisplayConfigManager { Object = (JObject)local.Object.DeepClone() };
+        var inputs = restored.GetDisplayConfig<DisplaySpectrumConfig>("SP-A").SelfAdaptionInitDark;
+        Assert.Equal((125f, 75, 12, 3), (inputs.BeginIntegralTime, inputs.StepTime, inputs.StepCount, inputs.NumberOfAverage));
+        var other = restored.GetDisplayConfig<DisplaySpectrumConfig>("SP-B").SelfAdaptionInitDark;
+        Assert.Equal((100f, 100, 50, 1), (other.BeginIntegralTime, other.StepTime, other.StepCount, other.NumberOfAverage));
+
+        var draft = new SpectrumConfigurationDraft(shared);
+        draft.Config.AutoTestTime = 250;
+        Assert.True(draft.TryApply(shared, out var error), error);
+        var saved = JObject.FromObject(shared);
+        Assert.Null(saved["SelfAdaptionInitDark"]);
+        Assert.Equal(27f, (float)saved["BeginIntegralTime"]!);
+        Assert.Equal(57d, (double)saved["SetEmissionSP100Config"]!["dMeanThreshold"]!);
+        Assert.Equal("ND16", (string?)saved["ActiveCalibrationGroupName"]);
+        Assert.Equal(3, (int)saved["CalibrationGroups"]![0]!["NDHoleIndex"]!);
+        Assert.Equal("Wheel-A", (string?)saved["NDConfig"]!["NDBindDeviceCode"]);
+        Assert.Equal(16, (int)saved["NDConfig"]!["LocalNDRates"]!["3"]!);
+    }
+
     [Theory]
     [InlineData("0", false, "")]
     [InlineData("256", true, "COM256")]
@@ -412,16 +450,15 @@ public sealed class SpectrumConfigurationDraftTests
     }
 
     [Fact]
-    public void LocalSerialShutterReverseRoundTripsOnlyInDisplaySettings()
+    public void SwitchingBackendsPreservesTheExistingLocalShutterDirectionAndServiceCommands()
     {
         var config = new ConfigSpectrum { IsShutterEnable = true };
         config.ShutterCfg.OpenCmd = "b";
         config.ShutterCfg.CloseCmd = "a";
         var originalConfig = JObject.FromObject(config);
-        var display = new DisplaySpectrumConfig { UseLocalSpectrum = true };
+        var display = JObject.Parse("""{"UseLocalSpectrum":true,"ReverseLocalShutter":true}""").ToObject<DisplaySpectrumConfig>()!;
         var draft = new SpectrumConfigurationDraft(config, display);
-        draft.DisplayConfig.ReverseLocalShutter = true;
-        Assert.False(display.ReverseLocalShutter);
+        draft.DisplayConfig.UseLocalSpectrum = false;
         Assert.True(draft.TryApply(config, out _, display));
         Assert.True(draft.DisplaySettingsChanged);
         Assert.False(draft.ServiceSettingsChanged);
@@ -432,10 +469,9 @@ public sealed class SpectrumConfigurationDraftTests
         var restored = JObject.FromObject(display).ToObject<DisplaySpectrumConfig>()!;
         Assert.True(restored.ReverseLocalShutter);
         var reopened = new SpectrumConfigurationDraft(config, restored);
-        Assert.True(reopened.DisplayConfig.ReverseLocalShutter);
-        reopened.DisplayConfig.ReverseLocalShutter = false;
+        reopened.DisplayConfig.UseLocalSpectrum = true;
         Assert.True(reopened.TryApply(config, out _, restored));
-        Assert.False(restored.ReverseLocalShutter);
+        Assert.True(restored.ReverseLocalShutter);
         Assert.False(reopened.ServiceSettingsChanged);
         Assert.True(JToken.DeepEquals(originalConfig, JObject.FromObject(config)));
     }

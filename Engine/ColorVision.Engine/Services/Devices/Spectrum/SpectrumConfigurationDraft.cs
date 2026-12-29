@@ -14,7 +14,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         internal const string InvalidFluxDivisorKey = "SpectrumEditorInvalidFluxDivisor";
         private static readonly JsonSerializerSettings CopySettings = new() { ObjectCreationHandling = ObjectCreationHandling.Replace };
         private JObject appliedServiceSettings;
-        private (bool UseLocal, bool LocalAutoConnect, bool FluxMode, double Divisor, bool ReverseLocalShutter) appliedDisplaySettings;
+        private (bool UseLocal, bool LocalAutoConnect, bool FluxMode, double Divisor) appliedDisplaySettings;
         public ConfigSpectrum Config { get; }
         public DisplaySpectrumConfig DisplayConfig { get; }
         internal bool ServiceSettingsChanged { get; private set; }
@@ -32,7 +32,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 DisplayConfig.LocalAutoConnect = displaySource.LocalAutoConnect;
                 DisplayConfig.IsLuminousFluxMode = displaySource.IsLuminousFluxMode;
                 DisplayConfig.Divisor = displaySource.Divisor;
-                DisplayConfig.ReverseLocalShutter = displaySource.ReverseLocalShutter;
             }
             IsSerialConnection = !string.IsNullOrWhiteSpace(Config.ComPort) && Config.ComPort.Trim() != "0";
             SerialPortName = IsSerialConnection ? Config.ComPortView : string.Empty;
@@ -40,8 +39,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             appliedDisplaySettings = GetDisplaySettings();
         }
 
-        private (bool UseLocal, bool LocalAutoConnect, bool FluxMode, double Divisor, bool ReverseLocalShutter) GetDisplaySettings()
-            => (DisplayConfig.UseLocalSpectrum, DisplayConfig.LocalAutoConnect, DisplayConfig.IsLuminousFluxMode, DisplayConfig.Divisor, DisplayConfig.ReverseLocalShutter);
+        private (bool UseLocal, bool LocalAutoConnect, bool FluxMode, double Divisor) GetDisplaySettings()
+            => (DisplayConfig.UseLocalSpectrum, DisplayConfig.LocalAutoConnect, DisplayConfig.IsLuminousFluxMode, DisplayConfig.Divisor);
 
         public bool IsSerialConnection { get => isSerialConnection; set { isSerialConnection = value; OnPropertyChanged(); } }
         private bool isSerialConnection;
@@ -147,12 +146,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                     && displayTarget.UseLocalSpectrum != DisplayConfig.UseLocalSpectrum)
                 {
                     displayTarget.UseLocalSpectrum = DisplayConfig.UseLocalSpectrum;
-                    DisplaySettingsChanged = true;
-                }
-                if (appliedDisplaySettings.ReverseLocalShutter != DisplayConfig.ReverseLocalShutter
-                    && displayTarget.ReverseLocalShutter != DisplayConfig.ReverseLocalShutter)
-                {
-                    displayTarget.ReverseLocalShutter = DisplayConfig.ReverseLocalShutter;
                     DisplaySettingsChanged = true;
                 }
                 appliedDisplaySettings = GetDisplaySettings();

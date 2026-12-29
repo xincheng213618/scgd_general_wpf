@@ -30,10 +30,10 @@ internal sealed class LocalAdaptiveDarkRun(float start, int stepTime, int stepCo
 #endif
 
     private readonly object sync = new();
-    private readonly int total = stepCount + 1;
-    private readonly double firstMs = start;
-    private readonly int stepMs = stepTime;
-    private readonly int average = numberOfAverage;
+    internal float BeginIntegralTime { get; } = start;
+    internal int StepTime { get; } = stepTime;
+    internal int StepCount { get; } = stepCount;
+    internal int NumberOfAverage { get; } = numberOfAverage;
     private float integrationTimeMs = start;
     private AdaptiveDarkStage stage;
     private TaskCompletionSource? resume;
@@ -115,7 +115,7 @@ internal sealed class LocalAdaptiveDarkRun(float start, int stepTime, int stepCo
         lock (sync) stage = AdaptiveDarkStage.Saving;
     }
 
-    private double ExposureMs(int count) => count * (firstMs + (count - 1) * 0.5 * stepMs) * average;
+    private double ExposureMs(int count) => count * (BeginIntegralTime + (count - 1) * 0.5 * StepTime) * NumberOfAverage;
 
     internal AdaptiveDarkProgress GetProgress()
     {
@@ -125,8 +125,9 @@ internal sealed class LocalAdaptiveDarkRun(float start, int stepTime, int stepCo
             double elapsed = sampleStarted == 0 ? 0 : Stopwatch.GetElapsedTime(sampleStarted).TotalMilliseconds;
             double nominal = ExposureMs(completed);
             double overhead = completed == 0 ? 0 : Math.Max(0, (measuredMs - nominal) / completed);
+            int total = StepCount + 1;
             double duration = ExposureMs(total) + total * overhead;
-            double current = sampleStarted == 0 ? 0 : (double)integrationTimeMs * average + overhead;
+            double current = sampleStarted == 0 ? 0 : (double)integrationTimeMs * NumberOfAverage + overhead;
             double remaining = duration - nominal - completed * overhead;
             if (stage is AdaptiveDarkStage.Restoring or AdaptiveDarkStage.Saving) remaining = 0;
             else if (stopRequested) remaining = current;

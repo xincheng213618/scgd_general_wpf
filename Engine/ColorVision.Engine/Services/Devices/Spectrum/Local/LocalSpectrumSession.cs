@@ -637,26 +637,18 @@ internal sealed class LocalSpectrumSession : IDisposable
         }
     }
 
-    public void InitAutoDark(ConfigSpectrum c, LocalSpectrumOpticalScope? opticalScope = null, CancellationToken cancellationToken = default,
-        LocalAdaptiveDarkRun? run = null)
+    public void InitAutoDark(ConfigSpectrum c, LocalAdaptiveDarkRun run, LocalSpectrumOpticalScope? opticalScope = null,
+        CancellationToken cancellationToken = default)
     {
         lock (gate)
         {
             cancellationToken.ThrowIfCancellationRequested();
             EnsureOpen(c);
-            var configured = c.SelfAdaptionInitDark;
-            var settings = new SelfAdaptionInitDark
-            {
-                BeginIntegralTime = configured.BeginIntegralTime,
-                StepTime = configured.StepTime,
-                StepCount = configured.StepCount,
-                NumberOfAverage = configured.NumberOfAverage,
-            };
-            if (settings.StepCount < 1) throw new InvalidOperationException("自适应校零步数至少为 1。");
-            if (settings.StepTime < 1) throw new InvalidOperationException("自适应校零积分间隔至少为 1 ms。");
-            if (settings.NumberOfAverage < 1) throw new InvalidOperationException("自适应校零平均次数至少为 1。");
-            SpectrumSyncTiming.ValidateIntegralTime(settings.BeginIntegralTime);
-            float lastTime = settings.BeginIntegralTime + (long)settings.StepCount * settings.StepTime;
+            if (run.StepCount < 1) throw new InvalidOperationException("自适应校零步数至少为 1。");
+            if (run.StepTime < 1) throw new InvalidOperationException("自适应校零积分间隔至少为 1 ms。");
+            if (run.NumberOfAverage < 1) throw new InvalidOperationException("自适应校零平均次数至少为 1。");
+            SpectrumSyncTiming.ValidateIntegralTime(run.BeginIntegralTime);
+            float lastTime = run.BeginIntegralTime + (long)run.StepCount * run.StepTime;
             SpectrumSyncTiming.ValidateIntegralTime(lastTime);
 
             opticalScope?.EnsureCurrent();
@@ -666,15 +658,15 @@ internal sealed class LocalSpectrumSession : IDisposable
             SpectrumAdaptiveDarkTable? newTable = null;
             WithDarkPath(c, ndOperation, () =>
             {
-                int code = SpectrumAdaptiveDarkTable.CaptureUntilStopped(settings.BeginIntegralTime, settings.StepTime, settings.StepCount,
-                    settings.NumberOfAverage, CaptureStep, out newTable, cancellationToken,
-                    (count, time) => run?.BeginSample(count, time, cancellationToken) ?? true);
+                int code = SpectrumAdaptiveDarkTable.CaptureUntilStopped(run.BeginIntegralTime, run.StepTime, run.StepCount,
+                    run.NumberOfAverage, CaptureStep, out newTable, cancellationToken,
+                    (count, time) => run.BeginSample(count, time, cancellationToken));
                 Check(code, "自适应校零");
-                run?.BeginRestoring();
+                run.BeginRestoring();
             }, opticalScope);
             cancellationToken.ThrowIfCancellationRequested();
             opticalScope?.EnsureCurrent();
-            run?.BeginSaving();
+            run.BeginSaving();
             try
             {
                 // A deliberate stop replaces the previous run, even if stopped before its first exposure.

@@ -338,10 +338,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Configs
         private ShutterConfig _ShutterCfg = new ShutterConfig();
 
         [Category("SpectrumCalibrationCorrection")]
-        [DisplayName("SpectrumDarkSettings")]
-        public SelfAdaptionInitDark SelfAdaptionInitDark { get; set; } = new SelfAdaptionInitDark();
-
-        [Category("SpectrumCalibrationCorrection")]
         [DisplayName("EmissionSP100Set")]
         public SetEmissionSP100Config SetEmissionSP100Config { get; set; } = new SetEmissionSP100Config();
 
@@ -372,12 +368,12 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Configs
         public bool IsSyncFrequencyEnabled { get => _IsSyncFrequencyEnabled; set { _IsSyncFrequencyEnabled = value; OnPropertyChanged(); } }
         private bool _IsSyncFrequencyEnabled;
 
-        [DisplayName("Syncfreq")]
+        [DisplayName("Syncfreq"), PropertyVisibility(nameof(IsSyncFrequencyEnabled))]
         [Category("SpectrumAcquisitionDisplay")]
         public double Syncfreq { get => _Syncfreq; set { _Syncfreq = value; OnPropertyChanged(); } }
         private double _Syncfreq = 1000;
 
-        [DisplayName("SyncfreqFactor")]
+        [DisplayName("SyncfreqFactor"), PropertyVisibility(nameof(IsSyncFrequencyEnabled))]
         [Category("SpectrumAcquisitionDisplay")]
         public int SyncfreqFactor { get => _SyncfreqFactor; set { _SyncfreqFactor = value; OnPropertyChanged(); } }
         private int _SyncfreqFactor = 10;

@@ -69,7 +69,7 @@ related: ["engine.index","platform.runtime","operations.device-configuration","e
 
 关闭窗口时比较打开时与当前资源树的设备和终端配置、实例身份和顺序，检测到配置变化才重新生成主显示区。各配置编辑器独立提交。显示更新失败时保留窗口并显示错误。
 
-设备卡片和右键菜单的 `PropertyCommand` 按属性页的可见命令判断入口。除标题旁的 `DeleteCommand` 外，仅剩 `EditCommand` 且可执行时直接编辑，否则打开自适应大小的 `DevicePropertyWindow`。它与 `WindowService` 共用 `DeviceDetails.xaml` 的删除按钮和操作卡片样式，**修改配置** 位于操作区。切换设备只刷新详情。物理光谱仪管理、应用当前分组、搜索光谱仪、自适应校零及其设置、SP100 暗电流设置仅在独立属性窗口显示对应卡片。
+设备卡片和右键菜单的 `PropertyCommand` 按属性页的可见命令判断入口。除标题旁的 `DeleteCommand` 外，仅剩 `EditCommand` 且可执行时直接编辑，否则打开自适应大小的 `DevicePropertyWindow`。它与 `WindowService` 共用 `DeviceDetails.xaml` 的删除按钮和操作卡片样式，**修改配置** 位于操作区。切换设备只刷新详情。光谱仪属性页只显示修改配置、搜索光谱仪、光谱仪日志和光谱仪驱动工具，其他入口见[光谱仪设备](./spectrum-device.md)。
 
 滤色轮和光谱仪的主界面设备卡片在连接/状态行提供与 SMU 相同的配置齿轮。展开的卡片在未连接、离线或未授权时仍显示入口，点击直接执行该设备的 `EditCommand`，进入原有配置窗口；可执行性仍由原命令的管理员权限判断控制，确认后的保存沿用原设备逻辑。滤色轮服务模式的 SN 可选择相机或光谱仪许可证，“编辑”进入共用许可证管理；服务仍需能查询并验证所选 SN 的有效许可证，本地独立连接不使用此授权。
 

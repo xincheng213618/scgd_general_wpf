@@ -1,3 +1,4 @@
+using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Themes;
 using ColorVision.UI;
 using System;
@@ -16,7 +17,10 @@ namespace ColorVision.Engine.Services
             DeviceCode.Text = device.Code ?? string.Empty;
             DeviceCode.Visibility = string.IsNullOrWhiteSpace(device.Code) ? Visibility.Collapsed : Visibility.Visible;
             DeviceActions.Content = device;
-            PropertyEditorHelper.ConfigureCommandCards(DeviceContent, (Style)FindResource("DeviceActionCard"), nameof(ServiceObjectBase.DeleteCommand));
+            string[] excluded = device is DeviceSpectrum
+                ? [nameof(ServiceObjectBase.DeleteCommand), nameof(DeviceSpectrum.OpenCalibrationGroupWindowCommand), nameof(DeviceSpectrum.OpenSpectrumCorrectionCommand)]
+                : [nameof(ServiceObjectBase.DeleteCommand)];
+            PropertyEditorHelper.ConfigureCommandCards(DeviceContent, (Style)FindResource("DeviceActionCard"), excluded);
             DeviceContent.Content = device.GetDeviceInfo();
             this.ApplyCaption();
         }

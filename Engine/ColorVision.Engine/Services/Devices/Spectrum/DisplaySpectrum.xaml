@@ -168,7 +168,8 @@
                                     </Grid>
                                 </Button>
                                 <Button Grid.Column="1" Margin="5,0,5,0" HorizontalAlignment="Left" Style="{DynamicResource CV.Button.SettingsIcon}"
-                                        ContentTemplate="{x:Null}" Command="{Binding SelfAdaptionInitDarkSettingCommand}" ToolTip="{x:Static properties:Resources.AdaptiveZeroCalibration}">
+                                        ContentTemplate="{x:Null}" Command="{Binding SelfAdaptionInitDarkSettingCommand}" ToolTip="{x:Static properties:Resources.SpectrumDarkSettings}"
+                                        AutomationProperties.Name="{x:Static properties:Resources.SpectrumDarkSettings}">
                                     <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}"/>
                                 </Button>
                                 <Button Margin="2" Command="{Binding ManageDarkTableCommand}" Content="{display:EngineLang Key='暗表管理'}"
