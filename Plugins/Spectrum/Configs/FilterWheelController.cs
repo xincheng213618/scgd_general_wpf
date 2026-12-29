@@ -44,10 +44,21 @@ namespace Spectrum.Configs
 
         public string StatusText => IsConnected ? LocalizedText.Get("已连接 (Connected)") : LocalizedText.Get("未连接 (Disconnected)");
 
+        private string? automaticOpenFailure;
+        internal string? AutomaticOpenError => !IsConnected && Device?.CalibrationGroupConfig.IgnoreWheelOpenFailure != true ? automaticOpenFailure : null;
+        internal void RefreshOpenError() => OnPropertyChanged(nameof(LastErrorMessage));
+
+        internal void ClearAutomaticOpenFailure()
+        {
+            if (automaticOpenFailure == null) return;
+            automaticOpenFailure = null;
+            RefreshOpenError();
+        }
+
         public string LastErrorMessage
         {
-            get => _lastErrorMessage;
-            private set { _lastErrorMessage = value; OnPropertyChanged(); }
+            get => AutomaticOpenError ?? _lastErrorMessage;
+            private set { automaticOpenFailure = null; _lastErrorMessage = value; OnPropertyChanged(); }
         }
         private string _lastErrorMessage = string.Empty;
 
@@ -138,7 +149,7 @@ namespace Spectrum.Configs
         private bool TryGetTarget(object? parameter, out int position) =>
             int.TryParse(parameter?.ToString(), out position) && Config.IsMappedPosition(position) && position != CurrentPosition;
 
-        private bool ConnectCore(OpticalPort port)
+        private bool ConnectCore(OpticalPort port, bool automatic = false)
         {
             try
             {
@@ -158,9 +169,13 @@ namespace Spectrum.Configs
             }
             catch (Exception ex)
             {
-                LastErrorMessage = $"打开滤色轮串口失败: {ex.Message}";
-                log.Error(LastErrorMessage, ex);
+                string message = $"打开滤色轮串口失败: {ex.Message}";
+                log.Error(message, ex);
                 IsConnected = false;
+                // Only the window's automatic open is optional. Position and motion errors stay visible.
+                automaticOpenFailure = automatic ? message : null;
+                _lastErrorMessage = automatic ? string.Empty : message;
+                RefreshOpenError();
                 SerialPort? serialPort = _serialPort;
                 _serialPort = null;
                 try
@@ -221,9 +236,9 @@ namespace Spectrum.Configs
 
         public bool Disconnect() => RunSerialized(DisconnectCore);
 
-        internal async Task<bool> ConnectAsync(OpticalPort port)
+        internal async Task<bool> ConnectAsync(OpticalPort port, bool automatic = false)
         {
-            bool connected = await RunSerializedAsync(() => Task.Run(() => IsConnected || ConnectCore(port)));
+            bool connected = await RunSerializedAsync(() => Task.Run(() => IsConnected || ConnectCore(port, automatic)));
             if (connected)
                 await QueryPositionAsync();
             return connected;

@@ -7,6 +7,63 @@ namespace Spectrum.Tests;
 public sealed class SpectrumAdaptiveDarkStoreTests
 {
     [Fact]
+    public void OnlyManualShotsMaySkipAnUnavailableDarkOutsideTheTable()
+    {
+        var session = new SpectrumMeasurementSession();
+        var table = CaptureTable(2);
+        var shot = session.ResolveAdaptiveDark(table, 5, 1, 2, null, requireAdaptive: false, singleMeasurement: true);
+        Assert.Equal("None", shot.Dark!.Source);
+        Assert.All(shot.Dark.Values, value => Assert.Equal(0, value));
+        Assert.Null(session.ResolveAdaptiveDark(table, 5, 1, 2, null, false, false).Dark);
+        Assert.Null(session.ResolveAdaptiveDark(table, 5, 1, 2, null, true, true).Dark);
+        Assert.Null(session.ResolveAdaptiveDark(table, 15, 1, 3, null, false, true).Dark);
+        session.MeasuredDarkLoadFailed = true;
+        Assert.Null(session.ResolveAdaptiveDark(table, 5, 1, 2, null, false, true).Dark);
+        session.MeasuredDarkLoadFailed = false;
+        session.MeasuredDark = new([4, 5], 2, "Zero", 30, 1);
+        Assert.Same(session.MeasuredDark, session.ResolveAdaptiveDark(table, 5, 1, 2, null, false, true).Dark);
+        Assert.Equal(17f, session.ResolveAdaptiveDark(table, 15, 1, 2, null, false, true).Dark!.Values[0]);
+        var automatic = new SpectrumSamples([6, 7], 2, "Automatic", 5, 1);
+        Assert.Same(automatic, session.ResolveAdaptiveDark(table, 5, 1, 2, automatic, false, true).Dark);
+    }
+
+    [Fact]
+    public void StoppedStandaloneRunReplacesOldStepsAndKeepsMeasuredDark()
+    {
+        using var files = new StoreFiles();
+        var store = files.Open();
+        const string serial = "standalone-device";
+        var session = new SpectrumMeasurementSession { MeasuredDark = new([3, 4], 2, "Zero", 5, 1) };
+        store.SaveMeasured(serial, new(0, 5, 1, session.MeasuredDark.Values));
+        session.ReplaceAdaptiveDark(serial, CaptureTable(2), store, default);
+        var run = new Measurement.LocalAdaptiveDarkRun(7, 5, 2, 1);
+        int result = SpectrumAdaptiveDarkTable.CaptureUntilStopped(7, 5, 2, 1,
+            (float time, int _, float[] samples, out int count) =>
+            {
+                run.RequestStop();
+                samples[0] = time;
+                samples[1] = -time;
+                count = 2;
+                return 1;
+            }, out var partial, default, (completed, time) => run.BeginSample(completed, time, default));
+        Assert.Equal(1, result);
+        run.BeginRestoring();
+        Assert.Equal(1, run.GetProgress().Completed);
+        run.BeginSaving();
+        session.ReplaceAdaptiveDark(serial, partial, store, default);
+        Assert.Equal(7, Assert.Single(files.Open().Load(serial)!.GetRows()).IntegrationTimeMs);
+        Assert.Equal(7, Assert.Single(session.GetDarkTable(serial).Table!.GetRows()).IntegrationTimeMs);
+        using (File.Open(files.StoredPath(serial), FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.ThrowsAny<IOException>(() => session.ReplaceAdaptiveDark(serial, null, store, default));
+        Assert.Same(partial, session.AdaptiveDarkTable);
+        session.ReplaceAdaptiveDark(serial, null, store, default);
+        Assert.Null(files.Open().Load(serial));
+        Assert.Null(session.AdaptiveDarkTable);
+        Assert.Equal([3f, 4f], files.Open().LoadMeasured(serial)!.Samples.ToArray());
+        Assert.Equal([3f, 4f], session.MeasuredDark.Values);
+    }
+
+    [Fact]
     public void PluginDarkTableUsesMeasuredSamplesAndClearsBothSourcesOnlyAfterSaving()
     {
         using var files = new StoreFiles();

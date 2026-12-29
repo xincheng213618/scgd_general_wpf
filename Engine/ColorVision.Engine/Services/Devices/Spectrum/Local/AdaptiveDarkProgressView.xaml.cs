@@ -2,6 +2,14 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+#if SPECTRUM_APP
+using global::Spectrum.Measurement;
+using AdaptiveDarkOwner = global::Spectrum.SpectrometerManager;
+using LocalizedText = global::Spectrum.DisplayText;
+#else
+using AdaptiveDarkOwner = ColorVision.Engine.Services.Devices.Spectrum.DeviceSpectrum;
+using LocalizedText = ColorVision.Engine.EngineLocalization;
+#endif
 
 namespace ColorVision.Engine.Services.Devices.Spectrum.Local;
 
@@ -22,16 +30,16 @@ public partial class AdaptiveDarkProgressView : UserControl
 
     private void Pause_Click(object sender, RoutedEventArgs e)
     {
-        (DataContext as DeviceSpectrum)?.AdaptiveDarkRun?.TogglePause();
+        (DataContext as AdaptiveDarkOwner)?.AdaptiveDarkRun?.TogglePause();
         Refresh();
     }
 
     private void Refresh()
     {
-        if (DataContext is not DeviceSpectrum { AdaptiveDarkRun: { } run }) return;
+        if (DataContext is not AdaptiveDarkOwner { AdaptiveDarkRun: { } run }) return;
         var p = run.GetProgress();
         if (p.Total <= 0) return;
-        PauseButton.Content = EngineLocalization.Get(p.PauseRequested ? "SpectrumAdaptiveDark_Resume" : "SpectrumAdaptiveDark_Pause");
+        PauseButton.Content = LocalizedText.Get(p.PauseRequested ? "SpectrumAdaptiveDark_Resume" : "SpectrumAdaptiveDark_Pause");
         PauseButton.IsEnabled = p.CanPause;
         Progress.Maximum = p.Total;
         Progress.Value = p.Completed;
@@ -39,17 +47,17 @@ public partial class AdaptiveDarkProgressView : UserControl
         PercentText.Text = $"{percent}%";
         StageText.Text = p.Stage switch
         {
-            AdaptiveDarkStage.Restoring => EngineLocalization.Get("正在恢复光路…"),
-            AdaptiveDarkStage.Saving => EngineLocalization.Get("正在保存暗表…"),
-            _ when p.StopRequested => EngineLocalization.Get("正在停止自适应校零…"),
-            _ when p.IsPaused => EngineLocalization.Format($"已暂停 · 已完成 {p.Completed}/{p.Total} 档"),
-            _ when p.PauseRequested => EngineLocalization.Get("本档完成后暂停…"),
-            AdaptiveDarkStage.Preparing => EngineLocalization.Format($"准备校零 · 共 {p.Total} 档"),
-            _ => EngineLocalization.Format($"第 {p.Completed + 1}/{p.Total} 档 · {p.IntegrationTimeMs} ms")
+            AdaptiveDarkStage.Restoring => LocalizedText.Get("正在恢复光路…"),
+            AdaptiveDarkStage.Saving => LocalizedText.Get("正在保存暗表…"),
+            _ when p.StopRequested => LocalizedText.Get("正在停止自适应校零…"),
+            _ when p.IsPaused => LocalizedText.Format($"已暂停 · 已完成 {p.Completed}/{p.Total} 档"),
+            _ when p.PauseRequested => LocalizedText.Get("本档完成后暂停…"),
+            AdaptiveDarkStage.Preparing => LocalizedText.Format($"准备校零 · 共 {p.Total} 档"),
+            _ => LocalizedText.Format($"第 {p.Completed + 1}/{p.Total} 档 · {p.IntegrationTimeMs} ms")
         };
         TimeText.Text = p.StopRequested || p.Stage is AdaptiveDarkStage.Restoring or AdaptiveDarkStage.Saving
-            ? EngineLocalization.Format($"已完成 {p.Completed}/{p.Total} 档")
-            : EngineLocalization.Format($"预计剩余 {Duration(p.RemainingMs)} · 共约 {Duration(p.EstimatedTotalMs)}");
+            ? LocalizedText.Format($"已完成 {p.Completed}/{p.Total} 档")
+            : LocalizedText.Format($"预计剩余 {Duration(p.RemainingMs)} · 共约 {Duration(p.EstimatedTotalMs)}");
     }
 
     private static string Duration(double milliseconds)

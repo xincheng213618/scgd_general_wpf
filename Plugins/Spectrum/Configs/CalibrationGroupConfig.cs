@@ -50,12 +50,15 @@ namespace Spectrum.Configs
         public string ActiveGroupName { get => _ActiveGroupName; set { _ActiveGroupName = value; OnPropertyChanged(); } }
         private string _ActiveGroupName = "Default";
 
+        [DefaultValue(true), JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public bool IgnoreWheelOpenFailure { get; set; } = true;
+
         [JsonIgnore]
         public CalibrationGroup? ActiveGroup => Groups.FirstOrDefault(g => g.GroupName == ActiveGroupName);
 
         public CalibrationGroupConfig Clone()
         {
-            CalibrationGroupConfig clone = new() { ActiveGroupName = ActiveGroupName };
+            CalibrationGroupConfig clone = new() { ActiveGroupName = ActiveGroupName, IgnoreWheelOpenFailure = IgnoreWheelOpenFailure };
             foreach (CalibrationGroup group in Groups)
             {
                 clone.Groups.Add(new CalibrationGroup

@@ -1,10 +1,14 @@
-using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using System;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 
+#if SPECTRUM_APP
+namespace Spectrum.Measurement;
+#else
+using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 namespace ColorVision.Engine.Services.Devices.Spectrum.Local;
+#endif
 
 internal enum AdaptiveDarkStage { Preparing, Sampling, Paused, Restoring, Saving }
 
@@ -18,14 +22,19 @@ internal readonly record struct AdaptiveDarkProgress(
 }
 
 // Pause and stop between exposures. Interrupting a native exposure can leave the USB device busy.
-internal sealed class LocalAdaptiveDarkRun(SelfAdaptionInitDark settings)
+internal sealed class LocalAdaptiveDarkRun(float start, int stepTime, int stepCount, int numberOfAverage)
 {
+#if !SPECTRUM_APP
+    internal LocalAdaptiveDarkRun(SelfAdaptionInitDark settings)
+        : this(settings.BeginIntegralTime, settings.StepTime, settings.StepCount, settings.NumberOfAverage) { }
+#endif
+
     private readonly object sync = new();
-    private readonly int total = settings.StepCount + 1;
-    private readonly double firstMs = settings.BeginIntegralTime;
-    private readonly int stepMs = settings.StepTime;
-    private readonly int average = settings.NumberOfAverage;
-    private float integrationTimeMs = settings.BeginIntegralTime;
+    private readonly int total = stepCount + 1;
+    private readonly double firstMs = start;
+    private readonly int stepMs = stepTime;
+    private readonly int average = numberOfAverage;
+    private float integrationTimeMs = start;
     private AdaptiveDarkStage stage;
     private TaskCompletionSource? resume;
     private bool stopRequested;

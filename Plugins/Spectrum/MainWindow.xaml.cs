@@ -564,7 +564,11 @@ namespace Spectrum
                     Foreground = System.Windows.Media.Brushes.White
                 };
                 executeButton.SetResourceReference(Control.BackgroundProperty, "WarningBrush");
-                executeButton.Click += (_, _) => Manager.AutodarkParam.ExecuteAdaptiveAutoDark?.Invoke();
+                executeButton.Click += (_, _) =>
+                {
+                    window.Close();
+                    Manager.AutodarkParam.ExecuteAdaptiveAutoDark?.Invoke();
+                };
                 if (window.Content is Panel panel)
                     panel.Children.Add(executeButton);
                 else if (window.Content is UIElement existingContent)
@@ -690,6 +694,9 @@ namespace Spectrum
 
                 if (shutterCheckTask is { } check)
                     await check;
+
+                if (adaptiveDarkTask is { } calibration)
+                    await calibration;
 
                 if (continuousMeasurementTask is { } measurementTask)
                 {
@@ -1083,6 +1090,7 @@ namespace Spectrum
 
         private CancellationTokenSource? continuousMeasurementCancellation;
         private Task? continuousMeasurementTask;
+        private Task? adaptiveDarkTask;
         private int continuousFailureCount;
 
         internal bool CanInstallUpdate(out string reason)
@@ -1233,7 +1241,7 @@ namespace Spectrum
             SetOperationButtonsEnabled(false);
             try
             {
-                SpectrumMeasurementResult result = await Manager.MeasureAsync();
+                SpectrumMeasurementResult result = await Manager.MeasureSingleFromWindowAsync();
                 if (!result.IsSuccess)
                     ShowMeasurementFailure(result);
                 else
@@ -1245,13 +1253,17 @@ namespace Spectrum
             }
         }
 
-        private void SetOperationButtonsEnabled(bool enabled)
+        private void SetOperationButtonsEnabled(bool enabled, bool adaptive = false)
         {
             void ApplyState()
             {
                 // Return control to the busy-state triggers when the local operation ends.
                 if (enabled) DarkCalibrationControls.ClearValue(IsEnabledProperty);
-                else DarkCalibrationControls.IsEnabled = false;
+                else DarkCalibrationControls.IsEnabled = adaptive;
+                SingleDarkButton.IsEnabled = ManageDarkButton.IsEnabled = !adaptive;
+                DarkOptions.IsEnabled = DarkWheelOptions.IsEnabled = !adaptive;
+                DisconnectSpectrometerButton.IsEnabled = !adaptive;
+                AdaptiveDarkLabel.Text = adaptive ? LocalizedText.Get("SpectrumAdaptiveDark_Stop") : SpectrumResources.自适应校零;
                 SingleMeasurementHost.IsEnabled = enabled;
                 button6.SetCurrentValue(IsEnabledProperty, enabled && Manager.IsCalibrationReady);
                 ButtonAutoInt.IsEnabled = enabled;
@@ -1265,20 +1277,34 @@ namespace Spectrum
 
         private async void Button4_Click_1(object sender, RoutedEventArgs e)
         {
+            if (Manager.AdaptiveDarkRun is { } active)
+            {
+                active.RequestStop();
+                return;
+            }
             if (!CanStartDarkCalibration()) return;
+            adaptiveDarkTask = RunAdaptiveDarkCalibrationAsync(windowLifetimeCancellation.Token);
+            await adaptiveDarkTask;
+        }
 
-            SetOperationButtonsEnabled(false);
+        private async Task RunAdaptiveDarkCalibrationAsync(CancellationToken token)
+        {
+            SetOperationButtonsEnabled(false, adaptive: true);
             try
             {
-                int result = await Manager.PerformAdaptiveDarkCalibrationAsync();
+                var (result, progress) = await Manager.CalibrateAdaptiveDarkAsync(token);
+                if (!IsWindowActive(token)) return;
                 if (result == SpectrometerManager.OperationBusy)
                 {
                     MessageBox.Show(SpectrumResources.OperationInProgressPleaseWait);
                 }
                 else if (result == 1)
                 {
-                    log.Info("自适应校零成功");
-                    MessageBox.Show(SpectrumResources.AdaptiveAutoDarkSuccess);
+                    string message = progress.StopRequested
+                        ? LocalizedText.Format($"已停止自适应校零，已保存 {progress.Completed}/{progress.Total} 档。")
+                        : LocalizedText.Format($"自适应校零完成，已保存 {progress.Completed} 档。");
+                    log.Info(message);
+                    MessageBox.Show(this, message);
                 }
                 else
                 {
@@ -1287,14 +1313,15 @@ namespace Spectrum
                     MessageBox.Show(string.Format(SpectrumResources.AdaptiveAutoDarkFailed, errorMessage));
                 }
             }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception ex)
             {
                 log.Error("自适应校零异常", ex);
-                MessageBox.Show(Application.Current.GetActiveWindow(), string.Format(SpectrumResources.AdaptiveAutoDarkFailed, ex.Message));
+                if (IsWindowActive(token)) MessageBox.Show(this, string.Format(SpectrumResources.AdaptiveAutoDarkFailed, ex.Message));
             }
             finally
             {
-                SetOperationButtonsEnabled(true);
+                if (IsWindowActive(token)) SetOperationButtonsEnabled(true);
             }
         }
 

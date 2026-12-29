@@ -24,6 +24,33 @@ public sealed class SpectrumCalibrationStateTests : IDisposable
     public void Dispose() => ConfigService.SetInstance(previous);
 
     [Fact]
+    public async Task OnlyAutomaticOpenFailuresFollowTheSavedDeviceOption()
+    {
+        var device = new SpectrometerManager { CalibrationGroupConfig = JsonConvert.DeserializeObject<CalibrationGroupConfig>("{}")! };
+        var wheel = device.FilterWheelController;
+        // Invalid baud rate fails before SerialPort.Open, without touching hardware.
+        var invalid = new OpticalPort("COM1", -1);
+        Assert.True(device.CalibrationGroupConfig.IgnoreWheelOpenFailure);
+        Assert.False(await wheel.ConnectAsync(invalid, automatic: true));
+        Assert.Null(wheel.AutomaticOpenError);
+        Assert.Empty(wheel.LastErrorMessage);
+
+        var draft = device.CalibrationGroupConfig.Clone();
+        draft.IgnoreWheelOpenFailure = false;
+        Assert.Empty(wheel.LastErrorMessage);
+        device.CalibrationGroupConfig = JsonConvert.DeserializeObject<CalibrationGroupConfig>(JsonConvert.SerializeObject(draft.Clone()))!;
+        Assert.NotEmpty(wheel.LastErrorMessage);
+        Assert.Equal(wheel.LastErrorMessage, wheel.AutomaticOpenError);
+        device.CalibrationGroupConfig = new();
+        Assert.Empty(wheel.LastErrorMessage);
+        Assert.False(await wheel.ConnectAsync(invalid));
+        Assert.NotEmpty(wheel.LastErrorMessage);
+        Assert.Null(wheel.AutomaticOpenError);
+        Assert.Equal(-1, await wheel.QueryPositionAsync());
+        Assert.NotEmpty(wheel.LastErrorMessage);
+    }
+
+    [Fact]
     public void TryCreateCalibrationSnapshot_ValidFilesCapturesNormalizedPathsAndHashes()
     {
         using var files = CalibrationFiles.Create();

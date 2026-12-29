@@ -32,6 +32,12 @@ namespace Spectrum.Calibration
 
             InitializeComponent();
             ColorVision.Themes.ThemeManagerExtensions.ApplyCaption(this);
+            IgnoreWheelOpenFailure.IsChecked = _workingConfig.IgnoreWheelOpenFailure;
+            IgnoreWheelOpenFailure.Click += (_, _) =>
+            {
+                _workingConfig.IgnoreWheelOpenFailure = IgnoreWheelOpenFailure.IsChecked == true;
+                MarkUnsaved();
+            };
             ComboBoxGroups.ItemsSource = _workingConfig.Groups;
             SelectGroup(_workingConfig.ActiveGroup ?? _workingConfig.Groups.FirstOrDefault());
             TextConfigPath.Text = string.IsNullOrEmpty(_serialNumber)

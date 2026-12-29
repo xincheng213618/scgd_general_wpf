@@ -128,7 +128,11 @@
 
                 <Border Grid.Column="2" Style="{StaticResource CalibrationCard}">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource CalibrationSectionTitle}" Text="{display:DisplayText Key='CalibrationGroup_NdAssociation'}" />
+                        <DockPanel Margin="0,0,0,12">
+                            <CheckBox x:Name="IgnoreWheelOpenFailure" DockPanel.Dock="Right" Margin="6,0,0,0" VerticalAlignment="Center"
+                                      Content="{display:DisplayText Key='忽略打开错误'}" ToolTip="{display:DisplayText Key='随光谱仪连接滤色轮失败时，单次测试沿用当前标定。'}" />
+                            <TextBlock Style="{StaticResource CalibrationSectionTitle}" Margin="0" Text="{display:DisplayText Key='CalibrationGroup_NdAssociation'}" TextWrapping="Wrap" />
+                        </DockPanel>
                         <TextBlock x:Name="WheelLabel" Style="{StaticResource CalibrationLabel}" Text="{x:Static properties:Resources.FilterWheel}" />
                         <ComboBox x:Name="ComboBoxFilterWheel" MinHeight="32" DisplayMemberPath="Value" SelectedValuePath="Key"
                                   SelectionChanged="ComboBoxFilterWheel_SelectionChanged" AutomationProperties.LabeledBy="{Binding ElementName=WheelLabel}" />

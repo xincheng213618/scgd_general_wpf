@@ -20,7 +20,7 @@ namespace Spectrum
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(SpectrumMeasurement));
 
-        internal static async Task<SpectrumMeasurementResult> RunAsync(SpectrometerManager device, CancellationToken cancellationToken)
+        internal static async Task<SpectrumMeasurementResult> RunAsync(SpectrometerManager device, CancellationToken cancellationToken, bool singleMeasurement = false)
         {
             Stopwatch totalStopwatch = Stopwatch.StartNew();
             SpectrumMeasurementProfile profile = new() { CreateTime = DateTime.Now, CaptureGeneration = ViewResultManager.DatabaseGeneration };
@@ -46,7 +46,7 @@ namespace Spectrum
                     return Task.Run(async () =>
                     {
                         operationStarted = true;
-                        var capture = await device.CaptureMeasurementCoreAsync(request, profile, token).ConfigureAwait(false);
+                        var capture = await device.CaptureMeasurementCoreAsync(request, profile, token, singleMeasurement).ConfigureAwait(false);
                         if (capture.SmuReading is { } actual)
                             config.ApplySmuReading(request.Electrical, actual.Voltage, actual.CurrentMA);
                         return capture;
