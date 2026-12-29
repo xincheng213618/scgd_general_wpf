@@ -1348,6 +1348,20 @@ def _parse_update_detail_filters() -> tuple[str, str, int, int]:
     return machine, component_type, page, page_size
 
 
+def _update_group_ids(machine: str) -> list[str] | None:
+    """Resolve a list link on the server. Exact ID queries elsewhere stay scoped to one source."""
+    from db.repositories.update_devices import list_update_devices
+    from services.update_history import is_update_device_id
+
+    if not request.args.get("groupBy"):
+        return None
+    if request.args["groupBy"] != "machineIp" or not is_update_device_id(machine.lower()):
+        raise ValueError("groupBy=machineIp requires a complete device ID")
+    result = list_update_devices(_get_ctx().cache.get_read_db, machine=machine, component_type="",
+                                 page=1, page_size=1, group_by_machine_ip=True)
+    return result["items"][0].get("deviceIds") if result["items"] else None
+
+
 @admin_api.get("/stats/update-history")
 def stats_update_history():
     """Return downloads, the device timeline or individual main app version records."""
@@ -1366,17 +1380,18 @@ def stats_update_history():
             raise ValueError("device history requires an exact update device ID")
         if view and component_type:
             raise ValueError("device history does not accept a component filter")
+        device_ids = _update_group_ids(machine)
     except ValueError as exc:
         return jsonify({"error": str(exc), "status": 400}), 400
     history = SqliteUpdateHistoryRepository(_get_ctx().get_db)
     if view == "versions":
         result = list_device_versions(
-            _get_ctx().cache.get_read_db, device_id=machine.lower(), page=page, page_size=page_size, before=before,
+            _get_ctx().cache.get_read_db, device_ids=device_ids or [machine.lower()], page=page, page_size=page_size, before=before,
         )
     elif view == "timeline":
-        result = history.query_timeline(machine.lower(), page, page_size, before=before)
+        result = history.query_timeline(device_ids or [machine.lower()], page, page_size, before=before)
     else:
-        result = history.query(machine, component_type, page, page_size, before=before)
+        result = history.query(machine, component_type, page, page_size, before=before, device_ids=device_ids)
     return jsonify(result), 200, {"Cache-Control": "no-store"}
 
 
@@ -1387,19 +1402,22 @@ def stats_update_requests():
 
     try:
         machine, component_type, page, page_size = _parse_update_detail_filters()
+        device_ids = _update_group_ids(machine)
     except ValueError as exc:
         return jsonify({"error": str(exc), "status": 400}), 400
     result = list_update_requests(
         _get_ctx().cache.get_read_db, machine=machine, component_type=component_type, page=page, page_size=page_size,
+        device_ids=device_ids,
     )
     return jsonify(result), 200, {"Cache-Control": "no-store"}
 
 
 @admin_api.get("/stats/update-devices")
 def stats_update_devices():
-    """Page device IDs, or explicitly requested legacy feedback name groups."""
+    """Page device IDs, machine/IP groups, or legacy feedback name groups."""
     from db.repositories.update_devices import list_update_devices
-    from services.feedback_admin import FeedbackDeviceDirectory, has_full_feedback_access
+    from services.feedback_admin import FeedbackDeviceDirectory, has_full_feedback_access, query_feedback
+    from services.update_history import is_update_device_id
 
     ctx = _get_ctx()
     try:
@@ -1408,8 +1426,13 @@ def stats_update_devices():
         if machine_match not in ("", "exact"):
             raise ValueError("machineMatch must be exact when provided")
         view = request.args.get("view", "")
-        if view not in ("", "legacy") or (view and (component_type or machine_match)):
-            raise ValueError("legacy view supports only a machine search and pagination")
+        if view not in ("", "legacy", "feedback") or (view and (component_type or machine_match)):
+            raise ValueError("feedback views support only a machine search and pagination")
+        group_by = request.args.get("groupBy", "")
+        if group_by not in ("", "machineIp") or (view == "legacy" and group_by):
+            raise ValueError("groupBy=machineIp is only supported for identified devices")
+        if view == "feedback" and (not group_by or not is_update_device_id(machine.lower())):
+            raise ValueError("feedback requires a grouped device ID")
     except ValueError as exc:
         return jsonify({"error": str(exc), "status": 400}), 400
     directory = None
@@ -1425,17 +1448,36 @@ def stats_update_devices():
         if directory is None:
             return jsonify({"error": "查看历史反馈需要全量反馈读取权限"}), 403
         return jsonify(directory.legacy_page(machine, page, page_size)), 200, {"Cache-Control": "no-store"}
+    if view == "feedback":
+        if directory is None:
+            return jsonify({"error": "查看设备反馈需要全量反馈读取权限"}), 403
+        try:
+            result = query_feedback(
+                ctx.storage_getter(), inventory_index=ctx.feedback_inventory,
+                device_ids=_update_group_ids(machine) or [machine.lower()],
+                limit=page_size, offset=(page - 1) * page_size,
+            )
+        except OSError:
+            return jsonify({"error": "暂时无法读取反馈目录"}), 503
+        return jsonify({"items": result["items"], "total": result["total"], "page": page, "pageSize": page_size}), 200, {"Cache-Control": "no-store"}
 
     result = list_update_devices(
         ctx.cache.get_read_db, machine=machine, component_type=component_type, page=page, page_size=page_size,
         exact_machine_name=machine_match == "exact",
         include_update_source=request.args.get("includeUpdateSource") == "true",
+        group_by_machine_ip=group_by == "machineIp",
         feedback_devices=directory.inventory.devices if directory else None,
         display_names=directory.display_names if directory else None,
     )
-    if directory:
-        for item in result["items"]:
+    for item in result["items"]:
+        ids = item.pop("deviceIds", None)
+        if ids:
+            item["grouped"] = True
+        if directory:
             item["feedbackSummary"] = directory.summary(item["deviceId"], item["machineName"])
+            if ids:
+                # Legacy feedback is indexed by name and already shared by all members.
+                item["feedbackSummary"]["count"] = sum(directory.inventory.device_counts[0][device_id] for device_id in ids)
     return jsonify(result), 200, {"Cache-Control": "no-store"}
 
 

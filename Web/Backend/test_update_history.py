@@ -618,6 +618,91 @@ class UpdateHistoryTests(unittest.TestCase):
         self.assertEqual(all_components["lastDownloadAt"], plugin["items"][0]["lastDownloadAt"])
         self.assertEqual(all_components["latestDownload"], app["items"][0]["latestDownload"])
 
+    def test_machine_ip_view_groups_before_paging_and_keeps_each_identity_searchable(self):
+        direct, relay = "a" * 64, "b" * 64
+        for device_id, name, ip, minute in (
+            (direct, "Factory-PC", "192.0.2.1", 1),
+            ("c" * 64, "Factory-PC", "192.0.2.2", 2),
+            ("d" * 64, "Another-PC", "192.0.2.1", 3),
+            ("e" * 64, "Factory-PC", None, 4),
+            ("f" * 64, "Factory-PC", None, 5),
+            ("1" * 64, None, "192.0.2.1", 6),
+            ("2" * 64, None, "192.0.2.1", 7),
+            (relay, "FACTORY-PC", "192.0.2.1", 8),
+        ):
+            self.record_request(device_id, f"2026-12-10T04:{minute:02}:00+00:00", machine=name,
+                                report_ip=ip, client_version="1.4.18.199" if device_id == relay else "1.4.18.202")
+        query = {"groupBy": "machineIp", "pageSize": 1}
+        first = self.query(DEVICES_PATH, **query)
+        self.assertEqual(first["total"], 7)
+        [group] = first["items"]
+        self.assertEqual(group["deviceId"], relay)
+        self.assertTrue(group["grouped"])
+        self.assertNotIn("members", group)
+        self.assertNotIn(direct, json.dumps(group))
+        self.assertEqual(group["requestCount"], 2)
+        self.assertEqual(group["lastReportedAppVersion"], "1.4.18.199")
+        self.assertEqual(group["lastRequestAt"], "2026-12-10T04:08:00.0000000Z")
+        self.assertEqual(self.query(DEVICES_PATH, page=2, **query)["items"][0]["deviceId"], "2" * 64)
+        self.assertEqual(self.query(DEVICES_PATH, page=8, **query)["items"], [])
+        self.assertEqual(self.query(DEVICES_PATH, machine="factory-pc", machineMatch="exact", **query)["total"], 4)
+        self.assertEqual(self.query(DEVICES_PATH, machine=direct, **query)["items"], [group])
+        [exact] = self.query(DEVICES_PATH, machine=direct)["items"]
+        self.assertNotIn("grouped", exact)
+        self.assertEqual(exact["requestCount"], 1)
+        self.assertEqual(self.query(DEVICES_PATH, includeUpdateSource="true")["total"], 8)
+
+    @patch("db.repositories.update_history.datetime")
+    def test_machine_ip_view_uses_displayed_fallback_and_latest_receipt_and_counts_feedback_once(self, clock):
+        clock.now.return_value = datetime(2026, 12, 10, 7, tzinfo=timezone.utc)
+        direct = hashlib.sha256(DEVICE_KEY.encode()).hexdigest()
+        relay = hashlib.sha256(SECOND_DEVICE_KEY.encode()).hexdigest()
+        ip = "192.0.2.9"
+        self.record_request(direct, "2026-12-10T04:00:00+00:00", machine="UNIT-PC", client_version="1.4.18.202")
+        self.record_request(direct, "2026-12-10T05:00:00+00:00", machine="UNIT-PC", client_version="1.4.18.202", report_ip=ip)
+        self.record_request(relay, "2026-12-10T03:00:00+00:00", machine="UNIT-PC", client_version="1.4.18.183", report_ip=ip)
+        self.record_request(direct, "2026-12-10T06:00:00+00:00", component="plugin")
+        latest = self.event(updatedAt="2026-12-10T06:00:00Z", toVersion="1.4.18.199")
+        self.assertEqual(self.submit(self.event(), key=DEVICE_KEY).status_code, 200)
+        self.assertEqual(self.submit(latest, key=SECOND_DEVICE_KEY).status_code, 200)
+        self.assertEqual(self.submit_install(str(uuid4()), latest, key=SECOND_DEVICE_KEY, address=ip).status_code, 200)
+        for device_id in (relay, direct, direct, None):
+            data = {"message": "sample", "machineName": "UNIT-PC"}
+            if device_id:
+                data["updateDeviceId"] = device_id
+            self.assertEqual(self.client.post("/api/feedback", data=data).status_code, 201)
+        query = {"groupBy": "machineIp", "includeUpdateSource": "true", "includeFeedback": "true"}
+        auth = self.bearer(HISTORY_SCOPE + ",feedback:read")
+        [group] = self.client.get(DEVICES_PATH, query_string=query, headers=auth).json["items"]
+        self.assertEqual(group["requestCount"], 4)
+        self.assertEqual(group["downloadCount"], 2)
+        self.assertEqual(group["latestDownload"]["toVersion"], "1.4.18.199")
+        self.assertEqual(group["installedAppVersionAfterReport"], "1.4.18.199")
+        self.assertEqual(group["feedbackSummary"], {"count": 3, "legacyCount": 1})
+        self.assertEqual(group["deviceId"], relay)
+        linked = {"machine": relay, "groupBy": "machineIp"}
+        self.assertEqual(self.query(REQUESTS_PATH, **linked)["total"], 4)
+        self.assertEqual(self.query(REQUESTS_PATH, componentType="plugin", **linked)["total"], 1)
+        self.assertEqual(self.query(ADMIN_PATH, **linked)["total"], 2)
+        self.assertEqual(self.query(ADMIN_PATH, view="versions", **linked)["total"], 4)
+        timeline = self.query(ADMIN_PATH, view="timeline", **linked)
+        self.assertEqual(timeline["total"], 3)
+        self.assertEqual([row["kind"] for row in timeline["items"]], ["installed", "observed", "observed"])
+        self.assertEqual(self.query(ADMIN_PATH, view="timeline", page=2, pageSize=1, **linked)["items"], timeline["items"][1:2])
+        self.assertEqual(self.query(REQUESTS_PATH, machine=relay)["total"], 1)
+        feedback_query = dict(linked, view="feedback", includeFeedback="true", pageSize=2)
+        feedback = self.client.get(DEVICES_PATH, query_string=feedback_query, headers=auth)
+        self.assertEqual(feedback.status_code, 200)
+        self.assertEqual(feedback.json["total"], 3)
+        self.assertEqual(len(feedback.json["items"]), 2)
+        self.assertEqual(self.client.get(DEVICES_PATH, query_string=feedback_query, headers=self.history_headers).status_code, 403)
+        self.assertEqual(self.client.get(DEVICES_PATH, query_string=feedback_query, headers=self.bearer("feedback:read")).status_code, 403)
+        [restricted] = self.query(DEVICES_PATH, **query)["items"]
+        self.assertNotIn("feedbackSummary", restricted)
+        [plugin] = self.query(DEVICES_PATH, componentType="plugin", **query)["items"]
+        self.assertEqual(plugin["deviceId"], direct)
+        self.assertNotIn("grouped", plugin)
+
     def test_device_summary_keeps_same_name_devices_separate_and_pages_by_precise_activity(self):
         request_ids = ["a" * 64, "f" * 64]
         for device_id in request_ids:

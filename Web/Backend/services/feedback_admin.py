@@ -591,6 +591,7 @@ def query_feedback(
     owner_user_id: int | None = None,
     machine: str | None = None,
     device_id: str | None = None,
+    device_ids: list[str] | None = None,
     legacy_machine: str | None = None,
     app_version: str | None = None,
     created_from: str | None = None,
@@ -600,7 +601,7 @@ def query_feedback(
     full_text: bool = False,
     queue: FeedbackQueueFilters | None = None,
 ) -> dict[str, Any]:
-    if owner_user_id is not None and (device_id is not None or legacy_machine is not None or queue is not None):
+    if owner_user_id is not None and (device_id is not None or device_ids is not None or legacy_machine is not None or queue is not None):
         raise FeedbackDeviceFilterForbidden("Full feedback access required for device filters")
     if device_id is not None and not is_update_device_id(device_id):
         raise ValueError("device_id must be a complete lowercase update device ID")
@@ -655,6 +656,9 @@ def query_feedback(
         records = [item for item in records if item["owner_user_id"] == owner_user_id]
     if device_id is not None:
         records = [item for item in records if item.get("update_device_id") == device_id]
+    if device_ids is not None:
+        allowed_ids = set(device_ids)
+        records = [item for item in records if item.get("update_device_id") in allowed_ids]
     if legacy_name:
         needle = legacy_name.casefold()
         records = [

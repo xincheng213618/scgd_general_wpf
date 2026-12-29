@@ -20,7 +20,8 @@ import {
 } from '../src/utils/feedback.ts'
 import {
   feedbackAttachmentUrl, getFeedbackDetail, getFeedbackInbox, getPersonalFeedbackDetail, getPersonalFeedbackInbox,
-  getDeviceUpdateOverview, getLegacyFeedbackMachines, getFeedbackSelection,
+  getDeviceUpdateOverview, getDeviceUpdateTimeline, getDeviceUpdateRequests, getDeviceVersionRecords,
+  getDeviceUpdateHistory, getGroupedDeviceFeedback, getLegacyFeedbackMachines, getFeedbackSelection,
 } from '../src/services/admin.ts'
 import type { FeedbackDetail } from '../src/types/admin.ts'
 import { writeClipboard } from '../src/utils/clipboard.ts'
@@ -103,16 +104,37 @@ test('the device overview opts into feedback and legacy name groups have a separ
     return Response.json({ items: [], total: 0, page: 2, pageSize: 20 })
   })
   const query = { machine: '五号 & A', page: 2, pageSize: 20 }
-  await getDeviceUpdateOverview(query, false)
-  await getDeviceUpdateOverview(query, true)
+  await getDeviceUpdateOverview({ ...query, includeUpdateSource: true }, false)
+  await getDeviceUpdateOverview({ ...query, includeUpdateSource: true, groupBy: 'machineIp' }, true)
   await getLegacyFeedbackMachines(query)
   assert.equal(requests[0].searchParams.has('includeFeedback'), false)
+  assert.equal(requests[0].searchParams.has('groupBy'), false)
+  assert.equal(requests[1].searchParams.get('groupBy'), 'machineIp')
+  assert.equal(requests[1].searchParams.get('includeUpdateSource'), 'true')
   assert.equal(requests[1].searchParams.get('includeFeedback'), 'true')
   assert.equal(requests[1].searchParams.has('view'), false)
   assert.equal(requests[2].pathname, '/api/admin/stats/update-devices')
   assert.deepEqual(Object.fromEntries(requests[2].searchParams), {
     machine: query.machine, page: '2', pageSize: '20', includeFeedback: 'true', view: 'legacy',
   })
+})
+
+test('merged device links use a single representative ID on every detail tab', async (t) => {
+  const requests: URL[] = []
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    requests.push(new URL(String(url), 'http://localhost'))
+    return Response.json({ items: [], total: 0, page: 1, pageSize: 20 })
+  })
+  const query = { machine: 'a'.repeat(64), page: 1, pageSize: 20, groupBy: 'machineIp' as const }
+  for (const load of [getDeviceUpdateTimeline, getDeviceUpdateRequests, getDeviceVersionRecords, getDeviceUpdateHistory, getGroupedDeviceFeedback]) {
+    await load(query)
+  }
+  for (const url of requests) {
+    assert.equal(url.searchParams.get('machine'), query.machine)
+    assert.equal(url.searchParams.get('groupBy'), 'machineIp')
+  }
+  assert.equal(requests[4].searchParams.get('includeFeedback'), 'true')
+  assert.equal(requests[4].searchParams.get('view'), 'feedback')
 })
 
 test('feedback links preserve selected filter and encode the stable record ID', () => {

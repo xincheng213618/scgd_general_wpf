@@ -34,11 +34,12 @@ const updateSourceLabel = (
 )
 const sourceLabels = { installed: '安装回执', observed: '版本变化', baseline: '首次上报' }
 
-function deviceDetailLocation(deviceId: string, componentType?: UpdateHistoryComponentType, view?: 'feedback' | 'requests' | 'versions') {
+function deviceDetailLocation(device: DeviceUpdateOverviewItem, componentType?: UpdateHistoryComponentType, view?: 'feedback' | 'requests' | 'versions') {
   const search = new URLSearchParams()
   if (componentType) search.set('componentType', componentType)
   if (view) search.set('view', view)
-  return { pathname: updateDeviceDetailPath(deviceId), search: search.toString() }
+  if (device.grouped) search.set('groupBy', 'machineIp')
+  return { pathname: updateDeviceDetailPath(device.deviceId), search: search.toString() }
 }
 
 function DeviceIdentity({ device, context }: { device: DeviceUpdateOverviewItem; context: OverviewContext }) {
@@ -52,7 +53,7 @@ function DeviceIdentity({ device, context }: { device: DeviceUpdateOverviewItem;
         <Flex align="baseline" gap={4}>
           <Typography.Text style={{ minWidth: 0 }} title={usesIdAsTitle ? device.deviceId : '查看设备详情'}
             copyable={usesIdAsTitle && { text: device.deviceId }}>
-            {deviceId ? <Link to={deviceDetailLocation(deviceId, context.componentType, device.feedbackOnly ? 'feedback' : undefined)} state={state}>{title}</Link> : title}
+            {deviceId ? <Link to={deviceDetailLocation(device, context.componentType, device.feedbackOnly ? 'feedback' : undefined)} state={state}>{title}</Link> : title}
           </Typography.Text>
           {deviceId && context.reloadAfterEdit && <DeviceDisplayNameEditor key={device.machineName} device={device} reload={context.reloadAfterEdit} />}
         </Flex>
@@ -70,7 +71,7 @@ function DeviceVersionLink({ device, context }: { device: DeviceUpdateOverviewIt
   const id = normalizeUpdateDeviceId(device.deviceId)
   if (!id) return version
   return (
-    <Link to={deviceDetailLocation(id, undefined, 'versions')} state={{ overviewSearch: context.overviewSearch }}
+    <Link to={deviceDetailLocation(device, undefined, 'versions')} state={{ overviewSearch: context.overviewSearch }}
       title="查看版本与 IP 记录" style={wrapText}>{version}</Link>
   )
 }
@@ -97,7 +98,7 @@ function DeviceRequests({ device, context }: { device: DeviceUpdateOverviewItem;
   if (!id || !device.requestCount) return '—'
   return (
     <Flex vertical gap={2}>
-      <Link to={deviceDetailLocation(id, context.componentType, 'requests')} state={{ overviewSearch: context.overviewSearch }}>
+      <Link to={deviceDetailLocation(device, context.componentType, 'requests')} state={{ overviewSearch: context.overviewSearch }}>
         版本请求 {device.requestCount} 次
       </Link>
       <Typography.Text type="secondary">{formatDeviceUpdateTime(device.lastRequestAt)}</Typography.Text>
@@ -112,7 +113,7 @@ function DeviceFeedbackLinks({ device, context }: { device: DeviceUpdateOverview
   const legacyPath = device.machineName ? deviceFeedbackPath({ legacyMachine: device.machineName }) : undefined
   return (
     <Flex vertical gap={2}>
-      <Link to={deviceDetailLocation(deviceId, context.componentType, 'feedback')} state={{ overviewSearch: context.overviewSearch }}>
+      <Link to={deviceDetailLocation(device, context.componentType, 'feedback')} state={{ overviewSearch: context.overviewSearch }}>
         反馈 {summary.count} 条
       </Link>
       {legacyPath && (summary.legacyCount ?? 0) > 0 && <Link to={legacyPath}>同名历史 {summary.legacyCount} 条</Link>}
@@ -189,7 +190,7 @@ function useDeviceList({ machine, machineMatch, componentType, page, pageSize }:
   const load = useCallback(async (signal: AbortSignal) => {
     if (legacy) return { legacy: true as const, ...await getLegacyFeedbackMachines({ machine, page, pageSize }, signal) }
     return { legacy: false as const, ...await getDeviceUpdateOverview(
-      { machine, machineMatch, componentType, page, pageSize, includeUpdateSource: true }, includeFeedback, signal) }
+      { machine, machineMatch, componentType, page, pageSize, includeUpdateSource: true, groupBy: 'machineIp' }, includeFeedback, signal) }
   }, [machine, machineMatch, componentType, page, pageSize, includeFeedback, legacy])
   return useAsyncResource(true, load, {
     requestKey: JSON.stringify([machine, machineMatch, componentType, page, pageSize, includeFeedback, legacy]),

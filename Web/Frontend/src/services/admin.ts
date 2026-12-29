@@ -23,6 +23,7 @@ import type {
   DeviceUpdateOverviewItem,
   LegacyFeedbackMachine,
   DeviceUpdatePage,
+  FeedbackItem,
   DeviceUpdateRequestItem,
   DeviceUpdateTimelineItem,
   DeviceVersionRecord,
@@ -93,6 +94,7 @@ function updateHistorySearch(query: DeviceUpdateHistoryQuery) {
     pageSize: String(query.pageSize),
   })
   if (query.machine) search.set('machine', query.machine)
+  if (query.groupBy) search.set('groupBy', query.groupBy)
   if (query.componentType) search.set('componentType', query.componentType)
   return search
 }
@@ -126,6 +128,13 @@ export function getDeviceUpdateOverview(query: DeviceUpdateHistoryQuery & { incl
   if (query.includeUpdateSource) search.set('includeUpdateSource', 'true')
   if (includeFeedback) search.set('includeFeedback', 'true')
   return getJson<DeviceUpdatePage<DeviceUpdateOverviewItem>>(`/api/admin/stats/update-devices?${search}`, signal, { retryOnBadGateway: true })
+}
+
+export function getGroupedDeviceFeedback(query: DeviceUpdateHistoryQuery, signal?: AbortSignal) {
+  const search = updateHistorySearch(query)
+  search.set('view', 'feedback')
+  search.set('includeFeedback', 'true')
+  return getJson<DeviceUpdatePage<FeedbackItem>>(`/api/admin/stats/update-devices?${search}`, signal)
 }
 
 export function getLegacyFeedbackMachines(query: Pick<DeviceUpdateHistoryQuery, 'machine' | 'page' | 'pageSize'>, signal?: AbortSignal) {

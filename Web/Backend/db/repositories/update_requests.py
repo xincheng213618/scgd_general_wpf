@@ -1,5 +1,6 @@
 """Persist and page individual update requests separately from download receipts."""
 
+import json
 from contextlib import closing
 from dataclasses import astuple, dataclass
 from itertools import chain, groupby, pairwise
@@ -34,10 +35,14 @@ def write_update_request(db, event: UpdateRequestEvent) -> None:
     """, (*astuple(event), report_location))
 
 
-def list_update_requests(get_db, *, machine: str, component_type: str, page: int, page_size: int) -> dict:
+def list_update_requests(get_db, *, machine: str, component_type: str, page: int, page_size: int,
+                         device_ids: list[str] | None = None) -> dict:
     filters = []
     args = []
-    if is_update_device_id(machine.lower()):
+    if device_ids:
+        filters.append("device_id IN (SELECT value FROM json_each(?))")
+        args.append(json.dumps(device_ids))
+    elif is_update_device_id(machine.lower()):
         filters.append("device_id = ?")
         args.append(machine.lower())
     elif machine:
@@ -62,8 +67,10 @@ def list_update_requests(get_db, *, machine: str, component_type: str, page: int
     return {"items": [dict(row) for row in rows], "page": page, "pageSize": page_size, "total": total}
 
 
+# Without ANALYZE, SQLite can scan every app check for each device sharing a name.
+# The component is common, whereas the device ID narrows the ordered lookup.
 _APP_CHECK_FILTER = """
-    device_id = ? AND component_type = 'app' AND request_kind = 'check'
+    device_id = ? AND likely(component_type = 'app') AND request_kind = 'check'
     AND client_version IS NOT NULL AND client_version != ''
     AND (status BETWEEN 200 AND 299 OR status = 304)
 """
