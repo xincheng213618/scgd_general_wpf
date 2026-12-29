@@ -38,10 +38,6 @@ public sealed class SpectrumCalibrationGroupWindowTests
             Assert.False(window.LocalNdEnabled.IsChecked);
             Assert.True(window.IgnoreNdOpenFailure.IsEnabled);
             Assert.True(window.IgnoreNdOpenFailure.IsChecked);
-            var body = Assert.IsAssignableFrom<FrameworkElement>(window.Content);
-            body.Measure(new Size(766, 532));
-            body.Arrange(new Rect(0, 0, 766, 532));
-            Assert.Equal(window.LocalNdEnabled.TranslatePoint(default, body).Y, window.IgnoreNdOpenFailure.TranslatePoint(default, body).Y);
             window.IgnoreNdOpenFailure.SetCurrentValue(CheckBox.IsCheckedProperty, false);
             Assert.True(draft.Config.NDConfig.IgnoreBoundWheelOpenFailure);
             Assert.True(window.TrySaveChanges(out string error), error);

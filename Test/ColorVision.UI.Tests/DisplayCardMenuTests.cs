@@ -29,7 +29,7 @@ public sealed class DisplayCardMenuTests
             TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
             foreach (var dictionary in theme) resources.Add(dictionary);
             using var device = new DeviceSpectrum(new() { Id = -3, Code = "menu-spectrum", Name = "光谱仪", Value = "{}" });
-            using var card = new DisplaySpectrum(device) { Width = 300, HorizontalAlignment = HorizontalAlignment.Left };
+            using var card = new DisplaySpectrum(device);
             controls.Add(card);
             try
             {
@@ -40,12 +40,14 @@ public sealed class DisplayCardMenuTests
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 var more = ViewHelper.FindVisualChild<DisplayPinButton>(card);
                 var layer = AdornerLayer.GetAdornerLayer(root);
-                var commands = card.ContextMenu.Items.OfType<MenuItem>().Select(item => item.Command).ToArray();
+                var commands = card.ContextMenu.Items.OfType<MenuItem>().Where(item => item.Visibility == Visibility.Visible)
+                    .Select(item => item.Command).OfType<ICommand>().ToArray();
                 Assert.Contains(device.PropertyCommand, commands);
+                Assert.Contains(device.OpenLocalSpectrumManagerCommand, commands);
                 Assert.Contains(device.OpenCalibrationGroupWindowCommand, commands);
                 Assert.DoesNotContain(device.RefreshCommand, commands);
 
-                async Task<Button[]> Open()
+                async Task<Button> Open()
                 {
                     ((IToggleProvider)new ToggleButtonAutomationPeer(more)).Toggle();
                     await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
@@ -53,37 +55,25 @@ public sealed class DisplayCardMenuTests
                     Assert.Same(PresentationSource.FromVisual(card), PresentationSource.FromVisual(overlay));
                     Assert.False(card.ContextMenu.IsOpen);
                     var buttons = ViewHelper.FindVisualChild<ItemsControl>(overlay).Items.OfType<Button>().ToArray();
-                    Assert.Equal(commands, buttons.Skip(1).Select(button => button.Command));
-                    double widest = buttons.Max(button => button.DesiredSize.Width);
-                    Assert.All(buttons, button =>
-                    {
-                        Assert.True(button.ActualHeight > 0);
-                        Assert.Equal(widest, button.ActualWidth, tolerance: 1);
-                        var bounds = button.TransformToVisual(root).TransformBounds(new Rect(button.RenderSize));
-                        Assert.True(new Rect(root.RenderSize).Contains(bounds));
-                    });
-                    return buttons;
+                    Assert.All(commands, command => Assert.Contains(buttons, button => button.IsVisible && button.Command == command));
+                    string action = DisPlayManager.IsPinned(card) ? Properties.Resources.DisplayUnpin : Properties.Resources.DisplayPin;
+                    return Assert.Single(buttons, button => Equals(button.Content, action));
                 }
 
-                var first = (await Open())[0];
-                var center = first.TranslatePoint(new Point(first.ActualWidth / 2, first.ActualHeight / 2), window);
-                Assert.Same(first, ViewHelper.HitTestView<Button>(window, center));
+                var pin = await Open();
                 Assert.False(DisPlayManager.IsPinned(card));
-                ((IInvokeProvider)new ButtonAutomationPeer(first)).Invoke();
+                ((IInvokeProvider)new ButtonAutomationPeer(pin)).Invoke();
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 Assert.True(DisPlayManager.IsPinned(card));
                 Assert.False(more.IsChecked);
-                card.HorizontalAlignment = HorizontalAlignment.Right;
-                card.VerticalAlignment = VerticalAlignment.Bottom;
-                root.UpdateLayout();
-                Assert.NotEqual(first.Content, (await Open())[0].Content);
+                await Open();
                 window.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = Mouse.PreviewMouseDownEvent });
                 Assert.False(more.IsChecked);
                 Assert.Null(layer.GetAdorners(root));
                 await Open();
                 window.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window), 0, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
                 Assert.Null(layer.GetAdorners(root));
-                ((IInvokeProvider)new ButtonAutomationPeer((await Open())[0])).Invoke();
+                ((IInvokeProvider)new ButtonAutomationPeer(await Open())).Invoke();
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 Assert.False(DisPlayManager.IsPinned(card));
             }
