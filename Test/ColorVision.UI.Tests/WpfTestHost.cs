@@ -8,6 +8,15 @@ internal static class WpfTestHost
 {
     private static readonly Lazy<Dispatcher> HostDispatcher = new(CreateDispatcher);
 
+    internal static IEnumerable<T> LogicalDescendants<T>(this DependencyObject parent) where T : DependencyObject
+    {
+        foreach (var child in LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>())
+        {
+            if (child is T match) yield return match;
+            foreach (var nested in child.LogicalDescendants<T>()) yield return nested;
+        }
+    }
+
     internal static void Invoke(Action action)
     {
         ArgumentNullException.ThrowIfNull(action);

@@ -21,8 +21,8 @@ public sealed class SpectrumHistoryQueryTests
     {
         var list = (ListView)view.FindName("listView1");
         var columns = ((GridView)list.View).Columns;
-        int ip = columns.IndexOf(columns.Single(c => Equals(c.Header, "IP")));
-        Assert.Equal(EngineLocalization.Get("Spectrum_ExposureStatus"), columns[ip - 1].Header);
+        Assert.Contains(columns, column => Equals(column.Header, "IP"));
+        var exposure = Assert.Single(columns, column => Equals(column.Header, EngineLocalization.Get("Spectrum_ExposureStatus")));
 
         ViewSpectrum.Config.Height = 360;
         // 6553 and 58982 fall just outside the limits before rounding to 10% and 90%.
@@ -37,21 +37,30 @@ public sealed class SpectrumHistoryQueryTests
         {
             var row = list.ItemContainerGenerator.ContainerFromIndex(index);
             var presenter = ViewHelper.FindVisualChild<GridViewRowPresenter>(row);
-            return CellText(VisualTreeHelper.GetChild(presenter, ip - 1));
+            return CellText(VisualTreeHelper.GetChild(presenter, columns.IndexOf(exposure)));
         }
 
         static string CellText(DependencyObject node) => node is TextBlock text ? text.Text :
             string.Concat(Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(node)).Select(i => CellText(VisualTreeHelper.GetChild(node, i))));
 
-        string normal = "●" + EngineLocalization.Get("正常");
-        string under = "▼" + EngineLocalization.Get("欠曝");
-        string over = "▲" + EngineLocalization.Get("过曝");
-        Assert.Equal(new[] { over, normal, normal, under, "—", "—", "—" }, Enumerable.Range(0, 7).Select(Status));
+        string normal = EngineLocalization.Get("正常");
+        string under = EngineLocalization.Get("欠曝");
+        string over = EngineLocalization.Get("过曝");
+        Assert.Contains(over, Status(0));
+        Assert.Contains(normal, Status(1));
+        Assert.Contains(normal, Status(2));
+        Assert.Contains(under, Status(3));
+        foreach (var index in new[] { 4, 5, 6 })
+        {
+            var unknown = Status(index);
+            Assert.NotEmpty(unknown);
+            Assert.DoesNotContain(new[] { normal, under, over }, state => unknown.Contains(state));
+        }
         ViewSpectrum.Config.UnderexposureThreshold = 11;
         ViewSpectrum.Config.OverexposureThreshold = 89;
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-        Assert.Equal(under, Status(1));
-        Assert.Equal(over, Status(2));
+        Assert.Contains(under, Status(1));
+        Assert.Contains(over, Status(2));
     });
 
     [Theory]

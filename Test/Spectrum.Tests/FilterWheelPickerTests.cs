@@ -65,16 +65,7 @@ public sealed class FilterWheelPickerTests
     private static void SelectHole(FilterWheelPicker picker, int position)
     {
         string label = picker.Positions!.Single(entry => entry.Key == position).Value;
-        var lens = Assert.Single(Descendants(picker).OfType<Button>(), button => AutomationProperties.GetName(button) == label);
+        var lens = Assert.Single(picker.LogicalDescendants<Button>(), button => AutomationProperties.GetName(button) == label);
         lens.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-    }
-
-    private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
-    {
-        foreach (var child in LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>())
-        {
-            yield return child;
-            foreach (var nested in Descendants(child)) yield return nested;
-        }
     }
 }
