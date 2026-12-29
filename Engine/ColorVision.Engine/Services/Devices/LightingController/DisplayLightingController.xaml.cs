@@ -34,42 +34,18 @@ namespace ColorVision.Engine.Services.Devices.LightingController
 
         private void ApplyDeviceStatus(DeviceStatusType status)
         {
-            TextBlockUnknown.Visibility = Visibility.Collapsed;
-            TextBlockOffline.Visibility = Visibility.Collapsed;
-            ButtonUnauthorized.Visibility = Visibility.Collapsed;
-            ControlPanel.Visibility = Visibility.Collapsed;
-            ButtonOpen.Visibility = Visibility.Collapsed;
-            ButtonClose.Visibility = Visibility.Collapsed;
-            ChannelsPanel.IsEnabled = false;
-
-            switch (status)
-            {
-                case DeviceStatusType.Unknown:
-                    TextBlockUnknown.Visibility = Visibility.Visible;
-                    break;
-                case DeviceStatusType.Unauthorized:
-                    ButtonUnauthorized.Visibility = Visibility.Visible;
-                    break;
-                case DeviceStatusType.OffLine:
-                    TextBlockOffline.Visibility = Visibility.Visible;
-                    break;
-                case DeviceStatusType.LiveOpened:
-                case DeviceStatusType.Opening:
-                case DeviceStatusType.Opened:
-                    ControlPanel.Visibility = Visibility.Visible;
-                    ButtonClose.Visibility = Visibility.Visible;
-                    ChannelsPanel.IsEnabled = true;
-                    break;
-                default:
-                    ControlPanel.Visibility = Visibility.Visible;
-                    ButtonOpen.Visibility = Visibility.Visible;
-                    break;
-            }
+            bool connected = status is DeviceStatusType.LiveOpened or DeviceStatusType.Opening or DeviceStatusType.Opened;
+            TextBlockUnknown.Visibility = status == DeviceStatusType.Unknown ? Visibility.Visible : Visibility.Collapsed;
+            TextBlockOffline.Visibility = status == DeviceStatusType.OffLine ? Visibility.Visible : Visibility.Collapsed;
+            ControlPanel.Visibility = status is DeviceStatusType.Unknown or DeviceStatusType.OffLine ? Visibility.Collapsed : Visibility.Visible;
+            ButtonOpen.Visibility = connected ? Visibility.Collapsed : Visibility.Visible;
+            ButtonClose.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
+            ChannelsPanel.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void Open_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is Button button)
+            if (sender is Button button && !ServicesHelper.ShowLicenseFailureIfUnauthorized(this, Device))
                 SendCommand(button, DService.Open());
         }
 

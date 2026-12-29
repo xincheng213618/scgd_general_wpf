@@ -203,60 +203,20 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 : msgRecord.MsgReturn.Message;
         }
 
-        private void DService_DeviceStatusChanged(object? sender, DeviceStatusType e)
+        private void DService_DeviceStatusChanged(object? sender, DeviceStatusType status)
         {
             // Command progress belongs to the button; intermediate or unsupported states keep the current layout.
-            if (e is not (DeviceStatusType.Unknown or DeviceStatusType.Unauthorized or DeviceStatusType.OffLine
+            if (status is not (DeviceStatusType.Unknown or DeviceStatusType.Unauthorized or DeviceStatusType.OffLine
                 or DeviceStatusType.UnInit or DeviceStatusType.Closed or DeviceStatusType.Opened
                 or DeviceStatusType.Free or DeviceStatusType.SP_Continuous_Mode)) return;
 
-            void SetVisibility(UIElement element, Visibility visibility) { if (element.Visibility != visibility) element.Visibility = visibility; }
-            void HideAllButtons()
-            {
-                SetVisibility(ButtonUnauthorized, Visibility.Collapsed);
-                SetVisibility(TextBlockUnknow, Visibility.Collapsed);
-                SetVisibility(StackPanelContent, Visibility.Collapsed);
-                SetVisibility(StackPanelOpen, Visibility.Collapsed);
-                SetVisibility(TextBlockOffLine, Visibility.Collapsed);
-            }
-
-            HideAllButtons();
-            SetVisibility(btn_stopTest, e == DeviceStatusType.SP_Continuous_Mode ? Visibility.Visible : Visibility.Collapsed);
-            btn_autoTest.Content = ColorVision.Engine.Properties.Resources.ContinuousMeasurement;
-            switch (e)
-            {
-
-                case DeviceStatusType.Unknown:
-                    SetVisibility(TextBlockUnknow, Visibility.Visible);
-                    break;
-                case DeviceStatusType.Unauthorized:
-                    SetVisibility(ButtonUnauthorized, Visibility.Visible);
-                    break;
-                case DeviceStatusType.OffLine:
-                    SetVisibility(TextBlockOffLine, Visibility.Visible);
-                    break;
-                case DeviceStatusType.UnInit:
-                    SetVisibility(StackPanelContent, Visibility.Visible);
-                    btn_connect.Content = ColorVision.Engine.Properties.Resources.Open;
-                    break;
-                case DeviceStatusType.Closed:
-                    SetVisibility(StackPanelContent, Visibility.Visible);
-                    btn_connect.Content = ColorVision.Engine.Properties.Resources.Open;
-                    break;
-                case DeviceStatusType.Opened:
-                case DeviceStatusType.Free:
-                    SetVisibility(StackPanelContent, Visibility.Visible);
-                    SetVisibility(StackPanelOpen, Visibility.Visible);
-                    btn_connect.Content = ColorVision.Engine.Properties.Resources.Close;
-                    break;
-                case DeviceStatusType.SP_Continuous_Mode:
-                    SetVisibility(StackPanelContent, Visibility.Visible);
-                    SetVisibility(StackPanelOpen, Visibility.Visible);
-                    btn_autoTest.Content = ColorVision.Engine.Properties.Resources.CancelAutoTest;
-                    break;
-                default:
-                    break;
-            }
+            bool continuous = status == DeviceStatusType.SP_Continuous_Mode;
+            bool showMeasurements = continuous || status is DeviceStatusType.Opened or DeviceStatusType.Free;
+            TextBlockUnknow.Visibility = status == DeviceStatusType.Unknown ? Visibility.Visible : Visibility.Collapsed;
+            TextBlockOffLine.Visibility = status == DeviceStatusType.OffLine ? Visibility.Visible : Visibility.Collapsed;
+            StackPanelContent.Visibility = status is DeviceStatusType.Unknown or DeviceStatusType.OffLine ? Visibility.Collapsed : Visibility.Visible;
+            StackPanelOpen.Visibility = showMeasurements ? Visibility.Visible : Visibility.Collapsed;
+            btn_stopTest.Visibility = continuous ? Visibility.Visible : Visibility.Collapsed;
             this.TryGetTimedButtonOperations()?.RefreshIdleState();
         }
 
@@ -271,12 +231,13 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
         #region MQTT
 
+        private bool UsesCloseCommand => Device.SpectrumBackend.LocalOwned
+            || DService.DeviceStatus is DeviceStatusType.Opened or DeviceStatusType.SP_Continuous_Mode;
+
         private TimedButtonOperationRegistry EnsureTimedButtonOperations()
         {
             var operations = this.GetTimedButtonOperations(action => $"spectrum:{Device.Config.Code}:{action}");
-            operations.Register(btn_connect, options => options.ContentFactory = _ =>
-                Device.SpectrumBackend.LocalOwned || DService.DeviceStatus is DeviceStatusType.Opened or DeviceStatusType.SP_Continuous_Mode
-                    ? Properties.Resources.Close : Properties.Resources.Open);
+            operations.Register(btn_connect, options => options.ContentFactory = _ => UsesCloseCommand ? Properties.Resources.Close : Properties.Resources.Open);
             operations.Register(btn_autoTest, options => options.ContentFactory = _ =>
                 DService.DeviceStatus == DeviceStatusType.SP_Continuous_Mode ? Properties.Resources.CancelAutoTest : Properties.Resources.ContinuousMeasurement);
             operations.Register(btn_oneTest);
@@ -303,7 +264,9 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
         private void Button_Click_Open(object sender, RoutedEventArgs e)
         {
-            bool close = Device.SpectrumBackend.LocalOwned || DService.DeviceStatus is DeviceStatusType.Opened or DeviceStatusType.SP_Continuous_Mode;
+            bool close = UsesCloseCommand;
+            if (!close && ServicesHelper.ShowLicenseFailureIfUnauthorized(this, Device)) return;
+
             ExecuteSpectrumCommand(sender, () => close ? DService.Close() : DService.Open(), (record, state) =>
             {
                 if (state == MsgRecordState.Fail)

@@ -40,6 +40,11 @@
         <Setter Property="MinHeight" Value="22"/>
     </Style>
 
+    <Style x:Key="CV.DeviceControl.ConnectionButton" TargetType="{x:Type Button}" BasedOn="{StaticResource ButtonDefault}">
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="MinWidth" Value="56" />
+    </Style>
+
     <Style x:Key="CV.Text.WorkspaceIcon" TargetType="{x:Type TextBlock}">
         <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
         <Setter Property="FontSize" Value="12" />

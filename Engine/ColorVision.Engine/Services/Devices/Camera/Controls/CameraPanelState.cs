@@ -1,12 +1,46 @@
+using ColorVision.Engine.Properties;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using System;
 
 namespace ColorVision.Engine.Services.Devices.Camera.Controls
 {
-    // Project actual ownership into one UI state. A preference never replaces an open owner.
-    internal sealed record CameraPanelState(bool Connected, bool Busy, bool CanConnect, bool ShowPreview, bool CanPreview,
-        bool ShowCapture, bool CanCapture, bool ShowParameters, bool ShowServiceSettings, string StatusKey)
+    internal enum CameraPanelMode
     {
+        Unavailable,
+        Closed,
+        Opening,
+        Capture,
+        Preview,
+        Closing,
+        NeedsClose
+    }
+
+    internal readonly record struct CameraPanelState(CameraPanelMode Mode, DeviceStatusType Status, bool LocalOwned, bool Busy)
+    {
+        internal bool ShowOpen => Mode is CameraPanelMode.Closed or CameraPanelMode.Opening;
+        internal bool ShowClose => Mode is CameraPanelMode.Capture or CameraPanelMode.Preview or CameraPanelMode.Closing or CameraPanelMode.NeedsClose;
+        internal bool ShowParameters => Mode is CameraPanelMode.Capture or CameraPanelMode.Preview;
+        internal bool ShowPreviewButton => Mode == CameraPanelMode.Closed || (LocalOwned && ShowParameters);
+        internal bool CanPreview => ShowPreviewButton && !Busy;
+        internal bool CanCapture => Mode == CameraPanelMode.Capture && !Busy;
+
+        internal string StatusText => Mode switch
+        {
+            CameraPanelMode.Opening => Resources.DeviceStatusOpening,
+            CameraPanelMode.Closing => Resources.DeviceStatusClosing,
+            _ when Busy => Resources.CameraPanel_Working,
+            CameraPanelMode.Preview => Resources.CameraPanel_Previewing,
+            CameraPanelMode.Capture => Resources.CameraPanel_Ready,
+            CameraPanelMode.Closed => Resources.CameraPanel_Disconnected,
+            _ => Status switch
+            {
+                DeviceStatusType.OffLine => Resources.DeviceOffline,
+                DeviceStatusType.Unauthorized => Resources.DeviceStatusUnauthorized,
+                DeviceStatusType.UnInit => Resources.DeviceStatusUnInit,
+                _ => Resources.DeviceStatusUnknown
+            }
+        };
+
         // Only a new, successful manual camera open can need a separate motor warning.
         // Linked motor failures already reach the caller as camera open failures.
         internal static string? GetMotorOpenWarning(LocalCameraSession session, int previousVersion)
@@ -19,30 +53,28 @@ namespace ColorVision.Engine.Services.Devices.Camera.Controls
             return string.IsNullOrWhiteSpace(motor.Detail) ? state : state + Environment.NewLine + motor.Detail;
         }
 
-        internal static CameraPanelState Create(CameraBackendState backend, bool previewing, bool operating)
+        internal static CameraPanelState Create(CameraBackendState backend, bool previewing, bool operating, string? command)
         {
-            DeviceStatusType status = backend.Status;
-            bool ready = status is DeviceStatusType.Opened or DeviceStatusType.LiveOpened or DeviceStatusType.Free;
-            bool busy = operating || backend.IsCommandRunning || status is DeviceStatusType.Opening or DeviceStatusType.Closing or DeviceStatusType.Busy;
-            bool connected = backend.LocalOwned || backend.VideoOwned || backend.ServiceMayOwnCamera || ready || status == DeviceStatusType.Busy;
-            bool canOpen = !connected && (status == DeviceStatusType.Closed || backend.OpensLocally);
-            bool canConnect = !busy && canOpen;
-            // Local capture and preview share a session. Legacy service/video owners must close first.
-            bool showPreview = !backend.VideoOwned && ((backend.LocalOwned && (ready || status == DeviceStatusType.Busy)) || canOpen);
-            bool canPreview = !busy && showPreview;
-            bool showCapture = (ready || status == DeviceStatusType.Busy) && !backend.VideoOwned;
-            bool canCapture = !busy && showCapture;
-            string key = busy ? "CameraPanel_Working" : previewing ? "CameraPanel_Previewing"
-                : backend.LocalOwned && status == DeviceStatusType.Unknown ? "DeviceStatusUnknown"
-                : backend.LocalOwned || backend.VideoOwned || ready ? "CameraPanel_Ready" : canConnect ? "CameraPanel_Disconnected" : status switch
+            lock (CameraBackendState.OwnershipSync)
+            {
+                DeviceStatusType status = backend.Status;
+                bool busy = operating || backend.IsCommandRunning || status is DeviceStatusType.Opening or DeviceStatusType.Closing or DeviceStatusType.Busy;
+                CameraPanelMode mode = command switch
                 {
-                    DeviceStatusType.OffLine => "DeviceStatusOffLine",
-                    DeviceStatusType.Unauthorized => "DeviceStatusUnauthorized",
-                    DeviceStatusType.UnInit => "DeviceStatusUnInit",
-                    _ => "DeviceStatusUnknown"
+                    "Open" => CameraPanelMode.Opening,
+                    "Close" => CameraPanelMode.Closing,
+                    _ when backend.VideoOwned => previewing ? CameraPanelMode.Preview : CameraPanelMode.NeedsClose,
+                    _ when status == DeviceStatusType.Opening => CameraPanelMode.Opening,
+                    _ when status == DeviceStatusType.Closing => CameraPanelMode.Closing,
+                    _ when status is DeviceStatusType.Opened or DeviceStatusType.LiveOpened or DeviceStatusType.Free or DeviceStatusType.Busy
+                        => previewing ? CameraPanelMode.Preview : CameraPanelMode.Capture,
+                    // A lost heartbeat or incomplete local release leaves a handle to close, but no usable capture session.
+                    _ when backend.LocalOwned || backend.ServiceMayOwnCamera => CameraPanelMode.NeedsClose,
+                    _ when backend.OpensLocally || status == DeviceStatusType.Closed => CameraPanelMode.Closed,
+                    _ => CameraPanelMode.Unavailable
                 };
-            return new(connected, busy, canConnect, showPreview, canPreview, showCapture, canCapture, connected,
-                !backend.LocalOwned && !backend.VideoOwned, key);
+                return new(mode, status, backend.LocalOwned, busy);
+            }
         }
     }
 }

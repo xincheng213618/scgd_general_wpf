@@ -50,7 +50,6 @@ namespace ColorVision.Engine.Services.Devices.Calibration
     {
         private bool _isInitialized;
         private bool _isDisposed;
-        private DeviceStatusType _deviceStatus = DeviceStatusType.Unknown;
         private CalibrationParam? _observedCalibration;
         private float[]? _fileExposure;
         private bool _exposureFileExists;
@@ -87,8 +86,6 @@ namespace ColorVision.Engine.Services.Devices.Calibration
             Device.DisplayConfig.PropertyChanged += DisplayConfig_PropertyChanged;
 
             UpdateFileExposureInfo(ImageFile.Text);
-            DService_DeviceStatusChanged(sender, Device.DService.DeviceStatus);
-            Device.DService.DeviceStatusChanged += DService_DeviceStatusChanged;
         }
 
         private void Device_ConfigChanged(object? sender, EventArgs e) => UpdateCalibrationTemplates();
@@ -104,84 +101,12 @@ namespace ColorVision.Engine.Services.Devices.Calibration
             ComboxCalibrationTemplate.SelectedIndex = 0;
         }
 
-        private void DService_DeviceStatusChanged(object? sender, DeviceStatusType e)
-        {
-            if (_isDisposed)
-                return;
-
-            _deviceStatus = e;
-            if (!Dispatcher.CheckAccess())
-            {
-                Dispatcher.BeginInvoke(RefreshServiceState);
-                return;
-            }
-            RefreshServiceState();
-        }
-
         private void DisplayConfig_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
             if (e.PropertyName == nameof(DisplayCalibrationConfig.IsAdvancedExposure))
             {
                 if (Dispatcher.CheckAccess()) UpdateExposurePresentation();
                 else Dispatcher.BeginInvoke(UpdateExposurePresentation);
-            }
-            if (e.PropertyName == nameof(DisplayCalibrationConfig.UseLocalCalibration))
-            {
-                if (!Dispatcher.CheckAccess())
-                {
-                    Dispatcher.BeginInvoke(RefreshServiceState);
-                    return;
-                }
-                RefreshServiceState();
-            }
-        }
-
-        private void RefreshServiceState()
-        {
-            if (_isDisposed)
-                return;
-
-            void SetVisibility(UIElement element, Visibility visibility) { if (element.Visibility != visibility) element.Visibility = visibility; }
-
-            void HideAllButtons()
-            {
-                SetVisibility(ButtonUnauthorized, Visibility.Collapsed);
-                SetVisibility(TextBlockUnknow, Visibility.Collapsed);
-                SetVisibility(StackPanelContent, Visibility.Collapsed);
-                SetVisibility(TextBlockUnInit, Visibility.Collapsed);
-            }
-            // Default state
-            HideAllButtons();
-            if (Device.DisplayConfig.UseLocalCalibration)
-            {
-                SetVisibility(StackPanelContent, Visibility.Visible);
-                return;
-            }
-
-            switch (_deviceStatus)
-            {
-                case DeviceStatusType.Unauthorized:
-                    SetVisibility(ButtonUnauthorized, Visibility.Visible);
-                    break;
-                case DeviceStatusType.Unknown:
-                    SetVisibility(TextBlockUnknow, Visibility.Visible);
-                    break;
-                case DeviceStatusType.OffLine:
-                    break;
-                case DeviceStatusType.UnInit:
-                    SetVisibility(TextBlockUnInit, Visibility.Visible);
-                    break;
-                case DeviceStatusType.Closed:
-                    break;
-                case DeviceStatusType.LiveOpened:
-                case DeviceStatusType.Opened:
-                    SetVisibility(StackPanelContent, Visibility.Visible);
-                    break;
-                case DeviceStatusType.Closing:
-                case DeviceStatusType.Opening:
-                default:
-                    // No specific action needed
-                    break;
             }
         }
 
@@ -194,6 +119,8 @@ namespace ColorVision.Engine.Services.Devices.Calibration
 
         private async void Calibration_Click(object sender, RoutedEventArgs e)
         {
+            if (!Device.DisplayConfig.UseLocalCalibration && ServicesHelper.ShowLicenseFailureIfUnauthorized(this, Device)) return;
+
             if (Device.PhyCamera == null)
             {
                 MessageBox.Show(Application.Current.GetActiveWindow(), Properties.Resources.BeforeCalibrationSetupPhysicalCamera, "ColorVision");
@@ -463,7 +390,6 @@ namespace ColorVision.Engine.Services.Devices.Calibration
 
             _isDisposed = true;
             ObserveCalibrationTemplate(null);
-            Device.DService.DeviceStatusChanged -= DService_DeviceStatusChanged;
             Device.ConfigChanged -= Device_ConfigChanged;
             PhyCameraManager.GetInstance().Loaded -= PhyCameraManager_Loaded;
             ImageFile.TextChanged -= ImageFile_TextChanged;

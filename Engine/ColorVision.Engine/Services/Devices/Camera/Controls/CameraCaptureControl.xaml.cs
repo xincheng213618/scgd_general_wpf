@@ -124,6 +124,25 @@ namespace ColorVision.Engine.Services.Devices.Camera.Controls
 
         internal bool IsHardwareFocusRoiTestSelected => HardwareFocusRoiTestCheckBox.IsEnabled && HardwareFocusRoiTestCheckBox.IsChecked == true;
 
+        internal void ApplyState(CameraPanelState state, DisplayCameraConfig display, bool threeExposures, bool showAutoExposureND)
+        {
+            bool previewing = state.Mode == CameraPanelMode.Preview;
+            Visibility = state.ShowParameters ? Visibility.Visible : Visibility.Collapsed;
+            CaptureOnlyPanel.Visibility = state.Mode == CameraPanelMode.Capture ? Visibility.Visible : Visibility.Collapsed;
+            TakePhotoButton.IsEnabled = state.CanCapture;
+            AutoExposureButton.IsEnabled = state.CanCapture;
+            ReadFilterButton.IsEnabled = !state.Busy;
+            ChangeFilterButton.IsEnabled = !state.Busy;
+            AutoExposureND.Visibility = showAutoExposureND ? Visibility.Visible : Visibility.Collapsed;
+
+            bool rgb = !previewing && threeExposures;
+            SingleExposure.Visibility = rgb ? Visibility.Collapsed : Visibility.Visible;
+            RgbExposure.Visibility = rgb ? Visibility.Visible : Visibility.Collapsed;
+            GainPanel.IsEnabled = previewing || !display.IsGainControlledByCalibrationGroup;
+            GainPanel.ToolTip = !display.IsGainControlledByCalibrationGroup ? null
+                : previewing ? EngineLocalization.Get("预览增益；测量使用校正组增益") : display.GainSourceHint;
+        }
+
         internal void SetFocusOperationState(bool operating, bool busy, Button? activeFocus, bool canStop, bool stopping,
             bool? motorPowerEnabled = null, bool hardwareFocusRoiSupported = false, bool motorConnected = true)
         {

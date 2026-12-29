@@ -50,67 +50,32 @@ namespace ColorVision.Engine.Services.Devices.SMU
             this.ApplyChangedSelectedColor(DisPlayBorder);
         }
 
-        private void DService_DeviceStatusChanged(object? sender, DeviceStatusType e)
+        private static bool IsReady(DeviceStatusType status) =>
+            status is DeviceStatusType.Opened or DeviceStatusType.LiveOpened or DeviceStatusType.Free;
+
+        private bool CanClose => Device.SmuBackend.LocalOwned || IsReady(DService.DeviceStatus);
+
+        private string? ConnectionProgress => DService.DeviceStatus switch
         {
-            if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(() => DService_DeviceStatusChanged(sender, e)); return; }
-            void SetVisibility(UIElement element, Visibility visibility) { if (element.Visibility != visibility) element.Visibility = visibility; }
-            void HideAllButtons()
-            {
-                SetVisibility(TextBlockUnknow, Visibility.Collapsed);
-                SetVisibility(ButtonUnauthorized, Visibility.Collapsed);
-                SetVisibility(StackPanelContent, Visibility.Collapsed);
-                SetVisibility(TextBlockOffLine, Visibility.Collapsed);
-                SetVisibility(StackPanelOpen, Visibility.Collapsed);
-            }
-            // Default state
-            HideAllButtons();
-            StackPanelOpen.IsEnabled = e is DeviceStatusType.Opened or DeviceStatusType.LiveOpened or DeviceStatusType.Free;
-            ButtonSourceMeter1.IsEnabled = e is not (DeviceStatusType.Opening or DeviceStatusType.Closing)
-                && (e != DeviceStatusType.Busy || Device.SmuBackend.LocalOwned);
+            DeviceStatusType.Opening => Properties.Resources.DeviceStatusOpening,
+            DeviceStatusType.Closing => Properties.Resources.DeviceStatusClosing,
+            DeviceStatusType.Busy when !Device.SmuBackend.LocalOwned => Properties.Resources.DeviceStatusBusy,
+            _ => null
+        };
 
-            switch (e)
-            {
-                case DeviceStatusType.Unauthorized:
-                    SetVisibility(ButtonUnauthorized, Visibility.Visible);
-                    break;
-                case DeviceStatusType.Unknown:
-                    if (Device.SmuBackend.LocalOwned)
-                    {
-                        SetVisibility(StackPanelContent, Visibility.Visible);
-                        ButtonSourceMeter1.Content = ColorVision.Engine.Properties.Resources.Close;
-                    }
-                    SetVisibility(TextBlockUnknow, Visibility.Visible);
-                    break;
-                case DeviceStatusType.OffLine:
-                    SetVisibility(TextBlockOffLine, Visibility.Visible);
-                    break;
-                case DeviceStatusType.UnInit:
-                    SetVisibility(StackPanelContent, Visibility.Visible);
-                    break;
-                case DeviceStatusType.Closed:
-                    SetVisibility(StackPanelContent, Visibility.Visible);
-                    ButtonSourceMeter1.Content = ColorVision.Engine.Properties.Resources.Open;
-                    break;
-                case DeviceStatusType.LiveOpened:
-                case DeviceStatusType.Opened:
-                case DeviceStatusType.Free:
-                case DeviceStatusType.Busy:
-                    SetVisibility(StackPanelOpen, Visibility.Visible);
-                    SetVisibility(StackPanelContent, Visibility.Visible);
-                    ButtonSourceMeter1.Content = ColorVision.Engine.Properties.Resources.Close;
-                    break;
-                case DeviceStatusType.Closing:
-                    SetVisibility(StackPanelContent, Visibility.Visible);
-                    ButtonSourceMeter1.Content = ColorVision.Engine.Properties.Resources.Closing;
-                    break;
-                case DeviceStatusType.Opening:
-                    SetVisibility(StackPanelContent, Visibility.Visible);
-                    ButtonSourceMeter1.Content = ColorVision.Engine.Properties.Resources.Opening;
-                    break;
-                default:
-                    break;
-            }
+        private void DService_DeviceStatusChanged(object? sender, DeviceStatusType status)
+        {
+            if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(() => DService_DeviceStatusChanged(sender, status)); return; }
 
+            bool ready = IsReady(status);
+            bool showConnection = status != DeviceStatusType.OffLine && (status != DeviceStatusType.Unknown || Device.SmuBackend.LocalOwned);
+            TextBlockUnknow.Visibility = status == DeviceStatusType.Unknown ? Visibility.Visible : Visibility.Collapsed;
+            TextBlockOffLine.Visibility = status == DeviceStatusType.OffLine ? Visibility.Visible : Visibility.Collapsed;
+            StackPanelContent.Visibility = showConnection ? Visibility.Visible : Visibility.Collapsed;
+            StackPanelOpen.Visibility = ready || status == DeviceStatusType.Busy ? Visibility.Visible : Visibility.Collapsed;
+            StackPanelOpen.IsEnabled = ready;
+            ButtonSourceMeter1.IsEnabled = status is not (DeviceStatusType.Opening or DeviceStatusType.Closing)
+                && (status != DeviceStatusType.Busy || Device.SmuBackend.LocalOwned);
             this.TryGetTimedButtonOperations()?.RefreshIdleState(ButtonSourceMeter1);
         }
 
@@ -133,8 +98,9 @@ namespace ColorVision.Engine.Services.Devices.SMU
             if (sender is Button button)
             {
                 EnsureTimedButtonOperations();
-                if (!Device.SmuBackend.LocalOwned && DService.DeviceStatus is not (DeviceStatusType.Opened or DeviceStatusType.LiveOpened or DeviceStatusType.Free))
+                if (!CanClose)
                 {
+                    if (ServicesHelper.ShowLicenseFailureIfUnauthorized(this, Device)) return;
                     if (!cvColorVision.PassSx.IsSupportedDeviceType(Config.DevType)) return;
                     MsgRecord msgRecord = DService.Open(Config.IsNet, Config.DevName);
                     ServicesHelper.SendTimedCommand(this, button, msgRecord, onTerminalStateChanged: (record, state) =>
@@ -258,12 +224,12 @@ namespace ColorVision.Engine.Services.Devices.SMU
             TimedButtonOperationRegistry operations = this.GetTimedButtonOperations(BuildButtonOperationKey);
             operations.Register(ButtonSourceMeter1, options =>
             {
-                options.ContentFactory = stats => Device.SmuBackend.LocalOwned || DService.DeviceStatus is DeviceStatusType.Opened or DeviceStatusType.LiveOpened or DeviceStatusType.Free
-                    ? ColorVision.Engine.Properties.Resources.Close
-                    : TimedButtonOperationTextFormatter.BuildCompactContent(ColorVision.Engine.Properties.Resources.Open, stats);
-                options.ToolTipFactory = stats => Device.SmuBackend.LocalOwned || DService.DeviceStatus is DeviceStatusType.Opened or DeviceStatusType.LiveOpened or DeviceStatusType.Free
+                options.ContentFactory = stats => ConnectionProgress ?? (CanClose
+                    ? Properties.Resources.Close
+                    : TimedButtonOperationTextFormatter.BuildCompactContent(Properties.Resources.Open, stats));
+                options.ToolTipFactory = stats => ConnectionProgress ?? (CanClose
                     ? Properties.Resources.CloseSourceMeter
-                    : TimedButtonOperationTextFormatter.BuildTooltip(Properties.Resources.OpenSourceMeter, stats);
+                    : TimedButtonOperationTextFormatter.BuildTooltip(Properties.Resources.OpenSourceMeter, stats));
             });
 
             operations.Register(MeasureDataButton);

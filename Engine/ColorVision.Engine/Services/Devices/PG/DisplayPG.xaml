@@ -3,10 +3,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:displayUi="clr-namespace:ColorVision.UI;assembly=ColorVision.UI"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:hc="https://handyorg.github.io/handycontrol"
              xmlns:local="clr-namespace:ColorVision.Engine.Services.Devices.PG"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             xmlns:mqtt="clr-namespace:ColorVision.Engine.MQTT"
              xmlns:properties="clr-namespace:ColorVision.Engine.Properties"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance local:DevicePG}"
@@ -36,24 +34,20 @@
             <StackPanel>
                 <TextBlock x:Name="TextBlockUnknow" HorizontalAlignment="Left" Text="{x:Static properties:Resources.UnknownStatus}" />
                 <TextBlock x:Name="TextBlockOffLine" HorizontalAlignment="Left" Text="{x:Static properties:Resources.offline}" />
-                <Button x:Name="ButtonUnauthorized"  HorizontalAlignment="Left"  Margin="0,0,0,3" Command="{Binding EditCommand}" Content="{x:Static properties:Resources.Unregistered}" />
                 <StackPanel x:Name="StackPanelContent">
                     <StackPanel Orientation="Horizontal">
-                        <DockPanel x:Name="ButtonOpen" HorizontalAlignment="Left"  Margin="0,0,0,3">
-                            <Button x:Name="OpenButton"   Click="PGOpen" Content="{x:Static properties:Resources.Open}" />
-
-                        </DockPanel>
-                        <DockPanel x:Name="ButtonClose" HorizontalAlignment="Left"   Margin="0,0,0,3">
-                            <Button x:Name="CloseButton"  Background="Red" Click="PGClose" Content="{x:Static properties:Resources.Close}" Foreground="White" />
-                        </DockPanel>
+                        <Button x:Name="OpenButton" Style="{DynamicResource CV.DeviceControl.ConnectionButton}" Click="PGOpen" Content="{x:Static properties:Resources.Open}" />
+                        <Button x:Name="CloseButton" Style="{DynamicResource CV.DeviceControl.ConnectionButton}" Background="Red" Click="PGClose" Content="{x:Static properties:Resources.Close}" Foreground="White" />
+                        <Button Margin="5,0,0,0" Style="{DynamicResource CV.Button.SettingsIcon}" Command="{Binding EditCommand}"
+                                ToolTip="{x:Static properties:Resources.ModifyConfiguration}" AutomationProperties.Name="{x:Static properties:Resources.ModifyConfiguration}" />
                     </StackPanel>
-
-                    <Grid x:Name="PGOperationPanel">
+                    <Grid x:Name="CommandPanel" Margin="0,3,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
@@ -66,16 +60,23 @@
                         <TextBox x:Name="PGFrameText" Grid.Row="2" Grid.Column="0" Margin="2" VerticalContentAlignment="Center" BorderThickness="0,0,0,1" Text="0" ToolTip="{x:Static properties:Resources.PG_ImageNumberTooltip}" />
                         <Button Grid.Row="2" Grid.Column="1" Margin="2" Click="PGSwitchFramePG" Content="{x:Static properties:Resources.Switch}" ToolTip="{x:Static properties:Resources.PG_SwitchImageTooltip}" />
                         <Button Grid.Row="3" Grid.ColumnSpan="2" Margin="2" Click="PGReSetPG" Content="ReSet" />
-                    </Grid>
-
-                    <StackPanel>
-                        <DockPanel Margin="0,0,0,5">
+                        <DockPanel Grid.Row="4" Grid.ColumnSpan="2" Margin="0,2,0,0">
                             <Button Width="60" Margin="2,0" Click="PGSendCmd" Content="{x:Static properties:Resources.Send}" DockPanel.Dock="Right" />
                             <TextBlock Margin="0,0,5,0" Text="{x:Static properties:Resources.PGCommand}" />
                             <TextBox x:Name="PGCmdMsg" BorderThickness="0,0,0,1" />
                         </DockPanel>
-                    </StackPanel>
-                    <TextBlock Text="{Binding LastLocalResponse}" TextWrapping="Wrap" MaxHeight="90" Margin="2,4"/>
+                    </Grid>
+                    <TextBlock Text="{Binding LastLocalResponse}" TextWrapping="Wrap" MaxHeight="90" Margin="2,4,2,0">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                <Style.Triggers>
+                                    <Trigger Property="Text" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                 </StackPanel>
             </StackPanel>
         </Border>

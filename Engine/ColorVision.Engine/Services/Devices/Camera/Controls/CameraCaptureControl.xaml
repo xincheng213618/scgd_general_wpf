@@ -8,7 +8,7 @@
              xmlns:properties="clr-namespace:ColorVision.Engine.Properties"
              xmlns:engine="clr-namespace:ColorVision.Engine"
              xmlns:winf="clr-namespace:System.Windows.Forms;assembly=System.Windows.Forms"
-             x:Class="ColorVision.Engine.Services.Devices.Camera.Controls.CameraCaptureControl" MinWidth="240" mc:Ignorable="d">
+             x:Class="ColorVision.Engine.Services.Devices.Camera.Controls.CameraCaptureControl" d:DesignWidth="240" mc:Ignorable="d">
     <StackPanel>
         <Grid x:Name="ExposurePanel">
             <Grid.ColumnDefinitions>
@@ -51,13 +51,13 @@
                 <TextBlock Text="{x:Static properties:Resources.Gain}" Margin="0,0,3,0"/>
                 <TextBox Width="46" Text="{local:CameraAcquisitionInput Gain}"/>
             </DockPanel>
-            <DockPanel x:Name="AveragePanel" DockPanel.Dock="Left" Margin="0,0,5,0">
+            <DockPanel x:Name="AveragePanel" DockPanel.Dock="Left" Margin="0,0,5,0" Visibility="{Binding ElementName=CaptureOnlyPanel, Path=Visibility}">
                 <TextBlock Text="{engine:EngineLang CameraPanel_Averages}" Margin="0,0,3,0"/>
                 <TextBox Width="32" Text="{Binding DisplayConfig.AvgCount}"/>
             </DockPanel>
             <DockPanel>
                 <TextBlock Text="{x:Static properties:Resources.Flip}" Margin="0,0,3,0"/>
-                <ComboBox x:Name="CBFilp" MinWidth="60" DisplayMemberPath="Key" SelectedValue="{Binding DisplayConfig.FlipMode}" SelectedValuePath="Value" Style="{StaticResource ComboBox.Small}"/>
+                <ComboBox x:Name="CBFilp" MinWidth="0" DisplayMemberPath="Key" SelectedValue="{Binding DisplayConfig.FlipMode}" SelectedValuePath="Value" Style="{StaticResource ComboBox.Small}"/>
             </DockPanel>
         </DockPanel>
         <StackPanel x:Name="CaptureOnlyPanel">
@@ -65,7 +65,7 @@
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="62"/>
+                        <ColumnDefinition Width="Auto" MinWidth="62"/>
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>

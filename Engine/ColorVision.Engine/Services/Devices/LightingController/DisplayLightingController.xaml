@@ -41,19 +41,16 @@
             <StackPanel>
                 <TextBlock x:Name="TextBlockUnknown" Text="{x:Static properties:Resources.UnknownStatus}" />
                 <TextBlock x:Name="TextBlockOffline" Text="{x:Static properties:Resources.offline}" />
-                <Button x:Name="ButtonUnauthorized"
-                        HorizontalAlignment="Left"
-                        Margin="0,0,0,4"
-                        Command="{Binding EditCommand}"
-                        Content="{x:Static properties:Resources.Unregistered}" />
 
                 <StackPanel x:Name="ControlPanel">
-                    <StackPanel Margin="0,0,0,4" Orientation="Horizontal">
-                        <Button x:Name="ButtonOpen" Margin="0,0,4,0" Click="Open_Click" Content="{x:Static properties:Resources.Open}" />
-                        <Button x:Name="ButtonClose" Background="Red" Click="Close_Click" Content="{x:Static properties:Resources.Close}" Foreground="White" />
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="ButtonOpen" Style="{DynamicResource CV.DeviceControl.ConnectionButton}" Click="Open_Click" Content="{x:Static properties:Resources.Open}" />
+                        <Button x:Name="ButtonClose" Style="{DynamicResource CV.DeviceControl.ConnectionButton}" Background="Red" Click="Close_Click" Content="{x:Static properties:Resources.Close}" Foreground="White" />
+                        <Button Margin="5,0,0,0" Style="{DynamicResource CV.Button.SettingsIcon}" Command="{Binding EditCommand}"
+                                ToolTip="{x:Static properties:Resources.ModifyConfiguration}" AutomationProperties.Name="{x:Static properties:Resources.ModifyConfiguration}" />
                     </StackPanel>
 
-                    <StackPanel x:Name="ChannelsPanel">
+                    <StackPanel x:Name="ChannelsPanel" Margin="0,4,0,0">
                         <ComboBox x:Name="CbChannel"
                                   Width="80"
                                   Margin="0,0,0,4"

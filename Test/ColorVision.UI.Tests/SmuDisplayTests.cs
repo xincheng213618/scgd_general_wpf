@@ -1,5 +1,6 @@
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.SMU;
+using EngineResources = ColorVision.Engine.Properties.Resources;
 using ColorVision.Themes;
 using System.Windows;
 using System.Windows.Controls;
@@ -43,14 +44,23 @@ public sealed class SmuDisplayTests
                 }
             }
 
+            await Check(DeviceStatusType.Unauthorized, false);
+            Assert.True(card.ButtonSourceMeter1.IsEnabled);
             await Check(DeviceStatusType.UnInit, false);
             await Check(DeviceStatusType.Opening, false);
+            Assert.Equal(EngineResources.DeviceStatusOpening, card.ButtonSourceMeter1.Content);
+            Assert.False(card.ButtonSourceMeter1.IsEnabled);
             await Check(DeviceStatusType.Opened, true, true);
             await Check(DeviceStatusType.LiveOpened, true, true);
             await Check(DeviceStatusType.Busy, true);
+            Assert.Equal(EngineResources.DeviceStatusBusy, card.ButtonSourceMeter1.Content);
+            Assert.False(card.ButtonSourceMeter1.IsEnabled);
             await Check(DeviceStatusType.Free, true, true);
             await Check(DeviceStatusType.Closing, false);
+            Assert.Equal(EngineResources.DeviceStatusClosing, card.ButtonSourceMeter1.Content);
+            Assert.False(card.ButtonSourceMeter1.IsEnabled);
             await Check(DeviceStatusType.Closed, false);
+            Assert.True(card.ButtonSourceMeter1.IsEnabled);
         }
         finally
         {

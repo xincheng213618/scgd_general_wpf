@@ -18,6 +18,15 @@ namespace ColorVision.Engine.Services
     {
         public const string ImageFileDialogFilter = "Image files (*.jpg, *.jpeg, *.png, *.tif, *.tiff, *.bmp, *.gif, *.webp, *.cvraw, *.cvcie)|*.jpg;*.jpeg;*.png;*.tif;*.tiff;*.bmp;*.gif;*.webp;*.cvraw;*.cvcie|All files (*.*)|*.*";
 
+        public static bool ShowLicenseFailureIfUnauthorized(FrameworkElement owner, DeviceService device)
+        {
+            if (device.GetMQTTService()?.DeviceStatus != DeviceStatusType.Unauthorized)
+                return false;
+
+            MessageBox1.Show(Window.GetWindow(owner), device.LicenseFailureText, device.Name, MessageBoxButton.OK, MessageBoxImage.Error);
+            return true;
+        }
+
         public static bool IsTemplateSelected(ComboBox comboBox, string errorMessage)
         {
             if (comboBox.SelectedIndex == -1)

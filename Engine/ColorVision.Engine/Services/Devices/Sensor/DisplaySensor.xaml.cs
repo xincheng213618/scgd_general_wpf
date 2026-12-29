@@ -41,58 +41,17 @@ namespace ColorVision.Engine.Services.Devices.Sensor
 
         }
 
-        private void DService_DeviceStatusChanged(object? sender, DeviceStatusType e)
+        private void DService_DeviceStatusChanged(object? sender, DeviceStatusType status)
         {
-            void SetVisibility(UIElement element, Visibility visibility) { if (element.Visibility != visibility) element.Visibility = visibility; }
-            void HideAllButtons()
-            {
-                SetVisibility(ButtonOpen, Visibility.Collapsed);
-                SetVisibility(ButtonClose, Visibility.Collapsed);
-                SetVisibility(ButtonUnauthorized, Visibility.Collapsed);
-                SetVisibility(TextBlockUnknow, Visibility.Collapsed);
-                SetVisibility(StackPanelContent, Visibility.Collapsed);
-                SetVisibility(TextBlockOffLine, Visibility.Collapsed);
+            bool available = status is not (DeviceStatusType.Unknown or DeviceStatusType.OffLine);
+            bool showClose = status is DeviceStatusType.Opened or DeviceStatusType.LiveOpened or DeviceStatusType.Busy
+                or DeviceStatusType.Free or DeviceStatusType.Opening or DeviceStatusType.Closing;
 
-            }
-            // Default state
-            HideAllButtons();
-
-            switch (e)
-            {
-                case DeviceStatusType.Unauthorized:
-                    SetVisibility(ButtonUnauthorized, Visibility.Visible);
-                    break;
-                case DeviceStatusType.Unknown:
-                    SetVisibility(TextBlockUnknow, Visibility.Visible);
-                    break;
-                case DeviceStatusType.OffLine:
-                    SetVisibility(TextBlockOffLine, Visibility.Visible);
-                    break;
-                case DeviceStatusType.UnInit:
-                    SetVisibility(StackPanelContent, Visibility.Visible);
-                    SetVisibility(ButtonOpen, Visibility.Visible);
-                    break;
-                case DeviceStatusType.Closed:
-                    SetVisibility(StackPanelContent, Visibility.Visible);
-                    SetVisibility(ButtonOpen, Visibility.Visible);
-                    break;
-                case DeviceStatusType.LiveOpened:
-                case DeviceStatusType.Opened:
-                case DeviceStatusType.Busy:
-                case DeviceStatusType.Free:
-                    SetVisibility(StackPanelContent, Visibility.Visible);
-                    SetVisibility(ButtonClose, Visibility.Visible);
-                    break;
-                case DeviceStatusType.Closing:
-                case DeviceStatusType.Opening:
-                    SetVisibility(StackPanelContent, Visibility.Visible);
-                    SetVisibility(ButtonClose, Visibility.Visible);
-                    break;
-                default:
-                    SetVisibility(StackPanelContent, Visibility.Visible);
-                    SetVisibility(ButtonOpen, Visibility.Visible);
-                    break;
-            }
+            TextBlockUnknow.Visibility = status == DeviceStatusType.Unknown ? Visibility.Visible : Visibility.Collapsed;
+            TextBlockOffLine.Visibility = status == DeviceStatusType.OffLine ? Visibility.Visible : Visibility.Collapsed;
+            ButtonOpen.Visibility = available && !showClose ? Visibility.Visible : Visibility.Collapsed;
+            ButtonClose.Visibility = showClose ? Visibility.Visible : Visibility.Collapsed;
+            StackPanelContent.Visibility = available && status != DeviceStatusType.Unauthorized ? Visibility.Visible : Visibility.Collapsed;
         }
 
         public event RoutedEventHandler Selected;
@@ -104,6 +63,8 @@ namespace ColorVision.Engine.Services.Devices.Sensor
 
         private void Open_Click(object sender, RoutedEventArgs e)
         {
+            if (ServicesHelper.ShowLicenseFailureIfUnauthorized(this, Device)) return;
+
             if (!Device.SensorBackend.OpensLocally && !DeviceService.Config.IsNet)
             {
                 string portName = DeviceService.Config.Addr;

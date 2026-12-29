@@ -113,7 +113,9 @@ NaN/Infinity、零 CIE y、XYZ 换算溢出、采集/导入中的非法峰值 AD
 | 本地 `LocalFileCalibrationService.Calibrate` | 需要关联的 `DeviceCamera`、可解析的校准文件；曝光必须有限且大于 0；加载后必须含 RAW | 执行本地校正，写结果文件，再直接把结果模型交给视图；数据库保存是后续可失败步骤 |
 | MQTT `MQTTCalibration.Calibration` | 发送服务可访问的 `ImgFileName`、`FileType`、`TemplateParam.ID/Name`，以及 `DeviceParam.exp=[R,G,B]`、`gain=1` | 本次请求收到匹配的最终回执后，按正数 `MasterId` 从提交时的数据库查询图像结果 |
 
-本地入口支持能加载为 RAW 的 CVRAW、TIFF 或普通位图；当前文件服务对不含 RAW 的 CVCIE 输入会报错并提示切换 MQTT，不自动回退。仅有物理相机条目也不足以启用本地校正，还须有 `PhyCamera.DeviceCamera` 和有效本地校准资源。选择本地后端时，显示入口不以 MQTT 设备已打开为前提；这不免除本地文件和运行库依赖。
+展开校正卡片即可选择文件和模板，点击“计算”时按所选后端执行。服务状态变化不会隐藏输入区。服务已经回报未授权时，使用服务计算会提示原因，使用本地校正不受影响。
+
+本地入口支持能加载为 RAW 的 CVRAW、TIFF 或普通位图。当前文件服务对不含 RAW 的 CVCIE 输入会报错并提示切换 MQTT，不自动回退。本地校正需要 `PhyCamera.DeviceCamera`、有效本地校准资源和运行库。
 
 本地相机、文件和流程从整个模板确定工作位深。DarkNoise、缺陷点和几何校正支持 8／16 位。线性度要求 16 位；V1 DSNU 和均匀场按表头指定的 RAW 位深工作，V0 表不指定位深；亮度／颜色模型按可选的整数 `bpp` 指定 8 或 16 位。DSNU 文件中的偏置为 16 位无符号数，均匀场系数为 32 位浮点数。模板要求 16 位时，8 位 RAW 左移 8 位补零（255 转为 65280）；各项位深要求冲突时停止准备。原始采集记录保留采集位深，结果 CVRAW 文件头记录保存位深。
 

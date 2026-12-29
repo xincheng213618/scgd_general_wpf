@@ -8,7 +8,7 @@
              xmlns:properties="clr-namespace:ColorVision.Engine.Properties"
              xmlns:engine="clr-namespace:ColorVision.Engine"
              xmlns:winf="clr-namespace:System.Windows.Forms;assembly=System.Windows.Forms"
-             x:Class="ColorVision.Engine.Services.Devices.Camera.Controls.CameraPreviewControl" MinWidth="240" mc:Ignorable="d">
+             x:Class="ColorVision.Engine.Services.Devices.Camera.Controls.CameraPreviewControl" d:DesignWidth="240" mc:Ignorable="d">
     <StackPanel>
         <Grid x:Name="VidJogPanel" Margin="0,2,0,3" Visibility="Collapsed">
             <Grid.ColumnDefinitions>

@@ -28,27 +28,23 @@
                     <Button Style="{DynamicResource ButtonProperty.OnDeviceRow}" Command="{Binding PropertyCommand}" ToolTip="{x:Static properties:Resources.Property}" />
                 </displayUi:DisplayControlHeaderActions>
 
-                <ToggleButton x:Name="DisplayHeaderToggle" Content="{Binding Config.Name}" IsChecked="True" Style="{DynamicResource CV.DeviceControl.HeaderToggle}" ToolTip="{Binding DService.DeviceStatus}" />
+                <ToggleButton x:Name="DisplayHeaderToggle" Content="{Binding Config.Name}" IsChecked="True" Style="{DynamicResource CV.DeviceControl.HeaderToggle}" />
             </DockPanel>
         </displayUi:DisplayControlHeader>
 
         <Border x:Name="DisPlayBorder" Style="{DynamicResource CV.DeviceControl.Body}" Visibility="{Binding ElementName=DisplayHeaderToggle, Path=IsChecked, Converter={StaticResource bool2VisibilityConverter}}">
-            <StackPanel>
-                <TextBlock x:Name="TextBlockUnknow"  Text="{x:Static properties:Resources.UnknownStatus}"  HorizontalAlignment="Left"/>
-                <Button x:Name="ButtonUnauthorized" Margin="0,0,0,3" Command="{Binding EditCommand}" Content="{Binding LicenseFailureText}"  HorizontalAlignment="Left" />
-                <devices:DeviceCalculationGrid x:Name="StackPanelContent">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <DockPanel Margin="0,2" HorizontalAlignment="Left">
-                        <ContentControl x:Name="CalculateAction" DockPanel.Dock="Right" Margin="5,0,0,0" Height="24" VerticalContentAlignment="Stretch" />
-                        <ComboBox x:Name="CB_Algorithms" Height="24" MinWidth="100" MaxWidth="176" DisplayMemberPath="DisplayName"
-                                  ToolTip="{Binding SelectedItem.DisplayName, RelativeSource={RelativeSource Self}}" Style="{StaticResource ComboBox.Small}" />
-                    </DockPanel>
-                    <ContentControl Grid.Row="1" x:Name="PanelParameters" HorizontalContentAlignment="Stretch" />
-                </devices:DeviceCalculationGrid>
-            </StackPanel>
+            <devices:DeviceCalculationGrid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <DockPanel Margin="0,2" HorizontalAlignment="Left">
+                    <ContentControl x:Name="CalculateAction" DockPanel.Dock="Right" Margin="5,0,0,0" Height="24" VerticalContentAlignment="Stretch" />
+                    <ComboBox x:Name="CB_Algorithms" Height="24" MinWidth="100" MaxWidth="176" DisplayMemberPath="DisplayName"
+                              ToolTip="{Binding SelectedItem.DisplayName, RelativeSource={RelativeSource Self}}" Style="{StaticResource ComboBox.Small}" />
+                </DockPanel>
+                <ContentControl Grid.Row="1" x:Name="PanelParameters" HorizontalContentAlignment="Stretch" />
+            </devices:DeviceCalculationGrid>
         </Border>
     </StackPanel>
 

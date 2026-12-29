@@ -93,9 +93,6 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
 
             this.AddViewConfig(Device.ViewRegistration, DisPlayName);
             this.ApplyChangedSelectedColor(DisPlayBorder);
-
-            UpdateUI(Device.DService.DeviceStatus);
-            Device.DService.DeviceStatusChanged += DService_DeviceStatusChanged;
         }
 
         private void CB_Algorithms_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -111,7 +108,11 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
                 var parameters = new DisplayAlgorithmConfigurationBuilder { ShowTemplateLabels = false }.Build(algorithm.Configuration);
                 // Each in-flight command tracks its own button, even while another algorithm is selected.
                 var calculate = new Button { Content = Properties.Resources.Calculate };
-                calculate.Click += (_, _) => DisplayAlgorithmControl.Calculate(algorithm, calculate);
+                calculate.Click += (_, _) =>
+                {
+                    if (!ServicesHelper.ShowLicenseFailureIfUnauthorized(this, Device))
+                        DisplayAlgorithmControl.Calculate(algorithm, calculate);
+                };
                 editor = (parameters, calculate);
                 _panelEditors.Add(meta.Type, editor);
             }
@@ -119,42 +120,6 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             Device.DisplayConfig.LastSelectTemplate = meta.Name;
             PanelParameters.Content = editor.Parameters;
             CalculateAction.Content = editor.Calculate;
-        }
-
-        private void UpdateUI(DeviceStatusType status)
-        {
-            static void SetVisibility(UIElement element, Visibility visibility)
-            {
-                if (element.Visibility != visibility)
-                {
-                    element.Visibility = visibility;
-                }
-            }
-
-            SetVisibility(ButtonUnauthorized, Visibility.Collapsed);
-            SetVisibility(TextBlockUnknow, Visibility.Collapsed);
-            SetVisibility(StackPanelContent, Visibility.Collapsed);
-
-            switch (status)
-            {
-                case DeviceStatusType.Unauthorized:
-                    SetVisibility(ButtonUnauthorized, Visibility.Visible);
-                    break;
-                case DeviceStatusType.Unknown:
-                    SetVisibility(TextBlockUnknow, Visibility.Visible);
-                    break;
-                default:
-                    SetVisibility(StackPanelContent, Visibility.Visible);
-                    break;
-            }
-        }
-
-        private void DService_DeviceStatusChanged(object? sender, DeviceStatusType e)
-        {
-            if (_isDisposed)
-                return;
-
-            UpdateUI(e);
         }
 
         public event RoutedEventHandler? Selected;
@@ -186,7 +151,6 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
                 return;
 
             _isDisposed = true;
-            Device.DService.DeviceStatusChanged -= DService_DeviceStatusChanged;
             CB_Algorithms.SelectionChanged -= CB_Algorithms_SelectionChanged;
 
             CB_Algorithms.ItemsSource = null;

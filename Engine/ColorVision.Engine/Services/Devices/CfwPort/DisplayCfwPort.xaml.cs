@@ -161,58 +161,23 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
                 || (target == SecondWheelTarget && Device.RecentPositions.Second != hole.HoleIndex);
         }
 
-        private void DService_DeviceStatusChanged(object? sender, DeviceStatusType e)
+        private void DService_DeviceStatusChanged(object? sender, DeviceStatusType status)
         {
-            if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(() => DService_DeviceStatusChanged(sender, e)); return; }
+            if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(() => DService_DeviceStatusChanged(sender, status)); return; }
             if (disposed || !ReferenceEquals(Device, subscribedDevice) || !ReferenceEquals(DService, subscribedService)) return;
-            OpeningPositionText.Visibility = e == DeviceStatusType.Opening && Device.CfwBackend.OpensLocally
-                ? Visibility.Visible : Visibility.Collapsed;
-            RefreshPositionActions();
-            ButtonClose.IsEnabled = e != DeviceStatusType.Closing;
-            void SetVisibility(UIElement element, Visibility visibility) { if (element.Visibility != visibility) element.Visibility = visibility; }
-            void HideAllButtons()
-            {
-                SetVisibility(ButtonOpen, Visibility.Collapsed);
-                SetVisibility(ButtonClose, Visibility.Collapsed);
-                SetVisibility(ButtonInit, Visibility.Collapsed);
-                SetVisibility(ButtonOffline, Visibility.Collapsed);
-                SetVisibility(ButtonUnauthorized, Visibility.Collapsed);
-                SetVisibility(TextBlockUnknow, Visibility.Collapsed);
-                SetVisibility(PositionActions, Visibility.Collapsed);
-            }
-            HideAllButtons();
 
-            switch (e)
-            {
-                case DeviceStatusType.Unauthorized:
-                    SetVisibility(ButtonUnauthorized, Visibility.Visible);
-                    break;
-                case DeviceStatusType.Unknown:
-                    SetVisibility(TextBlockUnknow, Visibility.Visible);
-                    break;
-                case DeviceStatusType.OffLine:
-                    SetVisibility(ButtonOffline, Visibility.Visible);
-                    break;
-                case DeviceStatusType.UnInit:
-                    SetVisibility(ButtonInit, Visibility.Visible);
-                    break;
-                case DeviceStatusType.Closing:
-                    SetVisibility(ButtonClose, Visibility.Visible);
-                    break;
-                case DeviceStatusType.Closed:
-                    SetVisibility(ButtonOpen, Visibility.Visible);
-                    break;
-                case DeviceStatusType.LiveOpened:
-                case DeviceStatusType.Opening:
-                case DeviceStatusType.Opened:
-                case DeviceStatusType.Busy:
-                case DeviceStatusType.Free:
-                    SetVisibility(PositionActions, DeviceCfwPort.HasOpenConnection(e) ? Visibility.Visible : Visibility.Collapsed);
-                    SetVisibility(ButtonClose, Visibility.Visible);
-                    break;
-                default:
-                    break;
-            }
+            bool connected = DeviceCfwPort.HasOpenConnection(status);
+            bool showClose = connected || status is DeviceStatusType.Opening or DeviceStatusType.Closing;
+            TextBlockUnknow.Visibility = status == DeviceStatusType.Unknown ? Visibility.Visible : Visibility.Collapsed;
+            ButtonOffline.Visibility = status == DeviceStatusType.OffLine ? Visibility.Visible : Visibility.Collapsed;
+            ButtonInit.Visibility = status == DeviceStatusType.UnInit ? Visibility.Visible : Visibility.Collapsed;
+            ButtonOpen.Visibility = status is DeviceStatusType.Closed or DeviceStatusType.Unauthorized ? Visibility.Visible : Visibility.Collapsed;
+            ButtonClose.Visibility = showClose ? Visibility.Visible : Visibility.Collapsed;
+            ButtonClose.IsEnabled = status != DeviceStatusType.Closing;
+            OpeningPositionText.Visibility = status == DeviceStatusType.Opening && Device.CfwBackend.OpensLocally
+                ? Visibility.Visible : Visibility.Collapsed;
+            PositionActions.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
+            RefreshPositionActions();
         }
 
         public event RoutedEventHandler Selected;
@@ -222,7 +187,12 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
         public bool IsSelected { get => _IsSelected; set { _IsSelected = value; SelectChanged?.Invoke(this, new RoutedEventArgs()); if (value) Selected?.Invoke(this, new RoutedEventArgs()); else Unselected?.Invoke(this, new RoutedEventArgs()); } }
 
 
-        private void Open_Click(object sender, RoutedEventArgs e) => RunCommand(DService.Open);
+        private void Open_Click(object sender, RoutedEventArgs e)
+        {
+            if (!ServicesHelper.ShowLicenseFailureIfUnauthorized(this, Device))
+                RunCommand(DService.Open);
+        }
+
         private void Close_Click(object sender, RoutedEventArgs e) => RunCommand(DService.Clsoe);
 
         private void SetPort_Click(object sender, RoutedEventArgs e)

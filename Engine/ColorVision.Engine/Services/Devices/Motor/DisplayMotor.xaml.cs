@@ -36,8 +36,10 @@ namespace ColorVision.Engine.Services.Devices.Motor
 
         private void DeviceService_DeviceStatusChanged(object? sender, DeviceStatusType e)
         {
+            MotorActions.Visibility = e == DeviceStatusType.Unauthorized ? Visibility.Collapsed : Visibility.Visible;
             switch (e)
             {
+                case DeviceStatusType.Unauthorized:
                 case DeviceStatusType.Closed:
                     ButtonSwitch.Content = Properties.Resources.Connect;
                     break;
@@ -57,8 +59,10 @@ namespace ColorVision.Engine.Services.Devices.Motor
         {
             if (sender is Button button)
             {
-                if ( button.Content.ToString() == Properties.Resources.Connect)
+                if (button.Content.ToString() == Properties.Resources.Connect)
                 {
+                    if (ServicesHelper.ShowLicenseFailureIfUnauthorized(this, Device)) return;
+
                     var msgRecord = DeviceService.Open();
                     ServicesHelper.SendCommand(button, msgRecord);
                 }

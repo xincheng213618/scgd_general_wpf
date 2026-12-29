@@ -31,23 +31,29 @@
         </displayUi:DisplayControlHeader>
         <Border x:Name="DisPlayBorder" Style="{DynamicResource CV.DeviceControl.Body}" Visibility="{Binding ElementName=DisplayHeaderToggle, Path=IsChecked, Converter={StaticResource bool2VisibilityConverter}}" >
             <StackPanel>
-                <Button x:Name="ButtonSwitch" Margin="0,2" Content="{x:Static properties:Resources.Connect}"  Click="Open_Click"/>
-                <DockPanel Margin="0,2">
-                    <Button  DockPanel.Dock="Right" Content="{x:Static properties:Resources.Move}"  Click="Move_Click" />
-                    <CheckBox  x:Name="CheckBoxIsAbs" Content="{x:Static properties:Resources.AbsolutePosition}" />
-                    <TextBox x:Name="TextPos" Text="0"  BorderThickness="0,0,0,1" Margin="5,0"/>
-                </DockPanel>
-                <DockPanel Margin="0,2">
-                    <Button  DockPanel.Dock="Right" Content="{x:Static properties:Resources.AdjustAperture}"  Click="Move1_Click" />
-                    <TextBlock Text="{x:Static properties:Resources.Aperture}"  Width="40"  />
-                    <TextBox x:Name="TextDiaphragm" Text="0"  BorderThickness="0,0,0,1"  Margin="5,0"/>
-                </DockPanel>
-                <Button  Margin="0,2" Content="{x:Static properties:Resources.HomePosition}"  Click="GoHome_Click" />
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" Content="{x:Static properties:Resources.AcquirePosition}"  Click="GetPosition_Click" />
-                    <TextBlock Text="{x:Static properties:Resources.CurrentPosition}" Width="80"/>
-                    <TextBox IsReadOnly="True" Text="{Binding Config.Position}"  Background="Transparent" BorderThickness="0,0,0,0"  Margin="5,0"/>
-                </DockPanel>
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="ButtonSwitch" Style="{DynamicResource CV.DeviceControl.ConnectionButton}" Content="{x:Static properties:Resources.Connect}" Click="Open_Click" />
+                    <Button Margin="5,0,0,0" Style="{DynamicResource CV.Button.SettingsIcon}" Command="{Binding EditCommand}"
+                            ToolTip="{x:Static properties:Resources.ModifyConfiguration}" AutomationProperties.Name="{x:Static properties:Resources.ModifyConfiguration}" />
+                </StackPanel>
+                <StackPanel x:Name="MotorActions">
+                    <DockPanel Margin="0,2">
+                        <Button  DockPanel.Dock="Right" Content="{x:Static properties:Resources.Move}"  Click="Move_Click" />
+                        <CheckBox  x:Name="CheckBoxIsAbs" Content="{x:Static properties:Resources.AbsolutePosition}" />
+                        <TextBox x:Name="TextPos" Text="0"  BorderThickness="0,0,0,1" Margin="5,0"/>
+                    </DockPanel>
+                    <DockPanel Margin="0,2">
+                        <Button  DockPanel.Dock="Right" Content="{x:Static properties:Resources.AdjustAperture}"  Click="Move1_Click" />
+                        <TextBlock Text="{x:Static properties:Resources.Aperture}"  Width="40"  />
+                        <TextBox x:Name="TextDiaphragm" Text="0"  BorderThickness="0,0,0,1"  Margin="5,0"/>
+                    </DockPanel>
+                    <Button  Margin="0,2" Content="{x:Static properties:Resources.HomePosition}"  Click="GoHome_Click" />
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="{x:Static properties:Resources.AcquirePosition}"  Click="GetPosition_Click" />
+                        <TextBlock Text="{x:Static properties:Resources.CurrentPosition}" Width="80"/>
+                        <TextBox IsReadOnly="True" Text="{Binding Config.Position}"  Background="Transparent" BorderThickness="0,0,0,0"  Margin="5,0"/>
+                    </DockPanel>
+                </StackPanel>
             </StackPanel>
         </Border>
     </StackPanel>

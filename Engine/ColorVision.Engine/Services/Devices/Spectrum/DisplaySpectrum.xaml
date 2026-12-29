@@ -42,9 +42,8 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock x:Name="TextBlockUnknow" HorizontalAlignment="Left" Text="{x:Static properties:Resources.UnknownStatus}" />
-                        <Button x:Name="TextBlockOffLine" HorizontalAlignment="Left" Height="24" Click="Button_Click_Open" Content="OffLine" />
-                        <Button x:Name="ButtonUnauthorized" HorizontalAlignment="Left" Height="24" Command="{Binding EditCommand}" Content="{Binding LicenseFailureText}" />
-                        <Button x:Name="btn_connect" HorizontalAlignment="Left" Height="24" Click="Button_Click_Open" Content="{x:Static properties:Resources.Open}" Visibility="{Binding ElementName=StackPanelContent, Path=Visibility}" />
+                        <Button x:Name="TextBlockOffLine" Style="{DynamicResource CV.DeviceControl.ConnectionButton}" Click="Button_Click_Open" Content="{x:Static properties:Resources.offline}" />
+                        <Button x:Name="btn_connect" Style="{DynamicResource CV.DeviceControl.ConnectionButton}" Click="Button_Click_Open" Content="{x:Static properties:Resources.Open}" Visibility="{Binding ElementName=StackPanelContent, Path=Visibility}" />
                     </StackPanel>
                     <Button x:Name="ConfigureButton" Grid.Column="1" Margin="5,0,0,0" Style="{DynamicResource CV.Button.SettingsIcon}"
                             Command="{Binding EditCommand}" ToolTip="{x:Static properties:Resources.ModifyConfiguration}" AutomationProperties.Name="{x:Static properties:Resources.ModifyConfiguration}" />
@@ -131,10 +130,10 @@
                             </StackPanel>
                         </UniformGrid>
                         <StackPanel Margin="0,0,0,5">
-                            <StackPanel Orientation="Horizontal">
+                            <WrapPanel>
                                 <Button x:Name="btn_oneTest" Margin="2" Click="Button_Click_OneTest" Content="{x:Static properties:Resources.SingleTest}" />
                                 <Button x:Name="btn_autoTest" Margin="2" Click="Button_Click_AutoTest" Content="{x:Static properties:Resources.ContinuousMeasurement}" />
-                            </StackPanel>
+                            </WrapPanel>
                             <Button x:Name="btn_stopTest" Margin="2" HorizontalAlignment="Left" Click="Button_Click_StopTest" Content="{display:EngineLang Key='停止采集'}" Visibility="Collapsed" />
                             <TextBlock Margin="2,2,2,4" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" TextTrimming="None"
                                        Text="{Binding LocalContinuousError}">

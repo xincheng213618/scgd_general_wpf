@@ -405,8 +405,9 @@ public class LocalCameraSessionTests
         Assert.False(session.IsOpen);
         Assert.True(backend.LocalOwned, "The filter wheel is still owned after the camera disconnects.");
         Assert.Equal(DeviceStatusType.Unknown, backend.Status);
-        var panel = CameraPanelState.Create(backend, previewing: false, operating: false);
-        Assert.True(panel.Connected);
+        var panel = CameraPanelState.Create(backend, previewing: false, operating: false, command: null);
+        Assert.True(panel.ShowClose);
+        Assert.False(panel.ShowParameters);
         Assert.False(panel.Busy);
         Assert.False(panel.CanPreview);
         Assert.False(panel.CanCapture);

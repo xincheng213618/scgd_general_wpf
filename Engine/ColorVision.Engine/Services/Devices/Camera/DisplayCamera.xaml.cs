@@ -465,7 +465,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
             UpdateCalibrationTemplates();
             Device.ConfigChanged += Device_ConfigChanged;
-            Device.PropertyChanged += CameraPanel_PropertyChanged;
+            Device.CameraBackend.Changed += CameraBackend_Changed;
             _panelConfig = Device.Config;
             _panelConfig.PropertyChanged += CameraPanel_PropertyChanged;
 
@@ -488,8 +488,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Capture.CBFilp.ItemsSource = from e1 in Enum.GetValues<CVImageFlipMode>().Cast<CVImageFlipMode>()
                                  select new KeyValuePair<CVImageFlipMode, string>(e1, e1.ToString());
 
-            DService_DeviceStatusChanged(sender, DService.DeviceStatus);
-            DService.DeviceStatusChanged += DService_DeviceStatusChanged;
+            RefreshPanelState();
             this.ApplyChangedSelectedColor(DisPlayBorder);
 
         }
@@ -1028,12 +1027,12 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 + $"Rz {result.RotationZDeg:+0.00;-0.00;0.00}° · Rx {result.XRotationDeg:+0.00;-0.00;0.00}° · Ry {result.YRotationDeg:+0.00;-0.00;0.00}°";
         }
 
-        private void DService_DeviceStatusChanged(object? sender, DeviceStatusType e) => RefreshPanelState();
+        // Local commands and service heartbeats both reach the backend, sometimes under a session lock.
+        private void CameraBackend_Changed(object? sender, EventArgs e) => Dispatcher.BeginInvoke(RefreshPanelState);
 
         private void CameraPanel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName is nameof(DeviceCamera.RoutesLocally) or nameof(DeviceCamera.ServiceControlsEnabled)
-                or nameof(Configs.ConfigCamera.IsExpThree) or nameof(Configs.ConfigCamera.IsAutoExpWithND))
+            if (e.PropertyName is nameof(Configs.ConfigCamera.IsExpThree) or nameof(Configs.ConfigCamera.IsAutoExpWithND))
                 RefreshPanelState();
         }
 
@@ -1042,69 +1041,44 @@ namespace ColorVision.Engine.Services.Devices.Camera
             if (IsDisposed) return;
             if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(RefreshPanelState); return; }
             if (_vidJogPress != null && !CanHoldVidJog) StopVidJogPress();
-            bool previewing = DisplayCameraConfig.IsLocalVideoOpen;
-            bool panelOperating = _isOpeningLocalVideo || _panelOperation != null;
-            bool readingPosition = _panelOperation?.MsgSend?.EventName == "GetPosition";
-            CameraPanelState state = CameraPanelState.Create(Device.CameraBackend, previewing, panelOperating);
-            static Visibility Visible(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
             if (_templateOptionsAreLocal != Device.CameraBackend.OpensLocally)
             {
                 RefreshAutoExpTimeTemplateOptions();
                 RefreshFocusSources();
             }
-            bool opening = _panelOperation?.MsgSend?.EventName == "Open";
-            bool closing = _panelOperation?.MsgSend?.EventName == "Close";
-            Actions.ToolTip = state.Busy ? EngineLocalization.Get(state.StatusKey) : null;
-            Actions.OpenButton.Visibility = Visible(opening || (!state.Connected && !closing && (state.CanConnect || state.Busy)));
-            Actions.OpenButton.IsEnabled = state.CanConnect;
-            Actions.CloseButton.Visibility = Visible(!opening && (state.Connected || closing));
-            Actions.CloseButton.IsEnabled = !state.Busy || CanQueueLocalClose;
-            Actions.LocalVideoButton.IsEnabled = state.CanPreview || (CanQueueLocalClose && state.ShowPreview);
-            Capture.TakePhotoButton.IsEnabled = state.CanCapture;
-            Actions.LocalVideoButton.Visibility = Visible(state.ShowPreview || (panelOperating && Device.RoutesLocally));
-            Capture.TakePhotoButton.Visibility = Visible(!previewing && state.ShowCapture);
-            Actions.VideoColumn.Width = Actions.LocalVideoButton.Visibility == Visibility.Visible ? GridLength.Auto : new GridLength(0);
-            Actions.LocalVideoButton.ToolTip = state.ShowServiceSettings && state.Connected
-                ? EngineLocalization.Get("CameraPanel_ServicePreviewHint") : null;
-            bool showProblem = !state.Connected && !state.CanConnect && !state.Busy;
-            DeviceStatusType status = DService.DeviceStatus;
-            Actions.TextBlockUnknow.Visibility = Visible(showProblem && status == DeviceStatusType.Unknown);
-            Actions.ButtonUnauthorized.Visibility = Visible(showProblem && status == DeviceStatusType.Unauthorized);
-            Actions.ButtonInit.Visibility = Visible(showProblem && status == DeviceStatusType.UnInit);
-            Actions.ButtonOffline.Visibility = Visible(showProblem && status == DeviceStatusType.OffLine);
-            Capture.Visibility = Visible(state.ShowParameters);
-            bool stoppingFocus = _panelAutoFocusCancellation?.IsCancellationRequested == true;
-            bool? motorPowerEnabled = Device.CameraBackend.LocalOwned ? Device.LocalCameraSession.MotorPowerEnabled : null;
-            var motor = Device.PhyCamera?.Config.MotorConfig ?? Device.Config.MotorConfig;
-            var motorStatus = Device.CameraBackend.OpensLocally ? Device.LocalCameraSession.MotorStatus : default;
-            bool hardwareFocusRoiSupported = Device.CameraBackend.LocalOwned && motor.IsUseMotor && Device.LocalCameraSession.SupportsHardwareFocusRoiTest;
-            Capture.SetFocusOperationState(panelOperating && !readingPosition, state.Busy, _panelAutoFocusButton,
-                _panelOperation?.IsSend == true && !stoppingFocus, stoppingFocus, motorPowerEnabled, hardwareFocusRoiSupported, motorStatus.CanRead);
-            Capture.ReadFilterButton.IsEnabled = !state.Busy;
-            Capture.ChangeFilterButton.IsEnabled = !state.Busy;
-            Capture.AutoExposureButton.IsEnabled = state.CanCapture;
-            Capture.CaptureOnlyPanel.Visibility = Visible(!previewing && !Device.CameraBackend.VideoOwned);
-            Capture.MotorControls.Visibility = Visible(Device.CameraBackend.LocalOwned);
-            Capture.MotorSpeedSettingsButton.Visibility = Visible(Device.CameraBackend.LocalOwned && motor.IsUseMotor && motor.eFOCUSCOMMUN == FOCUS_COMMUN.VID_SERIAL);
-            Capture.MotorSpeedSettingsButton.IsEnabled = motorStatus.CanRead && !state.Busy && Device.CanConfigure && Device.LocalCameraSession.CanEditVidMotorSpeedParameters;
-            Capture.VidTargetPanel.Visibility = Visible(Device.CameraBackend.LocalOwned
-                && motor.IsUseMotor && motor.VID?.IsUseVID == true);
-            Capture.VidRangePanel.Visibility = Visible(Capture.VidTargetPanel.Visibility == Visibility.Visible
-                && !string.IsNullOrWhiteSpace(motor.VID?.MappingFileName));
-            Capture.AveragePanel.Visibility = Visible(!previewing && !Device.CameraBackend.VideoOwned);
-            bool calibrationGain = DisplayCameraConfig.IsGainControlledByCalibrationGroup;
-            Capture.GainPanel.IsEnabled = previewing || !calibrationGain;
-            Capture.GainPanel.ToolTip = calibrationGain
-                ? previewing ? EngineLocalization.Get("预览增益；测量使用校正组增益") : DisplayCameraConfig.GainSourceHint
-                : null;
-            bool rgb = !previewing && UsesThreeCaptureExposures;
-            Capture.SingleExposure.Visibility = Visible(!rgb);
-            Capture.RgbExposure.Visibility = Visible(rgb);
+
+            string? command = _panelOperation?.MsgSend?.EventName;
+            bool operating = _isOpeningLocalVideo || _panelOperation != null;
+            var state = CameraPanelState.Create(Device.CameraBackend, DisplayCameraConfig.IsLocalVideoOpen, operating, command);
+            DisplayHeaderToggle.ToolTip = state.StatusText;
+            Actions.ApplyState(state, CanQueueLocalClose);
+
             // A previously enabled ND option remains reachable so it can be cleared locally.
-            Capture.AutoExposureND.Visibility = Visible(Device.Config.IsAutoExpWithND || (state.ShowServiceSettings && Device.Config.CFW.IsNDPort));
-            Preview.Visibility = Visible(previewing);
+            bool showAutoExposureND = Device.Config.IsAutoExpWithND || (Device.ServiceControlsEnabled && Device.Config.CFW.IsNDPort);
+            Capture.ApplyState(state, DisplayCameraConfig, UsesThreeCaptureExposures, showAutoExposureND);
+            RefreshMotorControls(state, operating && command != "GetPosition");
+            Preview.Visibility = state.Mode == CameraPanelMode.Preview ? Visibility.Visible : Visibility.Collapsed;
             Preview.IsEnabled = !state.Busy;
             RefreshVidJogPanel(state.Busy);
+        }
+
+        private void RefreshMotorControls(CameraPanelState state, bool blockCapture)
+        {
+            var session = Device.LocalCameraSession;
+            var motor = Device.PhyCamera?.Config.MotorConfig ?? Device.Config.MotorConfig;
+            var motorStatus = state.LocalOwned ? session.MotorStatus : default;
+            bool stoppingFocus = _panelAutoFocusCancellation?.IsCancellationRequested == true;
+            bool useMotor = state.LocalOwned && motor.IsUseMotor;
+            Capture.SetFocusOperationState(blockCapture, state.Busy, _panelAutoFocusButton,
+                _panelOperation?.IsSend == true && !stoppingFocus, stoppingFocus, state.LocalOwned ? session.MotorPowerEnabled : null,
+                useMotor && session.SupportsHardwareFocusRoiTest, motorStatus.CanRead);
+
+            Capture.MotorControls.Visibility = state.LocalOwned ? Visibility.Visible : Visibility.Collapsed;
+            Capture.MotorSpeedSettingsButton.Visibility = useMotor && motor.eFOCUSCOMMUN == FOCUS_COMMUN.VID_SERIAL ? Visibility.Visible : Visibility.Collapsed;
+            Capture.MotorSpeedSettingsButton.IsEnabled = motorStatus.CanRead && !state.Busy && Device.CanConfigure && session.CanEditVidMotorSpeedParameters;
+            bool showVid = useMotor && motor.VID?.IsUseVID == true;
+            Capture.VidTargetPanel.Visibility = showVid ? Visibility.Visible : Visibility.Collapsed;
+            Capture.VidRangePanel.Visibility = showVid && !string.IsNullOrWhiteSpace(motor.VID?.MappingFileName) ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void TrackPanelOperation(MsgRecord record)
@@ -1698,7 +1672,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 TrackPanelOperation(msgRecord);
                 ServicesHelper.SendTimedCommand(this, button, msgRecord, runningText, onTerminalStateChanged: (_, state) =>
                 {
-                    if (state == MsgRecordState.Success) DService_DeviceStatusChanged(this, DService.DeviceStatus);
+                    if (state == MsgRecordState.Success) RefreshPanelState();
                 });
                 DService.TrackPanelFailure(msgRecord, serviceOnly, (state, reason) =>
                 {
@@ -1816,7 +1790,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             _localVideoTimer.Stop();
             _previewParameterUpdates.Dispose();
             Device.ConfigChanged -= Device_ConfigChanged;
-            Device.PropertyChanged -= CameraPanel_PropertyChanged;
+            Device.CameraBackend.Changed -= CameraBackend_Changed;
             if (_panelConfig != null) _panelConfig.PropertyChanged -= CameraPanel_PropertyChanged;
             _panelConfig = null;
             if (_panelOperation?.IsSend == true) _panelAutoFocusCancellation?.Cancel();
@@ -1825,7 +1799,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             if (_panelOperation != null) _panelOperation.MsgRecordStateChanged -= PanelOperation_StateChanged;
             _panelOperation = null;
             PhyCameraManager.GetInstance().Loaded -= PhyCameraManager_Loaded;
-            DService.DeviceStatusChanged -= DService_DeviceStatusChanged;
             TemplateAutoExpTime.Params.CollectionChanged -= AutoExpTimeTemplateParams_CollectionChanged;
             Capture.ComboxAutoFocus.SelectionChanged -= FocusSourceChanged;
             Capture.VidRangeStrategy.SelectionChanged -= VidRangeStrategyChanged;

@@ -33,62 +33,18 @@ namespace ColorVision.Engine.Services.Devices.PG
             this.ApplyChangedSelectedColor(DisPlayBorder);
         }
 
-        private void PGService_DeviceStatusChanged(object? sender, DeviceStatusType e)
+        private void PGService_DeviceStatusChanged(object? sender, DeviceStatusType status)
         {
-            void SetVisibility(UIElement element, Visibility visibility) { if (element.Visibility != visibility) element.Visibility = visibility; }
-
-            void HideAllButtons()
-            {
-                SetVisibility(ButtonUnauthorized, Visibility.Collapsed);
-                SetVisibility(ButtonOpen, Visibility.Collapsed);
-                SetVisibility(ButtonClose, Visibility.Collapsed);
-                SetVisibility(PGOperationPanel, Visibility.Collapsed);
-                SetVisibility(TextBlockUnknow, Visibility.Collapsed);
-                SetVisibility(StackPanelContent, Visibility.Collapsed);
-                SetVisibility(TextBlockOffLine, Visibility.Collapsed);
-            }
-
-            HideAllButtons();
-            switch (e)
-            {
-
-                case DeviceStatusType.Unknown:
-                    SetVisibility(TextBlockUnknow, Visibility.Visible);
-                    break;
-                case DeviceStatusType.Unauthorized:
-                    SetVisibility(ButtonUnauthorized, Visibility.Visible);
-                    break;
-                case DeviceStatusType.OffLine:
-                    SetVisibility(TextBlockOffLine, Visibility.Visible);
-                    break;
-                case DeviceStatusType.UnInit:
-                    SetVisibility(StackPanelContent, Visibility.Visible);
-                    SetVisibility(ButtonOpen, Visibility.Visible);
-                    SetVisibility(PGOperationPanel, Visibility.Visible);
-                    break;
-                case DeviceStatusType.Closing:
-                case DeviceStatusType.Closed:
-                    SetVisibility(StackPanelContent, Visibility.Visible);
-                    SetVisibility(ButtonOpen, Visibility.Visible);
-                    SetVisibility(PGOperationPanel, Visibility.Visible);
-                    break;
-                case DeviceStatusType.LiveOpened:
-                case DeviceStatusType.Opening:
-                case DeviceStatusType.Opened:
-                case DeviceStatusType.Busy:
-                case DeviceStatusType.Free:
-                    SetVisibility(StackPanelContent, Visibility.Visible);
-                    SetVisibility(ButtonClose, Visibility.Visible);
-                    SetVisibility(PGOperationPanel, Visibility.Visible);
-                    break;
-                default:
-                    SetVisibility(StackPanelContent, Visibility.Visible);
-                    SetVisibility(ButtonOpen, Visibility.Visible);
-                    SetVisibility(PGOperationPanel, Visibility.Visible);
-                    break;
-            }
-
-            TimedButtonOperationRegistry? operations = this.TryGetTimedButtonOperations();
+            TextBlockUnknow.Visibility = status == DeviceStatusType.Unknown ? Visibility.Visible : Visibility.Collapsed;
+            TextBlockOffLine.Visibility = status == DeviceStatusType.OffLine ? Visibility.Visible : Visibility.Collapsed;
+            StackPanelContent.Visibility = status is DeviceStatusType.Unknown or DeviceStatusType.OffLine
+                ? Visibility.Collapsed : Visibility.Visible;
+            bool connected = status is DeviceStatusType.Opened or DeviceStatusType.LiveOpened or DeviceStatusType.Busy or DeviceStatusType.Free;
+            bool showClose = connected || status == DeviceStatusType.Opening;
+            OpenButton.Visibility = showClose ? Visibility.Collapsed : Visibility.Visible;
+            CloseButton.Visibility = showClose ? Visibility.Visible : Visibility.Collapsed;
+            CommandPanel.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
+            var operations = this.TryGetTimedButtonOperations();
             operations?.RefreshIdleState(OpenButton);
             operations?.RefreshIdleState(CloseButton);
         }
@@ -102,15 +58,11 @@ namespace ColorVision.Engine.Services.Devices.PG
 
         private void PGOpen(object sender, RoutedEventArgs e)
         {
-            if (sender is not Button button) return;
+            if (sender is not Button button || ServicesHelper.ShowLicenseFailureIfUnauthorized(this, Device)) return;
 
             EnsureTimedButtonOperations();
             MsgRecord msgRecord = OpenPGFromConfig();
-            SendTimedPGCommand(button, msgRecord, Properties.Resources.Open, state =>
-            {
-                if (state == MsgRecordState.Success)
-                    ShowOpenedState();
-            });
+            SendTimedPGCommand(button, msgRecord, Properties.Resources.Open);
         }
 
         private void PGClose(object sender, RoutedEventArgs e)
@@ -119,11 +71,7 @@ namespace ColorVision.Engine.Services.Devices.PG
 
             EnsureTimedButtonOperations();
             MsgRecord msgRecord = PGService.Close();
-            SendTimedPGCommand(button, msgRecord, Properties.Resources.Close, state =>
-            {
-                if (state == MsgRecordState.Success)
-                    ShowClosedState();
-            });
+            SendTimedPGCommand(button, msgRecord, Properties.Resources.Close);
         }
 
         private MsgRecord OpenPGFromConfig()
@@ -132,7 +80,7 @@ namespace ColorVision.Engine.Services.Devices.PG
             return PGService.Open(communicateType, PGService.Config.Addr, PGService.Config.Port);
         }
 
-        private void SendTimedPGCommand(Button button, MsgRecord msgRecord, string operationName, Action<MsgRecordState>? onTerminalStateChanged = null)
+        private void SendTimedPGCommand(Button button, MsgRecord msgRecord, string operationName)
         {
             TimedButtonOperationRegistry operations = EnsureTimedButtonOperations();
             TimedButtonOperationScope? operationScope = operations.Begin(button, runningText: operationName);
@@ -148,7 +96,6 @@ namespace ColorVision.Engine.Services.Devices.PG
                 operationScope?.Complete(state == MsgRecordState.Success);
                 operationScope = null;
                 operations.RefreshIdleState(button);
-                onTerminalStateChanged?.Invoke(state);
 
                 if (state != MsgRecordState.Success)
                 {
@@ -183,26 +130,6 @@ namespace ColorVision.Engine.Services.Devices.PG
         private string BuildButtonOperationKey(string actionKey)
         {
             return $"pg:{Device.Config.Code}:{actionKey}";
-        }
-
-        private void ShowOpenedState()
-        {
-            ButtonOpen.Visibility = Visibility.Collapsed;
-            ButtonClose.Visibility = Visibility.Visible;
-            PGOperationPanel.Visibility = Visibility.Visible;
-            TimedButtonOperationRegistry? operations = this.TryGetTimedButtonOperations();
-            operations?.RefreshIdleState(OpenButton);
-            operations?.RefreshIdleState(CloseButton);
-        }
-
-        private void ShowClosedState()
-        {
-            ButtonOpen.Visibility = Visibility.Visible;
-            ButtonClose.Visibility = Visibility.Collapsed;
-            PGOperationPanel.Visibility = Visibility.Visible;
-            TimedButtonOperationRegistry? operations = this.TryGetTimedButtonOperations();
-            operations?.RefreshIdleState(OpenButton);
-            operations?.RefreshIdleState(CloseButton);
         }
 
         private static bool IsTerminalMsgRecordState(MsgRecordState state)

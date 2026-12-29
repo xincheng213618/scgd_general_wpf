@@ -61,15 +61,10 @@
                         <DockPanel x:Name="TextBlockUnknow" HorizontalAlignment="Left">
                             <TextBlock HorizontalAlignment="Center" Text="{x:Static properties:Resources.UnknownStatus}" />
                         </DockPanel>
-                        <DockPanel x:Name="ButtonUnauthorized" HorizontalAlignment="Left">
-                            <Button Height="24" Command="{Binding EditCommand}" Content="{Binding LicenseFailureText}" />
-                        </DockPanel>
-                        <DockPanel x:Name="ButtonInit" HorizontalAlignment="Left">
-                            <Button Height="24" Command="{Binding EditCommand}" Content="{x:Static properties:Resources.SetSnFirst}" />
-                        </DockPanel>
-                        <Button x:Name="ButtonOffline" HorizontalAlignment="Left" Height="24" Background="Red" Click="CameraOffline_Click" Content="{x:Static properties:Resources.DeviceOffline}" Foreground="White" Visibility="Collapsed" />
-                        <Button x:Name="ButtonOpen" HorizontalAlignment="Left" Height="24" Click="Open_Click" Content="{x:Static properties:Resources.Connect}" />
-                        <Button x:Name="ButtonClose" HorizontalAlignment="Left" Height="24" Click="Close_Click" Content="{x:Static properties:Resources.Close}" Visibility="Collapsed" />
+                        <Button x:Name="ButtonInit" Style="{DynamicResource CV.DeviceControl.ConnectionButton}" Command="{Binding EditCommand}" Content="{x:Static properties:Resources.SetSnFirst}" />
+                        <Button x:Name="ButtonOffline" Style="{DynamicResource CV.DeviceControl.ConnectionButton}" Background="Red" Click="CameraOffline_Click" Content="{x:Static properties:Resources.DeviceOffline}" Foreground="White" Visibility="Collapsed" />
+                        <Button x:Name="ButtonOpen" Style="{DynamicResource CV.DeviceControl.ConnectionButton}" Click="Open_Click" Content="{x:Static properties:Resources.Connect}" />
+                        <Button x:Name="ButtonClose" Style="{DynamicResource CV.DeviceControl.ConnectionButton}" Click="Close_Click" Content="{x:Static properties:Resources.Close}" Visibility="Collapsed" />
                     </StackPanel>
                     <Button x:Name="ConfigureButton" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="5,0,0,0" Style="{DynamicResource CV.Button.SettingsIcon}"
                             Command="{Binding EditCommand}" ToolTip="{x:Static properties:Resources.ModifyConfiguration}" AutomationProperties.Name="{x:Static properties:Resources.ModifyConfiguration}" />
