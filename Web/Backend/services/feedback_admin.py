@@ -921,8 +921,10 @@ class FeedbackDeviceDirectory:
             result["machineDisplayName"] = label
         return result
 
-    def legacy_page(self, machine: str, page: int, page_size: int) -> dict:
-        """Name groups are links to old feedback, never identities or update events."""
+    def legacy_page(
+        self, machine: str, page: int, page_size: int, candidates: Mapping[str, int] | None = None,
+    ) -> dict:
+        """A single matching overview row already links to this history, regardless of its age."""
         _, counts = self.inventory.device_counts
         groups = {}
         needle = machine.casefold()
@@ -933,10 +935,15 @@ class FeedbackDeviceDirectory:
             key = name.casefold()
             if not name or key in groups or len(name) > MAX_MACHINE_LENGTH or not name.isprintable():
                 continue
+            matches = candidates.get(key, 0) if candidates is not None else None
+            if matches == 1:
+                continue
             label = self.display_names.get(key)
             if needle in key or needle in (label or "").casefold():
                 groups[key] = {"machineName": name, "machineDisplayName": label, "count": counts[key],
                                "lastFeedbackAt": row["created_at"] or None}
+                if matches is not None:
+                    groups[key]["candidateCount"] = matches
         offset = (page - 1) * page_size
         return {"items": list(groups.values())[offset:offset + page_size], "total": len(groups),
                 "page": page, "pageSize": page_size}

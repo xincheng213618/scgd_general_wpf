@@ -2,6 +2,7 @@
 
 import json
 from collections import Counter
+from collections.abc import Collection
 from contextlib import closing
 from ipaddress import ip_address
 
@@ -68,9 +69,13 @@ def _add_source(db, item):
         )
 
 
+def _machine_key(item) -> str:
+    return (item["machineName"] or "").strip().casefold()
+
+
 def _machine_ip_groups(db, items, anchor: str | None):
     """Group in activity order, using exactly the source displayed by the device list."""
-    names = [(item["machineName"] or "").strip().casefold() for item in items]
+    names = [_machine_key(item) for item in items]
     counts = Counter(names)
     if anchor:
         anchor_name = next((name for item, name in zip(items, names) if item["deviceId"] == anchor), None)
@@ -117,11 +122,11 @@ def _summarize_group(members, version_times):
     return summary
 
 
-def list_update_devices(
-    get_db, *, machine: str, component_type: str, page: int, page_size: int, exact_machine_name: bool = False,
-    include_update_source: bool = False, feedback_devices: dict[str, tuple[str | None, str | None]] | None = None,
-    display_names: dict[str, str] | None = None, group_by_machine_ip: bool = False,
-) -> dict:
+def _device_groups(
+    db, *, group_by_machine_ip: bool, feedback_devices: dict[str, tuple[str | None, str | None]] | None,
+    machine: str = "", component_type: str = "", exact_machine_name: bool = False,
+    display_names: dict[str, str] | None = None, limit: int = -1, offset: int = 0,
+):
     name_matches = "INSTR(LOWER(machine_name), LOWER(:machine)) > 0"
     aliases = []
     filter_sql = "device_id > ''"
@@ -149,132 +154,165 @@ def list_update_devices(
     parameters = {
         "machine": machine,
         "component_type": component_type,
-        "include_update_source": include_update_source or group_by_machine_ip,
-        "download_component": component_type or "app",
-        "page_size": -1 if group_by_machine_ip else page_size,
-        "offset": 0 if group_by_machine_ip else (page - 1) * page_size,
+        "page_size": limit,
+        "offset": offset,
         "feedback": json.dumps(feedback_devices or {}),
         "aliases": json.dumps(aliases),
     }
+    if (exact_machine_name and machine) or aliases:
+        db.create_function(
+            "machine_casefold", 1, lambda value: value.casefold() if isinstance(value, str) else None,
+            deterministic=True,
+        )
+    rows = db.execute(
+        f"""
+        WITH feedback_devices AS (
+            SELECT key AS device_id, json_extract(value, '$[0]') AS machine_name,
+                   json_extract(value, '$[1]') AS received_at
+            FROM json_each(:feedback)
+        ),
+        named_devices AS (
+            SELECT device_id FROM update_request_log
+            WHERE device_id > '' AND {name_matches}
+            UNION
+            SELECT device_id FROM update_history
+            WHERE device_id > '' AND {name_matches}
+            UNION
+            SELECT device_id FROM update_install_history
+            WHERE device_id > '' AND {name_matches}
+            UNION
+            SELECT device_id FROM feedback_devices WHERE {name_matches}
+        ),
+        activity AS (
+            SELECT device_id, {_request_time_as_utc("MAX(requested_at)")} AS last_request_at,
+                   NULL AS last_download_at, NULL AS last_install_at, COUNT(*) AS request_count, 0 AS download_count,
+                   NULL AS last_feedback_at
+            FROM update_request_log
+            WHERE {filter_sql}
+            GROUP BY device_id
+            UNION ALL
+            SELECT device_id, NULL, MAX(updated_at), NULL, 0, COUNT(*), NULL
+            FROM update_history
+            WHERE {filter_sql}
+            GROUP BY device_id
+            UNION ALL
+            SELECT device_id, NULL, NULL, MAX(completed_at), 0, 0, NULL
+            FROM update_install_history
+            WHERE :component_type = '' AND {device_filter_sql}
+            GROUP BY device_id
+            UNION ALL
+            SELECT device_id, NULL, NULL, NULL, 0, 0, received_at
+            FROM feedback_devices
+            WHERE :component_type = '' AND {device_filter_sql}
+        ),
+        devices AS (
+            SELECT device_id, MAX(last_request_at) AS last_request_at, MAX(last_download_at) AS last_download_at,
+                   SUM(request_count) AS request_count, SUM(download_count) AS download_count,
+                   MAX(COALESCE(last_request_at, last_download_at, last_install_at)) IS NULL AS feedback_only,
+                   MAX(COALESCE(last_request_at, last_download_at, last_install_at, last_feedback_at)) AS last_activity_at
+            FROM activity
+            GROUP BY device_id
+        ),
+        totals AS (SELECT COUNT(*) AS total FROM devices),
+        page AS (
+            SELECT * FROM devices
+            ORDER BY last_activity_at DESC, device_id
+            LIMIT :page_size OFFSET :offset
+        )
+        SELECT totals.total, page.device_id AS deviceId,
+               page.feedback_only,
+               (
+                   SELECT machine_name FROM (
+                       SELECT machine_name, {_request_time_as_utc("requested_at")} AS observed_at,
+                              2 AS source_order
+                       FROM (
+                           SELECT machine_name, requested_at
+                           FROM update_request_log
+                           WHERE device_id = page.device_id AND TRIM(machine_name) <> ''
+                           ORDER BY requested_at DESC, id DESC LIMIT 1
+                       )
+                       UNION ALL
+                       SELECT machine_name, updated_at, 0
+                       FROM (
+                           SELECT machine_name, updated_at
+                           FROM update_history
+                           WHERE device_id = page.device_id AND TRIM(machine_name) <> ''
+                           ORDER BY updated_at DESC, event_id DESC LIMIT 1
+                       )
+                       UNION ALL
+                       SELECT machine_name, completed_at, 1
+                       FROM (
+                           SELECT machine_name, completed_at
+                           FROM update_install_history
+                           WHERE device_id = page.device_id AND TRIM(machine_name) <> ''
+                           ORDER BY completed_at DESC, operation_id DESC LIMIT 1
+                       )
+                   )
+                   ORDER BY observed_at DESC, source_order DESC LIMIT 1
+               ) AS machineName,
+               page.last_request_at AS lastRequestAt, page.last_download_at AS lastDownloadAt,
+               page.request_count AS requestCount, page.download_count AS downloadCount
+        FROM totals LEFT JOIN page ON 1 = 1
+        ORDER BY page.last_activity_at DESC, page.device_id
+        """,
+        parameters,
+    ).fetchall()
+
+    items = [dict(row) for row in rows if row["deviceId"] is not None]
+    for item in items:
+        del item["total"]
+        if item.pop("feedback_only"):
+            item["feedbackOnly"] = True
+        if feedback_devices and item["deviceId"] in feedback_devices:
+            _, received_at = feedback_devices[item["deviceId"]]
+            if received_at:
+                item["lastFeedbackAt"] = received_at
+
+    if group_by_machine_ip:
+        groups = _machine_ip_groups(db, items, anchor)
+        total = len(groups)
+    else:
+        groups = [[item] for item in items]
+        total = rows[0]["total"]
+
+    # A feedback name is a display fallback only. It must never merge two update histories.
+    for item in items:
+        if not item["machineName"] and feedback_devices and item["deviceId"] in feedback_devices:
+            item["machineName"] = feedback_devices[item["deviceId"]][0]
+    return groups, total
+
+
+def _overview_counts(db, feedback_devices, groups=None) -> Counter[str]:
+    if groups is None:
+        groups, _ = _device_groups(db, group_by_machine_ip=True, feedback_devices=feedback_devices)
+    return Counter(name for group in groups if (name := _machine_key(group[0])))
+
+
+def device_machine_counts(get_db, feedback_devices: dict[str, tuple[str | None, str | None]]) -> Counter[str]:
+    """Count current overview rows per name, before search and paging, without loading version details."""
     with closing(get_db()) as db:
         db.execute("BEGIN")
-        if (exact_machine_name and machine) or aliases:
-            db.create_function(
-                "machine_casefold", 1, lambda value: value.casefold() if isinstance(value, str) else None,
-                deterministic=True,
-            )
-        rows = db.execute(
-            f"""
-            WITH feedback_devices AS (
-                SELECT key AS device_id, json_extract(value, '$[0]') AS machine_name,
-                       json_extract(value, '$[1]') AS received_at
-                FROM json_each(:feedback)
-            ),
-            named_devices AS (
-                SELECT device_id FROM update_request_log
-                WHERE device_id > '' AND {name_matches}
-                UNION
-                SELECT device_id FROM update_history
-                WHERE device_id > '' AND {name_matches}
-                UNION
-                SELECT device_id FROM update_install_history
-                WHERE device_id > '' AND {name_matches}
-                UNION
-                SELECT device_id FROM feedback_devices WHERE {name_matches}
-            ),
-            activity AS (
-                SELECT device_id, {_request_time_as_utc("MAX(requested_at)")} AS last_request_at,
-                       NULL AS last_download_at, NULL AS last_install_at, COUNT(*) AS request_count, 0 AS download_count,
-                       NULL AS last_feedback_at
-                FROM update_request_log
-                WHERE {filter_sql}
-                GROUP BY device_id
-                UNION ALL
-                SELECT device_id, NULL, MAX(updated_at), NULL, 0, COUNT(*), NULL
-                FROM update_history
-                WHERE {filter_sql}
-                GROUP BY device_id
-                UNION ALL
-                SELECT device_id, NULL, NULL, MAX(completed_at), 0, 0, NULL
-                FROM update_install_history
-                WHERE :component_type = '' AND {device_filter_sql}
-                GROUP BY device_id
-                UNION ALL
-                SELECT device_id, NULL, NULL, NULL, 0, 0, received_at
-                FROM feedback_devices
-                WHERE :component_type = '' AND {device_filter_sql}
-            ),
-            devices AS (
-                SELECT device_id, MAX(last_request_at) AS last_request_at, MAX(last_download_at) AS last_download_at,
-                       SUM(request_count) AS request_count, SUM(download_count) AS download_count,
-                       MAX(COALESCE(last_request_at, last_download_at, last_install_at)) IS NULL AS feedback_only,
-                       MAX(COALESCE(last_request_at, last_download_at, last_install_at, last_feedback_at)) AS last_activity_at
-                FROM activity
-                GROUP BY device_id
-            ),
-            totals AS (SELECT COUNT(*) AS total FROM devices),
-            page AS (
-                SELECT * FROM devices
-                ORDER BY last_activity_at DESC, device_id
-                LIMIT :page_size OFFSET :offset
-            )
-            SELECT totals.total, page.device_id AS deviceId,
-                   page.feedback_only,
-                   (
-                       SELECT machine_name FROM (
-                           SELECT machine_name, {_request_time_as_utc("requested_at")} AS observed_at,
-                                  2 AS source_order
-                           FROM (
-                               SELECT machine_name, requested_at
-                               FROM update_request_log
-                               WHERE device_id = page.device_id AND TRIM(machine_name) <> ''
-                               ORDER BY requested_at DESC, id DESC LIMIT 1
-                           )
-                           UNION ALL
-                           SELECT machine_name, updated_at, 0
-                           FROM (
-                               SELECT machine_name, updated_at
-                               FROM update_history
-                               WHERE device_id = page.device_id AND TRIM(machine_name) <> ''
-                               ORDER BY updated_at DESC, event_id DESC LIMIT 1
-                           )
-                           UNION ALL
-                           SELECT machine_name, completed_at, 1
-                           FROM (
-                               SELECT machine_name, completed_at
-                               FROM update_install_history
-                               WHERE device_id = page.device_id AND TRIM(machine_name) <> ''
-                               ORDER BY completed_at DESC, operation_id DESC LIMIT 1
-                           )
-                       )
-                       ORDER BY observed_at DESC, source_order DESC LIMIT 1
-                   ) AS machineName,
-                   page.last_request_at AS lastRequestAt, page.last_download_at AS lastDownloadAt,
-                   page.request_count AS requestCount, page.download_count AS downloadCount
-            FROM totals LEFT JOIN page ON 1 = 1
-            ORDER BY page.last_activity_at DESC, page.device_id
-            """,
-            parameters,
-        ).fetchall()
+        return _overview_counts(db, feedback_devices)
 
-        items = [dict(row) for row in rows if row["deviceId"] is not None]
-        for item in items:
-            del item["total"]
-            if item.pop("feedback_only"):
-                item["feedbackOnly"] = True
-            if feedback_devices and item["deviceId"] in feedback_devices:
-                _, received_at = feedback_devices[item["deviceId"]]
-                if received_at:
-                    item["lastFeedbackAt"] = received_at
 
+def list_update_devices(
+    get_db, *, machine: str, component_type: str, page: int, page_size: int, exact_machine_name: bool = False,
+    include_update_source: bool = False, feedback_devices: dict[str, tuple[str | None, str | None]] | None = None,
+    display_names: dict[str, str] | None = None, group_by_machine_ip: bool = False,
+    legacy_names: Collection[str] = (),
+) -> dict:
+    offset = (page - 1) * page_size
+    include_update_source = include_update_source or group_by_machine_ip
+    with closing(get_db()) as db:
+        db.execute("BEGIN")
+        groups, total = _device_groups(
+            db, machine=machine, component_type=component_type, exact_machine_name=exact_machine_name,
+            feedback_devices=feedback_devices, display_names=display_names, group_by_machine_ip=group_by_machine_ip,
+            limit=-1 if group_by_machine_ip else page_size, offset=0 if group_by_machine_ip else offset,
+        )
+        overview = groups if group_by_machine_ip and not machine and not component_type else None
         if group_by_machine_ip:
-            groups = _machine_ip_groups(db, items, anchor)
-            total = len(groups)
-            offset = (page - 1) * page_size
             groups = groups[offset:offset + page_size]
-        else:
-            total = rows[0]["total"]
-            groups = [[item] for item in items]
 
         # Only load the selected page's versions and downloads, in the same read transaction.
         selected = {item["deviceId"]: item for group in groups for item in group}
@@ -310,25 +348,33 @@ def list_update_devices(
                     ORDER BY updated_at DESC, event_id DESC LIMIT 1
                 )
             """,
-            {**parameters, "ids": json.dumps(list(selected))},
+            {"ids": json.dumps(list(selected)), "include_update_source": include_update_source,
+             "download_component": component_type or "app"},
         )
         for row in details:
             item = selected[row["device_id"]]
-            # Feedback may supply a missing label, but must not change which update histories
-            # belong together depending on the operator's feedback permissions.
-            if not item["machineName"] and feedback_devices and item["deviceId"] in feedback_devices:
-                item["machineName"] = feedback_devices[item["deviceId"]][0]
             item["lastReportedAppVersion"] = row["lastReportedAppVersion"]
             item["latestDownload"] = {
                 "updatedAt": row["download_updated_at"], "fromVersion": row["download_from_version"],
                 "toVersion": row["download_to_version"], "componentType": row["download_component_type"],
                 "componentId": row["download_component_id"],
             } if row["download_updated_at"] else None
-            if parameters["include_update_source"]:
+            if include_update_source:
                 _add_source(db, item)
                 recorded_at, version = json.loads(row["newer_install"]) if row["newer_install"] else (None, None)
                 item["installedAppVersionAfterReport"] = version
                 version_times[item["deviceId"]] = recorded_at or row["reported_at"] or ""
 
-    return {"items": [_summarize_group(group, version_times) for group in groups],
-            "total": total, "page": page, "pageSize": page_size}
+        items = [_summarize_group(group, version_times) for group in groups]
+        # A filter or direct device link must not turn a shared name into a unique match.
+        counts = None
+        for item in items:
+            name = _machine_key(item)
+            if name not in legacy_names:
+                continue
+            if counts is None:
+                counts = _overview_counts(db, feedback_devices, overview)
+            if counts[name] > 1:
+                item["legacyCandidateCount"] = counts[name]
+
+    return {"items": items, "total": total, "page": page, "pageSize": page_size}

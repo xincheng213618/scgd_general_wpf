@@ -25,7 +25,7 @@ import {
 } from '../src/services/admin.ts'
 import type { FeedbackDetail } from '../src/types/admin.ts'
 import { writeClipboard } from '../src/utils/clipboard.ts'
-import { deviceAppVersion, updateDeviceIdentity } from '../src/utils/updateDevices.ts'
+import { deviceAppVersion, pendingHistoryPath, updateDeviceIdentity } from '../src/utils/updateDevices.ts'
 
 test('copying feedback preserves plain text and reports a failed clipboard write', async (t) => {
   let clipboard = '上次复制的编号'
@@ -97,7 +97,7 @@ test('the device shows a single version from the latest report, including a lowe
   assert.equal(deviceAppVersion({ lastReportedAppVersion: null }), null)
 })
 
-test('the device overview opts into feedback and legacy name groups have a separate paged query', async (t) => {
+test('the pending legacy list matches the full machine/IP overview before paging', async (t) => {
   const requests: URL[] = []
   t.mock.method(globalThis, 'fetch', async (url) => {
     requests.push(new URL(String(url), 'http://localhost'))
@@ -115,8 +115,17 @@ test('the device overview opts into feedback and legacy name groups have a separ
   assert.equal(requests[1].searchParams.has('view'), false)
   assert.equal(requests[2].pathname, '/api/admin/stats/update-devices')
   assert.deepEqual(Object.fromEntries(requests[2].searchParams), {
-    machine: query.machine, page: '2', pageSize: '20', includeFeedback: 'true', view: 'legacy',
+    machine: query.machine, page: '2', pageSize: '20', includeFeedback: 'true', view: 'legacy', groupBy: 'machineIp',
   })
+})
+
+test('ambiguous names return to pending history without using a device ID', () => {
+  const machineName = 'PC-1 & A'
+  const target = new URL(pendingHistoryPath({ machineName, legacyCandidateCount: 2 })!, 'http://localhost')
+  assert.equal(target.pathname, '/admin/devices')
+  assert.deepEqual(Object.fromEntries(target.searchParams), { view: 'legacy', machine: machineName })
+  assert.equal(pendingHistoryPath({ machineName }), undefined)
+  assert.equal(pendingHistoryPath({ machineName, legacyCandidateCount: 1 }), undefined)
 })
 
 test('merged device links use a single representative ID on every detail tab', async (t) => {

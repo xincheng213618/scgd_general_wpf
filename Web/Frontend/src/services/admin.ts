@@ -140,7 +140,7 @@ export function getGroupedDeviceFeedback(query: DeviceUpdateHistoryQuery, signal
 }
 
 export function getLegacyFeedbackMachines(query: Pick<DeviceUpdateHistoryQuery, 'machine' | 'page' | 'pageSize'>, signal?: AbortSignal) {
-  const search = updateHistorySearch(query)
+  const search = updateHistorySearch({ ...query, groupBy: 'machineIp' })
   search.set('includeFeedback', 'true')
   search.set('view', 'legacy')
   return getJson<DeviceUpdatePage<LegacyFeedbackMachine>>(`/api/admin/stats/update-devices?${search}`, signal, { retryOnBadGateway: true })

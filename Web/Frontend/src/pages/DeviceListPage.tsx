@@ -14,10 +14,10 @@ import { getDeviceUpdateOverview, getLegacyFeedbackMachines } from '../services/
 import { ApiRequestError, AuthRequiredError } from '../services/request'
 import type { DeviceUpdateHistoryQuery, DeviceUpdateOverviewItem, LegacyFeedbackMachine, UpdateHistoryComponentType } from '../types/admin'
 import type { AuthSession } from '../types/site'
-import { deviceFeedbackPath } from '../utils/feedback'
+import { deviceFeedbackPath, feedbackUpdateHistoryPath } from '../utils/feedback'
 import { canLinkFeedbackAndUpdates, hasPermission } from '../utils/permissions'
 import { impactPath, workstationPath } from '../utils/workstations'
-import { deviceAppVersion, formatDeviceUpdateTime, normalizeUpdateDeviceId, updateDeviceDetailPath, updateDeviceIdentity } from '../utils/updateDevices'
+import { deviceAppVersion, formatDeviceUpdateTime, normalizeUpdateDeviceId, pendingHistoryPath, updateDeviceDetailPath, updateDeviceIdentity } from '../utils/updateDevices'
 
 type SearchValues = Pick<DeviceUpdateHistoryQuery, 'machine' | 'componentType'>
 type OverviewContext = { overviewSearch: string; componentType?: UpdateHistoryComponentType; reloadAfterEdit?: () => void }
@@ -35,7 +35,7 @@ const updateSourceLabel = (
 )
 const sourceLabels = { installed: '安装回执', observed: '版本变化', baseline: '首次上报' }
 
-function deviceDetailLocation(device: DeviceUpdateOverviewItem, componentType?: UpdateHistoryComponentType, view?: 'feedback' | 'requests' | 'versions') {
+function deviceDetailLocation(device: DeviceUpdateOverviewItem, componentType?: UpdateHistoryComponentType, view?: 'feedback' | 'legacy' | 'requests' | 'versions') {
   const search = new URLSearchParams()
   if (componentType) search.set('componentType', componentType)
   if (view) search.set('view', view)
@@ -111,13 +111,21 @@ function DeviceFeedbackLinks({ device, context }: { device: DeviceUpdateOverview
   const deviceId = normalizeUpdateDeviceId(device.deviceId)
   const summary = device.feedbackSummary
   if (!deviceId || !summary) return '—'
-  const legacyPath = device.machineName ? deviceFeedbackPath({ legacyMachine: device.machineName }) : undefined
+  const history = !!device.machineName && (summary.legacyCount ?? 0) > 0
+  const pending = pendingHistoryPath(device)
+  const state = { overviewSearch: context.overviewSearch }
   return (
     <Flex vertical gap={2}>
-      <Link to={deviceDetailLocation(device, context.componentType, 'feedback')} state={{ overviewSearch: context.overviewSearch }}>
-        反馈 {summary.count} 条
-      </Link>
-      {legacyPath && (summary.legacyCount ?? 0) > 0 && <Link to={legacyPath}>同名历史 {summary.legacyCount} 条</Link>}
+      {(summary.count > 0 || !history) && (
+        <Link to={deviceDetailLocation(device, context.componentType, 'feedback')} state={state}>
+          {history ? '设备号反馈' : '反馈'} {summary.count} 条
+        </Link>
+      )}
+      {pending ? <Link to={pending}>同名待核对</Link> : history && (
+        <Link to={deviceDetailLocation(device, context.componentType, 'legacy')} state={state}>
+          同名历史 {summary.legacyCount} 条
+        </Link>
+      )}
       {device.lastFeedbackAt && <Typography.Text type="secondary">{formatDeviceUpdateTime(device.lastFeedbackAt)}</Typography.Text>}
     </Flex>
   )
@@ -168,14 +176,22 @@ function LegacyMachineResults({ items, isPhone }: { items: LegacyFeedbackMachine
       {item.machineDisplayName && <Typography.Text type="secondary">{item.machineName}</Typography.Text>}
     </Flex>
   }
+  const candidates = (item: LegacyFeedbackMachine) => {
+    const path = feedbackUpdateHistoryPath({ machine_name: item.machineName })
+    return path && item.candidateCount
+      ? <Link to={path}>核对 {item.candidateCount} 个同名候选</Link>
+      : <Typography.Text type="secondary">暂无同名设备</Typography.Text>
+  }
   return <UpdateResults items={items} rowKey={(item) => item.machineName} isPhone={isPhone}
     columns={[
       { title: '显示名 / 机器名', key: 'identity', render: (_, item) => identity(item) },
+      { title: '关联情况', key: 'candidates', render: (_, item) => candidates(item) },
       { title: '历史反馈', key: 'count', render: (_, item) => `${item.count} 条` },
       { title: '最近接收', key: 'lastFeedbackAt', render: (_, item) => formatDeviceUpdateTime(item.lastFeedbackAt) },
     ]}
     renderPhone={(item) => <Flex vertical gap={4}>
       {identity(item)}
+      {candidates(item)}
       <Typography.Text type="secondary">{item.count} 条反馈 · {formatDeviceUpdateTime(item.lastFeedbackAt)}</Typography.Text>
     </Flex>} />
 }
@@ -228,7 +244,7 @@ function DeviceIndex({ session }: { session: AuthSession | null }) {
     machine, componentType, page, pageSize: paging.pageSize, machineMatch: exactMachine ? 'exact' : undefined,
   }, canViewFeedback, legacy)
   const { data, initialLoading, reload } = resource
-  const title = legacy ? '历史反馈' : '设备列表'
+  const title = legacy ? '待关联历史反馈' : '设备列表'
 
   const applyFilters = (filters: SearchValues) => {
     const next = new URLSearchParams()
@@ -246,7 +262,7 @@ function DeviceIndex({ session }: { session: AuthSession | null }) {
     records = <div role="status"><Spin size="small" /> 正在查询{title}…</div>
   } else if (data?.legacy) {
     records = data.items.length ? <LegacyMachineResults items={data.items} isPhone={isPhone} />
-      : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="未找到匹配的历史反馈" />
+      : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={machine ? '未找到符合条件的待关联反馈' : '暂无待关联的历史反馈'} />
   } else if (data) {
     records = data.items.length ? (
       <DeviceListResults items={data.items} isPhone={isPhone}
@@ -266,7 +282,7 @@ function DeviceIndex({ session }: { session: AuthSession | null }) {
       <Flex vertical gap={16}>
         {canViewFeedback && <Flex gap={14} align="center" wrap>
           <Segmented aria-label="记录范围" value={legacy ? 'legacy' : 'devices'}
-            options={[{ label: '客户端设备', value: 'devices' }, { label: '无设备号的历史反馈', value: 'legacy' }]}
+            options={[{ label: '客户端设备', value: 'devices' }, { label: '待关联历史反馈', value: 'legacy' }]}
             onChange={(value) => {
               const next = new URLSearchParams()
               if (value === 'legacy') next.set('view', 'legacy')
@@ -280,7 +296,7 @@ function DeviceIndex({ session }: { session: AuthSession | null }) {
           placeholder={legacy ? '显示名或 Windows 机器名' : canViewFeedback ? '显示名、Windows 机器名或完整设备标识' : 'Windows 机器名或完整设备标识'}
           onSearch={applyFilters} onClear={() => applyFilters({ machine: '' })} />
         <Typography.Text type="secondary">
-          {legacy ? '按 Windows 机器名归组，点击名称查看原始反馈。同名记录可能来自不同电脑，不计入设备总数。'
+          {legacy ? '仅列出找不到同名设备或有多个候选的旧反馈。完整机器名只匹配一行时，旧反馈自动显示在「客户端设备」的「同名历史」中。'
             : <>{exactMachine && '按完整机器名查找候选设备 · '}{canViewFeedback && (componentType
               ? '仅显示有该组件更新记录的设备。' : '包含仅提交过反馈的设备。')}下载回执仅代表下载完成。</>}时间均为北京时间。
         </Typography.Text>

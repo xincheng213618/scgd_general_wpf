@@ -1484,7 +1484,7 @@ def stats_update_requests():
 @admin_api.get("/stats/update-devices")
 def stats_update_devices():
     """Page device IDs, machine/IP groups, or legacy feedback name groups."""
-    from db.repositories.update_devices import list_update_devices
+    from db.repositories.update_devices import device_machine_counts, list_update_devices
     from services.feedback_admin import FeedbackDeviceDirectory, has_full_feedback_access, query_feedback
     from services.update_history import is_update_device_id
 
@@ -1498,8 +1498,8 @@ def stats_update_devices():
         if view not in ("", "legacy", "feedback") or (view and (component_type or machine_match)):
             raise ValueError("feedback views support only a machine search and pagination")
         group_by = request.args.get("groupBy", "")
-        if group_by not in ("", "machineIp") or (view == "legacy" and group_by):
-            raise ValueError("groupBy=machineIp is only supported for identified devices")
+        if group_by not in ("", "machineIp"):
+            raise ValueError("groupBy must be machineIp when provided")
         if view == "feedback" and (not group_by or not is_update_device_id(machine.lower())):
             raise ValueError("feedback requires a grouped device ID")
     except ValueError as exc:
@@ -1516,7 +1516,8 @@ def stats_update_devices():
     if view == "legacy":
         if directory is None:
             return jsonify({"error": "查看历史反馈需要全量反馈读取权限"}), 403
-        return jsonify(directory.legacy_page(machine, page, page_size)), 200, {"Cache-Control": "no-store"}
+        candidates = device_machine_counts(ctx.cache.get_read_db, directory.inventory.devices) if group_by else None
+        return jsonify(directory.legacy_page(machine, page, page_size, candidates)), 200, {"Cache-Control": "no-store"}
     if view == "feedback":
         if directory is None:
             return jsonify({"error": "查看设备反馈需要全量反馈读取权限"}), 403
@@ -1537,6 +1538,7 @@ def stats_update_devices():
         group_by_machine_ip=group_by == "machineIp",
         feedback_devices=directory.inventory.devices if directory else None,
         display_names=directory.display_names if directory else None,
+        legacy_names=directory.inventory.device_counts[1].keys() if directory else (),
     )
     for item in result["items"]:
         ids = item.pop("deviceIds", None)

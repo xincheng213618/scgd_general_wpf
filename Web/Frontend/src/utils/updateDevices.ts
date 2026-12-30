@@ -27,6 +27,12 @@ export function deviceAppVersion(device: Pick<DeviceUpdateOverviewItem, 'install
   return device.installedAppVersionAfterReport ?? device.lastReportedAppVersion
 }
 
+export function pendingHistoryPath(device: Pick<DeviceUpdateOverviewItem, 'machineName' | 'legacyCandidateCount'>) {
+  const machine = device.machineName?.trim()
+  if (!machine || (device.legacyCandidateCount ?? 0) < 2) return undefined
+  return `${devicesOverviewPath}?${new URLSearchParams({ view: 'legacy', machine })}`
+}
+
 export function updateDeviceIdentity({ deviceId, machineName, feedbackSummary }: Pick<DeviceUpdateOverviewItem, 'deviceId' | 'machineName' | 'feedbackSummary'>) {
   const machine = machineName?.trim()
   const name = feedbackSummary?.machineDisplayName?.trim() || machine

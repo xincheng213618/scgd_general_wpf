@@ -107,6 +107,7 @@ export interface DeviceUpdateOverviewItem {
   machineName: string | null
   grouped?: boolean
   feedbackOnly?: boolean
+  legacyCandidateCount?: number
   lastFeedbackAt?: string
   lastRequestAt: string | null
   lastDownloadAt: string | null
@@ -133,6 +134,7 @@ export interface LegacyFeedbackMachine {
   machineName: string
   machineDisplayName: string | null
   count: number
+  candidateCount?: number
   lastFeedbackAt: string | null
 }
 

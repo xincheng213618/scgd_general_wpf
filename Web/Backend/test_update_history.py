@@ -679,6 +679,8 @@ class UpdateHistoryTests(unittest.TestCase):
         self.assertEqual(group["latestDownload"]["toVersion"], "1.4.18.199")
         self.assertEqual(group["installedAppVersionAfterReport"], "1.4.18.199")
         self.assertEqual(group["feedbackSummary"], {"count": 3, "legacyCount": 1})
+        pending = self.client.get(DEVICES_PATH, query_string={**query, "view": "legacy"}, headers=auth)
+        self.assertEqual(pending.json["total"], 0)  # Two update sources, one visible row.
         self.assertEqual(group["deviceId"], relay)
         linked = {"machine": relay, "groupBy": "machineIp"}
         self.assertEqual(self.query(REQUESTS_PATH, **linked)["total"], 4)
@@ -1034,8 +1036,56 @@ class UpdateHistoryTests(unittest.TestCase):
         self.assertEqual(group["items"][0]["count"], 2)
         self.assertNotIn("deviceId", group["items"][0])
         self.assertEqual(group["items"][0]["machineName"].casefold(), "line-5")
+        pending = {**legacy, "groupBy": "machineIp"}
+        self.assertEqual(self.client.get(DEVICES_PATH, query_string=pending, headers=self.history_headers).status_code, 403)
+        remaining = self.client.get(DEVICES_PATH, query_string=pending, headers=auth).json
+        self.assertEqual([item["machineName"] for item in remaining["items"]], ["OLD"])
+        self.assertEqual(self.client.get(DEVICES_PATH, query_string={**pending, "machine": "五号"}, headers=auth).json["total"], 0)
         with patch.object(self.ctx.feedback_inventory, "snapshot", side_effect=PermissionError()):
             self.assertEqual(self.client.get(DEVICES_PATH, query_string=legacy, headers=auth).status_code, 503)
+            self.assertEqual(self.client.get(DEVICES_PATH, query_string=pending, headers=auth).status_code, 503)
+
+    def test_legacy_groups_track_current_device_rows_without_an_age_limit_or_rewriting_feedback(self):
+        for day, name in enumerate(("LINE-10", "Other", "line-1", "LINE-1"), 1):
+            folder = self.storage / "Feedback" / f"old-{day}"
+            folder.mkdir(parents=True)
+            (folder / "feedback.json").write_text(json.dumps({
+                "feedbackId": folder.name, "machineName": name, "serverReceivedAt": f"2025-01-{day:02}T00:00:00Z",
+            }), encoding="utf-8")
+        auth = self.bearer(HISTORY_SCOPE + ",feedback:read")
+
+        def devices(**filters):
+            args = {"includeFeedback": "true", "groupBy": "machineIp", **filters}
+            result = self.client.get(DEVICES_PATH, query_string=args, headers=auth)
+            self.assertEqual(result.status_code, 200)
+            return result.json
+
+        self.assertEqual(devices(view="legacy")["total"], 3)
+        self.record_request("a" * 64, "2026-12-10T04:00:00+00:00", machine="Line-1",
+                            report_ip="192.0.2.1", client_version="1.2.3")
+        first = devices(view="legacy", pageSize=1)
+        self.assertEqual((first["total"], first["items"][0]["machineName"]), (2, "Other"))
+        self.assertEqual(first["items"][0]["candidateCount"], 0)
+        self.assertEqual(devices(view="legacy", page=2, pageSize=1)["items"][0]["machineName"], "LINE-10")
+        self.assertEqual(devices()["items"][0]["feedbackSummary"], {"count": 0, "legacyCount": 2})
+        history = self.client.get("/api/feedback", query_string={"legacy_machine": "Line-1"}, headers=auth).json
+        self.assertEqual(history["total"], 2)
+        self.assertTrue(all(not item.get("update_device_id") for item in history["items"]))
+
+        # A second same-name row makes the assignment ambiguous even if it is on a different page.
+        self.record_request("b" * 64, "2026-12-11T04:00:00+00:00", machine="LINE-1",
+                            report_ip="192.0.2.2", client_version="1.2.3")
+        ambiguous = devices(view="legacy", pageSize=1)
+        self.assertEqual(ambiguous["total"], 3)
+        self.assertEqual((ambiguous["items"][0]["count"], ambiguous["items"][0]["candidateCount"]), (2, 2))
+        self.assertEqual(devices(pageSize=1)["items"][0]["legacyCandidateCount"], 2)
+        self.assertEqual(devices(machine="a" * 64)["items"][0]["legacyCandidateCount"], 2)
+        self.assertNotIn("legacyCandidateCount", self.query(DEVICES_PATH, machine="a" * 64)["items"][0])
+        self.record_request("b" * 64, "2026-12-12T04:00:00+00:00", machine="RENAMED")
+        self.assertEqual(devices(view="legacy")["total"], 2)
+        self.assertNotIn("legacyCandidateCount", devices(machine="a" * 64)["items"][0])
+        self.record_request("a" * 64, "2026-12-13T04:00:00+00:00", machine="ALSO-RENAMED")
+        self.assertEqual(devices(view="legacy")["items"][0]["candidateCount"], 0)
 
     def test_unavailable_feedback_does_not_turn_into_a_zero_count_or_fail_the_device_list(self):
         self.assertEqual(self.submit(self.event()).status_code, 200)
