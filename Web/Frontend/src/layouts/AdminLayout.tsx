@@ -30,7 +30,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
 import { logout } from '../services/auth'
 import type { AuthSession, AuthSessionUpdater } from '../types/site'
-import { canOpenAdminRoute } from '../utils/permissions'
+import { canLinkFeedbackAndUpdates, canOpenAdminRoute } from '../utils/permissions'
 import { devicesOverviewPath, isUpdateDeviceDetailPath } from '../utils/updateDevices'
 import './AdminLayout.css'
 
@@ -194,7 +194,10 @@ export function AdminLayout({
   const isDeviceDetail = isUpdateDeviceDetailPath(pathname)
   const activePath = isDeviceDetail ? devicesOverviewPath : pathname
   const activePage = pagesByPath.get(activePath)
-  const title = isDeviceDetail ? '客户端设备详情' : activePage?.label ?? '管理控制台'
+  const deviceView = pathname === devicesOverviewPath && canLinkFeedbackAndUpdates(session)
+    ? new URLSearchParams(location.search).get('view') : null
+  const workstationTitle = deviceView === 'workstations' ? '客户与工位' : deviceView === 'impact' ? '发布影响预演' : null
+  const title = isDeviceDetail ? '客户端设备详情' : workstationTitle ?? activePage?.label ?? '管理控制台'
   const navigation = useMemo(() => visibleDestinations(session), [session])
 
   if (signOutState === 'complete') return <Navigate to="/" replace />
@@ -298,7 +301,7 @@ export function AdminLayout({
         <main className="admin-content">
           <header className="admin-page-heading">
             <h1 className="admin-page-title">{title}</h1>
-            {!isDeviceDetail && activePage?.description && <p>{activePage.description}</p>}
+            {!isDeviceDetail && !workstationTitle && activePage?.description && <p>{activePage.description}</p>}
           </header>
           {children}
         </main>

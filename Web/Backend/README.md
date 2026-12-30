@@ -13,9 +13,11 @@ Authoritative documentation is split by responsibility:
 - [Public site projections, archives, Android metadata, and storage browsing](../../docs/02-developer-guide/backend/public-data.md) (`delivery.backend-public-data`).
 - [HTTP/SPA analytics, privacy boundaries, and performance diagnostics](../../docs/02-developer-guide/backend/observability.md) (`delivery.backend-observability`).
 - [Built-in jobs, synchronous execution, single-flight, and recovery](../../docs/02-developer-guide/backend/jobs.md) (`delivery.backend-jobs`).
-- [Live retention settings, database snapshots, cleanup, and rotation](../../docs/02-developer-guide/backend/backup-retention.md) (`delivery.backend-retention`).
+- [Retention, database snapshots, rotation and isolated restore drills](../../docs/02-developer-guide/backend/backup-retention.md) (`delivery.backend-retention`).
 - [Audit and NAS deployment records, queries, and evidence limits](../../docs/02-developer-guide/backend/management-records.md) (`delivery.backend-records`).
-- [Public feedback submission, inbox state, and diagnostic attachment delivery](../../docs/02-developer-guide/backend/feedback.md) (`delivery.backend-feedback`).
+- [Feedback submission, original-device follow-up and diagnostic analysis](../../docs/02-developer-guide/backend/feedback.md) (`delivery.backend-feedback`).
+- [Workstation profiles, acceptance baselines and release impact](../../docs/02-developer-guide/backend/workstations.md) (`delivery.backend-workstations`).
+- [Regression sample references and test history](../../docs/02-developer-guide/backend/regression-samples.md) (`delivery.backend-regression-samples`).
 - [Operations credentials, relay tasks, receipts, and read-only overview](../../docs/02-developer-guide/backend/operations-relay.md) (`delivery.backend-operations`).
 - [CVWindowsService publication, latest pointer, package selection, and cache](../../docs/02-developer-guide/backend/cvwindowsservice.md) (`delivery.cvwindowsservice`).
 

@@ -1,7 +1,7 @@
 import { DesktopOutlined } from '@ant-design/icons'
 import { Card, Descriptions, Empty, Flex, Pagination, Segmented, Spin, Tag, Tooltip, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
-import { useCallback, useState } from 'react'
+import { lazy, Suspense, useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DeviceDisplayNameEditor } from '../components/DeviceDisplayNameEditor'
@@ -16,6 +16,7 @@ import type { DeviceUpdateHistoryQuery, DeviceUpdateOverviewItem, LegacyFeedback
 import type { AuthSession } from '../types/site'
 import { deviceFeedbackPath } from '../utils/feedback'
 import { canLinkFeedbackAndUpdates, hasPermission } from '../utils/permissions'
+import { impactPath, workstationPath } from '../utils/workstations'
 import { deviceAppVersion, formatDeviceUpdateTime, normalizeUpdateDeviceId, updateDeviceDetailPath, updateDeviceIdentity } from '../utils/updateDevices'
 
 type SearchValues = Pick<DeviceUpdateHistoryQuery, 'machine' | 'componentType'>
@@ -198,7 +199,20 @@ function useDeviceList({ machine, machineMatch, componentType, page, pageSize }:
   })
 }
 
+const WorkstationsPage = lazy(() => import('./WorkstationsPage').then((m) => ({ default: m.WorkstationsPage })))
+
 export function DeviceListPage({ session }: { session: AuthSession | null }) {
+  const [params] = useSearchParams()
+  const view = params.get('view')
+  if (canLinkFeedbackAndUpdates(session) && (view === 'workstations' || view === 'impact')) {
+    return <Suspense fallback={<Spin aria-label="读取工位模块" />}>
+      <WorkstationsPage canManage={hasPermission(session, 'feedback:manage')} />
+    </Suspense>
+  }
+  return <DeviceIndex session={session} />
+}
+
+function DeviceIndex({ session }: { session: AuthSession | null }) {
   const isPhone = usePhoneLayout()
   const [searchParams, setSearchParams] = useSearchParams()
   const canViewFeedback = canLinkFeedbackAndUpdates(session)
@@ -250,14 +264,18 @@ export function DeviceListPage({ session }: { session: AuthSession | null }) {
       extra={<ResourceRefresh {...resource} label={legacy ? '刷新历史反馈' : '刷新客户端设备'} />}
     >
       <Flex vertical gap={16}>
-        {canViewFeedback && <Segmented aria-label="记录范围" value={legacy ? 'legacy' : 'devices'}
-          options={[{ label: '客户端设备', value: 'devices' }, { label: '无设备号的历史反馈', value: 'legacy' }]}
-          onChange={(value) => {
-            const next = new URLSearchParams()
-            if (value === 'legacy') next.set('view', 'legacy')
-            if (machine) next.set('machine', machine)
-            setSearchParams(next)
-          }} />}
+        {canViewFeedback && <Flex gap={14} align="center" wrap>
+          <Segmented aria-label="记录范围" value={legacy ? 'legacy' : 'devices'}
+            options={[{ label: '客户端设备', value: 'devices' }, { label: '无设备号的历史反馈', value: 'legacy' }]}
+            onChange={(value) => {
+              const next = new URLSearchParams()
+              if (value === 'legacy') next.set('view', 'legacy')
+              if (machine) next.set('machine', machine)
+              setSearchParams(next)
+            }} />
+          <Link to={workstationPath}>客户与工位</Link>
+          <Link to={impactPath}>发布影响预演</Link>
+        </Flex>}
         <DeviceUpdateFilters key={String(legacy)} machine={machine} componentType={componentType} hideComponent={legacy}
           placeholder={legacy ? '显示名或 Windows 机器名' : canViewFeedback ? '显示名、Windows 机器名或完整设备标识' : 'Windows 机器名或完整设备标识'}
           onSearch={applyFilters} onClear={() => applyFilters({ machine: '' })} />

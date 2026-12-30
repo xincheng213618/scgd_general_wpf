@@ -9,6 +9,8 @@ import struct
 import zipfile
 import zlib
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO
 
@@ -148,7 +150,9 @@ def _text_preview(stream: BinaryIO, size: int, *, archived: bool) -> dict:
     }
 
 
-def _member_restriction(item: zipfile.ZipInfo, duplicate: bool) -> str | None:
+def member_restriction(item: zipfile.ZipInfo, duplicate: bool) -> str | None:
+    if not _valid_name(item.filename) or item.orig_filename != item.filename:
+        return "ZIP 内文件名无效"
     if duplicate:
         return "ZIP 内存在重名文件"
     if stat.S_IFMT(item.external_attr >> 16) not in (0, stat.S_IFREG) or item.external_attr & 0x10:
@@ -157,7 +161,24 @@ def _member_restriction(item: zipfile.ZipInfo, duplicate: bool) -> str | None:
         return "不支持加密或补丁文件"
     if item.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
         return "不支持此压缩方式"
-    return _text_restriction(item.filename)
+    return None
+
+
+def log_sample(archive: zipfile.ZipFile, item: zipfile.ZipInfo, duplicate: bool) -> tuple[str, bool] | None:
+    """Use only the previewable, redacted first 128 KiB for a bounded log inventory."""
+    if member_restriction(item, duplicate) or _text_restriction(item.filename):
+        return None
+    with archive.open(item) as stream:
+        size = min(_TEXT_BYTES, item.file_size)
+        data = stream.read(size)
+        if len(data) != size:
+            raise PreviewError(422, "ZIP 文件内容不完整")
+        partial = item.file_size > size
+        text, _ = _decode(data, data[:4], "head" if partial else "full")
+        lines = text.splitlines(keepends=True)
+        if partial and lines and not lines[-1].endswith(("\r", "\n")):
+            lines.pop()
+        return "".join(line for line in lines if not _PRIVATE_LINE.search(line)), partial
 
 
 def _archive_preview(archive: zipfile.ZipFile, entry: str | None) -> dict:
@@ -170,7 +191,7 @@ def _archive_preview(archive: zipfile.ZipFile, entry: str | None) -> dict:
             continue
         if not _valid_name(name) or item.orig_filename != name:
             continue
-        reason = _member_restriction(item, counts[name] > 1)
+        reason = member_restriction(item, counts[name] > 1) or _text_restriction(name)
         if entry is not None:
             if reason:
                 raise PreviewError(415, reason)
@@ -187,10 +208,8 @@ def _archive_preview(archive: zipfile.ZipFile, entry: str | None) -> dict:
     return {"kind": "archive", "entries": visible, "total": len(files), "truncated": len(visible) < len(files)}
 
 
-def preview_feedback_attachment(storage: Path, feedback_id: str, filename: str, entry: str | None = None) -> dict:
-    if not _valid_name(filename) or "/" in filename or (entry is not None and not _valid_name(entry)):
-        raise FileNotFoundError
-    target = resolve_feedback_attachment(storage, feedback_id, filename)
+@contextmanager
+def _open_file(target: Path) -> Iterator[tuple[BinaryIO, int]]:
     named = target.lstat()
     if not stat.S_ISREG(named.st_mode) or getattr(named, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
         raise FileNotFoundError
@@ -198,17 +217,34 @@ def preview_feedback_attachment(storage: Path, feedback_id: str, filename: str, 
         opened = os.fstat(stream.fileno())
         if not os.path.samestat(named, opened):
             raise FileNotFoundError
-        if filename.casefold().endswith(".zip"):
-            try:
-                with zipfile.ZipFile(_ZipReader(stream)) as archive:
-                    result = _archive_preview(archive, entry)
-            except (zipfile.BadZipFile, EOFError, OverflowError, RuntimeError, ValueError, struct.error, zlib.error) as exc:
-                raise PreviewError(422, "ZIP 无法解析或文件校验失败，请下载原附件核对") from exc
-        else:
+        yield stream, opened.st_size
+
+
+@contextmanager
+def open_feedback_archive(target: Path) -> Iterator[zipfile.ZipFile]:
+    if not _valid_name(target.name) or not target.name.casefold().endswith(".zip"):
+        raise FileNotFoundError
+    with _open_file(target) as (stream, _):
+        try:
+            with zipfile.ZipFile(_ZipReader(stream)) as archive:
+                yield archive
+        except (zipfile.BadZipFile, EOFError, OverflowError, RuntimeError, ValueError, struct.error, zlib.error) as exc:
+            raise PreviewError(422, "ZIP 无法解析或文件校验失败，请下载原附件核对") from exc
+
+
+def preview_feedback_attachment(storage: Path, feedback_id: str, filename: str, entry: str | None = None) -> dict:
+    if not _valid_name(filename) or "/" in filename or (entry is not None and not _valid_name(entry)):
+        raise FileNotFoundError
+    target = resolve_feedback_attachment(storage, feedback_id, filename)
+    if filename.casefold().endswith(".zip"):
+        with open_feedback_archive(target) as archive:
+            result = _archive_preview(archive, entry)
+    else:
+        with _open_file(target) as (stream, size):
             if entry is not None:
                 raise PreviewError(400, "只有 ZIP 附件支持选择包内文件")
             reason = _text_restriction(filename)
             if reason:
                 raise PreviewError(415, reason)
-            result = _text_preview(stream, opened.st_size, archived=False)
+            result = _text_preview(stream, size, archived=False)
     return {"filename": filename, **result}

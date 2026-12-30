@@ -142,7 +142,7 @@ def _session_payload() -> dict[str, Any]:
         "must_change_password": must_change_password,
         "permissions": permissions,
         "feedback_drawer_supported": True,
-        "feedback_features": ["queue", "preview", "submit"],
+        "feedback_features": ["queue", "preview", "submit", "diagnostics", "followup", "samples"],
         "public_registration_enabled": is_public_registration_enabled(
             config
         ),

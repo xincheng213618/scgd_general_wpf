@@ -2,9 +2,9 @@
 knowledge_id: "delivery.backend-retention"
 knowledge_type: "topic"
 status: "current"
-summary: "Backend六项在线保留配置、SQLite快照创建、隐私清理和轮换；原子配置替换不等于全链事务，备份存在也不证明所有清理或恢复安全。"
-aliases: ["运维保留策略", "Operational Retention Settings", "数据库备份", "create_database_backup", "database_backup", "run_admin_data_retention", "admin_data_retention", "marketplace_backup", "backup_security_scrub", "admin_db_backup_keep_count", "audit_log_retention_days", "OPERATIONAL_RETENTION_SETTINGS", "persist_config_values"]
-code_paths: ["Web/Backend/services/database_backup.py", "Web/Backend/services/admin_data_retention.py", "Web/Backend/services/account_security_cleanup.py", "Web/Backend/services/operational_settings.py", "Web/Backend/services/config_persistence.py", "Web/Backend/services/access_analytics.py", "Web/Backend/services/scheduler.py", "Web/Backend/db_cache.py", "Web/Backend/routes/admin_api.py", "Web/Backend/marketplace_services.py", "Web/Frontend/src/pages/SettingsPage.tsx"]
+summary: "Web 后台的保留策略、SQLite 快照、隐私清理和轮换。通过隔离副本演练数据库恢复，反馈附件、制品、配置和独立密钥另行验收。"
+aliases: ["运维保留策略", "Operational Retention Settings", "数据库备份", "create_database_backup", "database_backup", "run_admin_data_retention", "admin_data_retention", "marketplace_backup", "backup_security_scrub", "admin_db_backup_keep_count", "audit_log_retention_days", "OPERATIONAL_RETENTION_SETTINGS", "persist_config_values", "恢复演练", "数据库恢复演练", "run_restore_drill", "db_restore_drills", "/api/admin/backup/db/drills"]
+code_paths: ["Web/Backend/services/database_backup.py", "Web/Backend/services/admin_data_retention.py", "Web/Backend/services/account_security_cleanup.py", "Web/Backend/services/operational_settings.py", "Web/Backend/services/config_persistence.py", "Web/Backend/services/access_analytics.py", "Web/Backend/services/scheduler.py", "Web/Backend/db_cache.py", "Web/Backend/routes/admin_api.py", "Web/Backend/marketplace_services.py", "Web/Frontend/src/pages/SettingsPage.tsx", "Web/Backend/services/restore_drills.py", "Web/Backend/db/repositories/restore_drills.py", "Web/Backend/db/field_support_schema.py", "Web/Backend/db/schema_version.py", "Web/Frontend/src/components/DatabaseRestoreDrills.tsx", "Web/Frontend/src/utils/dashboardOverview.ts", "Web/Frontend/src/pages/CachePage.tsx", "Web/Frontend/src/pages/Dashboard.tsx", "Web/Frontend/src/services/admin.ts", "Web/Frontend/src/types/admin.ts"]
 related: ["delivery.backend", "delivery.backend-jobs", "delivery.backend-accounts", "delivery.backend-auth", "delivery.plugin-catalog", "delivery.backend-observability"]
 ---
 
@@ -41,10 +41,12 @@ GET尝试将现有值转int，缺失、bool、不能转换或越界时显示默�
 
 | 方法与路径 | 契约 |
 | --- | --- |
-| `GET /api/admin/backup/db` | 要求 `backups:manage`；返回backups、count、keep_count，常规条目只有name、UTC created_at和size_bytes |
+| `GET /api/admin/backup/db` | 要求 `backups:manage`。返回 `backups`、`count`、`keep_count` 和最近的 `latest_drill`（无记录时为 null）。条目含 `name`、UTC `created_at`、`size_bytes` 和文件状态标识 `stamp` |
 | `POST /api/admin/backup/db` | 同权限，同步执行 `create_database_backup`；正常200及status=ok，创建/清理异常500 |
+| `GET /api/admin/backup/db/drills` | 同权限，按记录顺序返回最近 20 次演练，包含已轮换快照的记录 |
+| `POST /api/admin/backup/db/drills` | 同权限。仅接受所选条目的 `name` 和 `stamp`。同步返回演练报告，看 `status` 判断通过或失败 |
 
-这两个接口不提供快照下载或恢复动作。正常创建响应主动移除内部 `backup_path` 字段；错误消息和 `backup_retention.errors` 仍来自异常文本，不能扩大成任何失败响应都已脱敏所有本地路径的保证。认证与CSRF见[HTTP认证](./authentication.md)。
+以上接口均不提供快照下载或在线覆盖恢复。正常创建响应主动移除内部 `backup_path` 字段；错误消息和 `backup_retention.errors` 仍来自异常文本，不能扩大成任何失败响应都已脱敏所有本地路径的保证。认证与CSRF见[HTTP认证](./authentication.md)。
 
 快照位于 `cache.db_path.parent`，不是任意传入的制品目录。名称为 `marketplace_backup_YYYYMMDD_HHMMSS.db`，按UTC生成；同秒碰撞依次尝试未来0–59秒，均被占用则失败。`created_at` 来自文件名解析，不是文件系统创建时间，也不是某个真实数据库事务的精确时间戳。
 
@@ -102,6 +104,17 @@ GET尝试将现有值转int，缺失、bool、不能转换或越界时显示默�
 | database_backup job success | 可带retention warning；不同于admin_data_retention job遇汇总errors后报error |
 
 `backup_retention` 保留keepCount、beforeCount、afterCount、removedCount、removedBytes、preservedUnclassified及错误，并附在线/快照审计、安全清理汇总。文件大小大于0、ready成功、job success和历史中出现备份名，都不能替代新快照检查、旧快照错误处理及实际恢复演练。
+
+## 隔离恢复演练
+
+在“缓存与索引 → 数据库备份”选择快照，确认后执行“恢复演练”。可在“演练历史”回看各步骤。控制台将自动备份状态与演练结果分列。只有最近一次演练通过且仍对应最新文件及其标识，才显示最新备份已通过。轮换、清理改写或新增备份后，请重新核对所选文件。
+
+1. 服务端按文件名和元数据标识重新检查普通文件，拒绝链接、非空 WAL 或回滚日志。清单中的 `drill_blocked` 说明当前不能演练的原因。标识用于发现轮换和常见改写，不承担内容签名。进程内一次只允许一场演练，复制阶段与新建备份互斥。状态已变或相互冲突返回 409，刷新后重选。
+2. 检查数据盘至少还有一份快照加 32 MiB 的可用空间，在数据库目录下独立的 `.cv-restore-*` 临时目录中复制。只对副本打开 SQLite，检查完整性、外键和版本。将受支持的旧版副本迁移至当前版本，再与 `CacheManager.initialize_schema` 初始化的内存空库逐表核对所需字段。额外字段允许保留，未比较全部字段类型、约束和索引。
+3. 核对账号安全清理标记和临时认证表。缺标记或仍有临时登录记录会失败。副本上提交测试写入，关闭后只读重开并核对结果，最后清理副本。复制和 SQL 执行中检查 120 秒时间预算，阻塞的系统调用可能让实际时间更长。
+4. 已执行的报告以 HTTP 200 返回，`status` 为 `passed` 或 `failed`。每项有通过、失败或跳过状态。检查副本清理结果，异常中断时由管理员检查数据目录是否有残留。原始备份保持不变，在线库只追加报告和 `db_restore_drill` 审计。网络中断或服务返回 503 时先查历史，不能据此推定通过。
+
+演练只覆盖 Web 后台 SQLite。反馈目录（包括处理和复测记录）、制品、站点配置、独立密钥与实际服务启动须另行验证。恢复前还需检查各项业务数据的时间点是否匹配。
 
 ## 验证范围与缺口
 

@@ -69,7 +69,12 @@ class CacheManager:
         return db
 
     def init_db(self):
-        db = self.get_db()
+        with closing(self.get_db()) as db:
+            self.initialize_schema(db)
+
+    @staticmethod
+    def initialize_schema(db: sqlite3.Connection) -> None:
+        """Initialize the backend schema on a caller-owned connection."""
         db.executescript(
             """
             CREATE TABLE IF NOT EXISTS download_log (
@@ -654,7 +659,6 @@ class CacheManager:
         create_update_history_schema(db)
         create_update_request_schema(db)
         db.commit()
-        db.close()
 
     def set_cache_entry(self, key: str, value: Any, *, ttl_seconds: int, signature: str = ""):
         try:

@@ -31,6 +31,27 @@ export function summarizeDashboardBackup(inventory: DatabaseBackupInventory | nu
   return { level: 'ok', label: '已有备份文件', detail: `保留 ${inventory.count} 份` }
 }
 
+export function summarizeRestoreDrill(inventory: DatabaseBackupInventory | null): DashboardHealthSummary {
+  const result = inventory?.latest_drill
+  if (!result || !inventory) {
+    return { level: 'unknown', label: result === null ? '尚未演练' : '暂无演练信息', detail: '' }
+  }
+  const source = inventory.backups.find(backup => backup.name === result.backup_name)
+  const cleanupError = result.checks.find(check => check.stage === 'cleanup' && check.status === 'failed')
+  if (cleanupError) return { level: 'error', label: '演练副本清理失败', detail: cleanupError.detail }
+  if (!source || !source.stamp || source.stamp !== result.file_stamp) {
+    return { level: 'warning', label: '已演练的文件已变化或轮换', detail: result.backup_name }
+  }
+  if (result.status === 'failed') {
+    return { level: 'error', label: '最近恢复演练未通过', detail: result.checks.find(c => c.status === 'failed')?.detail || result.backup_name }
+  }
+  if (source.drill_blocked) return { level: 'warning', label: '上次通过的备份当前不可演练', detail: source.drill_blocked }
+  if (inventory.backups[0] !== source) {
+    return { level: 'warning', label: '上次演练通过，已有更新备份', detail: result.backup_name }
+  }
+  return { level: 'ok', label: '最新数据库备份演练通过', detail: result.backup_name }
+}
+
 export type DashboardHealthLevel = 'ok' | 'warning' | 'error' | 'unknown'
 
 export interface DashboardHealthSummary {

@@ -182,7 +182,13 @@
 
 .feedback-table .ant-pro-table-list-toolbar-title { font-size: 15px; font-weight: 600; }
 .feedback-table .ant-pro-table-list-toolbar-container { gap: 10px; flex-wrap: wrap; }
-.feedback-table .ant-pro-table-list-toolbar-right { flex-wrap: wrap; }
+.feedback-table .ant-pro-table-list-toolbar-right,
+.feedback-table .ant-pro-table-list-toolbar-right > div {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
 .feedback-table .ant-table-cell { overflow-wrap: anywhere; }
 .feedback-table .ant-tag, .feedback-review .ant-tag { margin: 0; }
 .feedback-table .ant-table-thead > tr > th { background: var(--cv-table-head); color: #46566e; font-size: 13px; }

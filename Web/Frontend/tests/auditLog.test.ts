@@ -18,6 +18,19 @@ test('audit actors and targets preserve unknown contract values', () => {
   assert.equal(auditTargetLabel('future_target'), 'future_target')
 })
 
+test('field support audit labels keep the target, revision and verification type distinct', () => {
+  assert.equal(auditActionMeta('feedback_retest').label, '登记反馈现场复测')
+  assert.equal(auditActionMeta('regression_result').label, '记录回归结果')
+  assert.equal(auditTargetLabel('regression_sample'), '回归样本')
+  assert.equal(auditTargetLabel('workstation'), '工位档案')
+  for (const action of ['create', 'edit', 'accept', 'archive', 'restore']) {
+    assert.equal(auditActionMeta('workstation_' + action).category, '工位')
+  }
+  assert.equal(auditDetailSummary('retest revision: 3'), '复测修订号 3')
+  assert.equal(auditDetailSummary('baseline=demo'), '对照反馈 demo')
+  assert.equal(auditDetailSummary('status=passed; duration_ms=450'), '状态 通过 · 耗时（毫秒） 450')
+})
+
 test('audit details support JSON, key-value, and legacy sentences', () => {
   assert.deepEqual(parseAuditDetail('{"hostId":"host-1","deviceCount":2}'), [
     { key: 'hostId', label: '终端 ID', value: 'host-1' },

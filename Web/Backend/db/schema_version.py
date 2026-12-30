@@ -12,7 +12,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 32
+CURRENT_SCHEMA_VERSION = 33
 
 
 def read_schema_version(db: sqlite3.Connection) -> int | None:
@@ -119,6 +119,8 @@ def _run_migrations(db: sqlite3.Connection, from_version: int):
         _migration_v31(db)
     if from_version < 32:
         _migration_v32(db)
+    if from_version < 33:
+        _migration_v33(db)
 
 
 def _migration_v1(db: sqlite3.Connection):
@@ -869,6 +871,16 @@ def _migration_v32(db: sqlite3.Connection):
         CREATE INDEX IF NOT EXISTS idx_factor_expiry ON two_factor_challenges(expires_at);
         CREATE INDEX IF NOT EXISTS idx_factor_subject ON two_factor_challenges(subject);
     """)
+
+
+def _migration_v33(db: sqlite3.Connection):
+    """Workstation baselines, algorithm regression records and isolated restore drills."""
+    from db.field_support_schema import create_regression_schema, create_restore_drill_schema
+    from db.workstations_schema import create_workstations_schema
+
+    create_workstations_schema(db)
+    create_regression_schema(db)
+    create_restore_drill_schema(db)
 
 
 def _add_column_if_missing(db: sqlite3.Connection, table: str, column_def: str):

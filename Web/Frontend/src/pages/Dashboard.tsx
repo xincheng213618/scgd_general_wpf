@@ -10,10 +10,12 @@ import {
   summarizeDashboardTraffic,
   summarizeDashboardJobs,
   summarizeDashboardBackup,
+  summarizeRestoreDrill,
   type DashboardHealthLevel,
 } from '../utils/dashboardOverview'
 import { shortDate } from '../utils/format'
 import { feedbackAgeInfo } from '../utils/feedback'
+import { followupSearch } from '../utils/feedbackFollowup'
 import { jobHistoryPath, jobNeedsAttention } from '../utils/jobOperations'
 import { canOpenAdminRoute, sessionAuthorizationKey } from '../utils/permissions'
 
@@ -34,7 +36,7 @@ export function Dashboard({ session }: DashboardProps) {
 }
 
 function DashboardContent({ session }: DashboardProps) {
-  const { permissions, resources, stats, traffic, docs, indexes, deployments, userSummary, feedbackSummary, jobs, backups, hosts } = useDashboardResources(session)
+  const { permissions, resources, stats, traffic, docs, indexes, deployments, userSummary, feedbackSummary, followup, jobs, backups, hosts } = useDashboardResources(session)
   const { readCache, readDeployments, readStats, readUsers, readFeedback, readJobs, readBackups, readOperations } = permissions
   const loading = resources.some((item) => item.loading)
   const initialLoading = resources.some((item) => item.initialLoading)
@@ -47,6 +49,7 @@ function DashboardContent({ session }: DashboardProps) {
   const accountTasks = summarizeDashboardAccountTasks(userSummary)
   const jobSummary = summarizeDashboardJobs(jobs)
   const backupSummary = summarizeDashboardBackup(backups, jobs)
+  const drill = summarizeRestoreDrill(backups)
   const backupJob = jobs?.find((job) => job.job_type === 'database_backup')
   const latestBackup = backups?.backups[0]
   const problemJobs = jobs?.filter((job) => jobNeedsAttention(job) && !(readBackups && backups && job === backupJob)) ?? []
@@ -69,6 +72,11 @@ function DashboardContent({ session }: DashboardProps) {
       level: backupSummary.level,
       to: backupSummary.level === 'error' && backupJob ? jobHistoryPath(backupJob.id) : '/admin/cache#database-backups',
       action: '查看备份',
+    },
+    {
+      show: readBackups && drill.level === 'error',
+      title: drill.label, detail: drill.detail, level: drill.level,
+      to: '/admin/cache#database-backups', action: '查看演练',
     },
     {
       show: problemJobs.length > 0,
@@ -96,6 +104,22 @@ function DashboardContent({ session }: DashboardProps) {
       level: accountTasks.level,
       to: '/admin/users?recovery_state=pending', action: '处理申请',
     },
+    ...(followup?.target && followup.older_again > 0 ? [{
+      show: true,
+      title: `${followup.older_again} 条反馈的原设备再次上报旧版`,
+      detail: `此前上报过修复版 ${followup.target}，请核对当前版本`,
+      level: 'warning',
+      to: '/admin/feedback?' + followupSearch(new URLSearchParams(), followup.target, 'all', 1, 'older_again'),
+      action: '核对版本',
+    }] : []),
+    ...(followup?.target && followup.ready > 0 ? [{
+      show: true,
+      title: `${followup.ready} 条反馈可回访`,
+      detail: `原设备已上报修复版 ${followup.target}，待现场复测`,
+      level: 'ok',
+      to: '/admin/feedback?' + followupSearch(new URLSearchParams(), followup.target, 'ready'),
+      action: '修复回访',
+    }] : []),
     {
       show: openFeedback > 0,
       title: `${openFeedback} 条反馈未解决`,
@@ -184,6 +208,14 @@ function DashboardContent({ session }: DashboardProps) {
                 <Space size={8} wrap>
                   <Text>{latestBackup ? `最近 ${shortDate(latestBackup.created_at)} · 保留 ${backups?.count ?? 0} 份` : backupSummary.label}</Text>
                   {latestBackup && backupSummary.level === 'warning' && <Tag color="gold">{backupSummary.label}</Tag>}
+                  <AdminLinkButton type="link" size="small" to="/admin/cache#database-backups">查看</AdminLinkButton>
+                </Space>
+              </Descriptions.Item>
+            )}
+            {readBackups && backups?.latest_drill && (
+              <Descriptions.Item label="恢复演练">
+                <Space size={8} wrap>
+                  <Tag color={healthColors[drill.level]}>{drill.label}</Tag>
                   <AdminLinkButton type="link" size="small" to="/admin/cache#database-backups">查看</AdminLinkButton>
                 </Space>
               </Descriptions.Item>

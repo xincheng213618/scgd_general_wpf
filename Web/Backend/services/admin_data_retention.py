@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
 import re
 import sqlite3
+import stat
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -14,6 +17,29 @@ from services.access_analytics import parse_bounded_int
 MANUAL_BACKUP_NAME_PATTERN = re.compile(r"marketplace_backup_\d{8}_\d{6}\.db")
 DEFAULT_AUDIT_LOG_RETENTION_DAYS = 365
 DEFAULT_ADMIN_DB_BACKUP_KEEP_COUNT = 10
+
+
+def backup_file_stamp(info: os.stat_result) -> str:
+    """Opaque listing revision for a selected snapshot, not a content checksum."""
+    identity = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    return hashlib.sha256(str(identity).encode("ascii")).hexdigest()
+
+
+def snapshot_copy_issue(path: Path, info: os.stat_result) -> str | None:
+    """The inventory and the actual drill must agree on whether a snapshot stands alone."""
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not path.name.isascii()
+            or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        return "需要无链接的独立备份文件。"
+    for suffix in ("-wal", "-journal"):
+        try:
+            sidecar = path.with_name(path.name + suffix).lstat()
+            if sidecar.st_size or not stat.S_ISREG(sidecar.st_mode):
+                return "快照存在未合并的日志，请等写入结束或重新备份。"
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return "无法核对快照的日志状态。"
+    return None
 
 
 def list_manual_db_backups(directory: Path) -> list[dict[str, Any]]:
@@ -31,10 +57,13 @@ def list_manual_db_backups(directory: Path) -> list[dict[str, Any]]:
                 path.name,
                 "marketplace_backup_%Y%m%d_%H%M%S.db",
             ).replace(tzinfo=timezone.utc).isoformat()
+            info = path.lstat()
             backups.append({
                 "name": path.name,
                 "created_at": created_at,
-                "size_bytes": path.stat().st_size,
+                "size_bytes": info.st_size,
+                "stamp": backup_file_stamp(info),
+                "drill_blocked": snapshot_copy_issue(path, info),
             })
         except (OSError, ValueError):
             continue
