@@ -98,13 +98,14 @@ namespace ColorVision.Update
         private static SharedUpdateCheck? _sharedUpdateCheck;
         private sealed record PendingUpdate(AutoUpdatePlan? Application, PluginUpdatePlan? Plugins)
         {
-            public bool MayInstallOnExit { get; init; } = true;
+            public bool IsConfirmed { get; init; } = true;
         }
         private static volatile PendingUpdate? _pendingUpdate;
         private static CancellationTokenSource? _prefetchCancellation;
         private static Task? _prefetchTask;
         private static string? _prefetchPlanKey;
         private static bool _prefetchStarted;
+        private static bool _prefetchReady;
         private static AutoUpdatePlan? _prefetchApplicationPlan;
         private static PluginUpdatePlan? _prefetchPluginPlan;
         private static IReadOnlyList<OfflinePackageReceipt> _prefetchedApplicationReceipts = Array.Empty<OfflinePackageReceipt>();
@@ -113,6 +114,19 @@ namespace ColorVision.Update
         public static event EventHandler? PendingStartupUpdateChanged;
 
         public static bool HasPendingStartupUpdate => _pendingUpdate != null;
+
+        internal static (string Label, string ToolTip)? GetStartupUpdateNotification()
+        {
+            PendingUpdate pending;
+            bool ready;
+            lock (_prefetchLock)
+            {
+                if (_pendingUpdate == null) return null;
+                pending = _pendingUpdate;
+                ready = _prefetchReady && pending.IsConfirmed;
+            }
+            return UpdatePreviewContextFactory.BuildNotification(pending.Application, pending.Plugins, ready);
+        }
 
         /// <summary>Read-only guard for cleanup; even completed prefetch packages may still be needed on exit.</summary>
         public static bool HasPackageMaintenanceProtection
@@ -397,8 +411,11 @@ namespace ColorVision.Update
         {
             // Keep the retry entry visible without handing an unconfirmed plan to the installer.
             lock (_prefetchLock)
-                if (_pendingUpdate != null)
-                    _pendingUpdate = _pendingUpdate with { MayInstallOnExit = false };
+            {
+                if (_pendingUpdate is not { IsConfirmed: true }) return;
+                _pendingUpdate = _pendingUpdate with { IsConfirmed = false };
+            }
+            PendingStartupUpdateChanged?.Invoke(null, EventArgs.Empty);
         }
 
         private static void SetPendingStartupUpdate(AutoUpdatePlan? applicationPlan, PluginUpdatePlan? pluginPlan)
@@ -456,9 +473,19 @@ namespace ColorVision.Update
                     return;
 
                 bool[] results = await Task.WhenAll(downloads).ConfigureAwait(false);
-                log.Info(results.All(result => result)
-                    ? "Pending update packages were prefetched successfully."
-                    : "Pending update prefetch completed with one or more unavailable packages.");
+                if (!results.All(result => result))
+                {
+                    log.Info("Pending update prefetch completed with one or more unavailable packages.");
+                    return;
+                }
+
+                lock (_prefetchLock)
+                {
+                    if (!CanPublishPrefetchNoLock(cancellationToken)) return;
+                    _prefetchReady = true;
+                }
+                log.Info("Pending update packages were prefetched successfully.");
+                PendingStartupUpdateChanged?.Invoke(null, EventArgs.Empty);
             }
             catch (OperationCanceledException)
             {
@@ -538,6 +565,7 @@ namespace ColorVision.Update
             _prefetchTask = null;
             _prefetchPlanKey = null;
             _prefetchStarted = false;
+            _prefetchReady = false;
             _prefetchApplicationPlan = null;
             _prefetchPluginPlan = null;
             _prefetchedApplicationReceipts = Array.Empty<OfflinePackageReceipt>();
@@ -562,7 +590,7 @@ namespace ColorVision.Update
             lock (_prefetchLock)
             {
                 pending = _pendingUpdate;
-                if (pending is not { MayInstallOnExit: true }) return false;
+                if (pending is not { IsConfirmed: true }) return false;
                 applicationReceipts = ReferenceEquals(pending.Application, _prefetchApplicationPlan) ? _prefetchedApplicationReceipts : [];
                 pluginReceipts = ReferenceEquals(pending.Plugins, _prefetchPluginPlan) ? _prefetchedPluginReceipts : [];
             }

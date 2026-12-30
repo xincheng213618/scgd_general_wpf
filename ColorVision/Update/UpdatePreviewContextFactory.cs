@@ -11,6 +11,28 @@ namespace ColorVision.Update
 {
     internal static class UpdatePreviewContextFactory
     {
+        public static (string Label, string ToolTip) BuildNotification(AutoUpdatePlan? applicationPlan, PluginUpdatePlan? pluginPlan, bool isReady)
+        {
+            StringBuilder details = new();
+            if (applicationPlan != null)
+                details.AppendLine($"ColorVision {applicationPlan.CurrentVersion} → {applicationPlan.TargetVersion}");
+
+            // A full installer runs separately from the plugins prefetched for the current host.
+            if (applicationPlan?.IsIncremental != false && pluginPlan?.HasUpdates == true)
+            {
+                const int maxPlugins = 3;
+                foreach (PluginUpdateTarget item in pluginPlan.Updates.Take(maxPlugins))
+                    details.AppendLine($"{GetPluginName(item)} {item.TargetVersion}");
+                if (pluginPlan.Updates.Count > maxPlugins)
+                    details.AppendLine($"… +{pluginPlan.Updates.Count - maxPlugins}");
+            }
+
+            details.Append(applicationPlan?.IsIncremental == false
+                ? Resources.UpdateNotificationInstallerHint
+                : Resources.UpdateNotificationRestartHint);
+            return (isReady ? Resources.UpdateNotificationReady : Resources.UpdateNotificationAvailable, details.ToString());
+        }
+
         public static UpdatePreviewDialogContext CreateCheckingContext()
         {
             return new UpdatePreviewDialogContext
@@ -131,7 +153,7 @@ namespace ColorVision.Update
 
             foreach (PluginUpdateTarget item in pluginPlan.Updates)
             {
-                string pluginName = string.IsNullOrWhiteSpace(item.DisplayName) ? item.PluginId : item.DisplayName;
+                string pluginName = GetPluginName(item);
                 context.Items.Add(new UpdatePreviewItem
                 {
                     ItemId = item.PluginId,
@@ -185,6 +207,9 @@ namespace ColorVision.Update
                 kinds.Add(Resources.UpdatePreviewUpdateKindPlugin);
             return kinds;
         }
+
+        private static string GetPluginName(PluginUpdateTarget item) =>
+            string.IsNullOrWhiteSpace(item.DisplayName) ? item.PluginId : item.DisplayName;
 
         private static string BuildPluginSecondaryLabel(PluginUpdateTarget item, string pluginName)
         {

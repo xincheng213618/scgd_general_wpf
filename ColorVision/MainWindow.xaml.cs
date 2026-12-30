@@ -316,22 +316,24 @@ namespace ColorVision
 
         private void HookUpdateNotification()
         {
-            UpdateUpdateNotificationButton();
             CombinedUpdateCoordinator.PendingStartupUpdateChanged += CombinedUpdateCoordinator_PendingStartupUpdateChanged;
             Closed += (_, _) => CombinedUpdateCoordinator.PendingStartupUpdateChanged -= CombinedUpdateCoordinator_PendingStartupUpdateChanged;
+            RefreshUpdateNotification();
         }
 
         private void CombinedUpdateCoordinator_PendingStartupUpdateChanged(object? sender, EventArgs e)
         {
-            Dispatcher.BeginInvoke(new Action(UpdateUpdateNotificationButton));
+            Dispatcher.BeginInvoke(RefreshUpdateNotification);
         }
 
-        private void UpdateUpdateNotificationButton()
+        private void RefreshUpdateNotification()
         {
-            UpdateNotificationButton.Visibility = CombinedUpdateCoordinator.HasPendingStartupUpdate
-                ? Visibility.Visible
-                : Visibility.Collapsed;
-            UpdateRightMenuVisibility();
+            var notification = CombinedUpdateCoordinator.GetStartupUpdateNotification();
+            UpdateNotificationButton.Content = notification?.Label;
+            UpdateNotificationButton.ToolTip = notification?.ToolTip;
+            UpdateNotificationButton.Visibility = notification.HasValue ? Visibility.Visible : Visibility.Collapsed;
+            // The content template can still report the previous label's width until WPF has laid it out.
+            Dispatcher.BeginInvoke(UpdateRightMenuVisibility, DispatcherPriority.Loaded);
         }
 
         private async void UpdateNotificationButton_Click(object sender, RoutedEventArgs e)
@@ -344,7 +346,7 @@ namespace ColorVision
             finally
             {
                 UpdateNotificationButton.IsEnabled = true;
-                UpdateUpdateNotificationButton();
+                RefreshUpdateNotification();
             }
         }
 

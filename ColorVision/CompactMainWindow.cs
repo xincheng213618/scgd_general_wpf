@@ -24,8 +24,6 @@ public sealed class CompactMainWindow : MainWindow
     private Thickness _ordinaryDockingMargin;
     private Thickness _ordinaryMenuMargin;
     private VerticalAlignment _ordinaryMenuVerticalAlignment;
-    private Thickness _ordinaryUpdateNotificationMargin;
-    private VerticalAlignment _ordinaryUpdateNotificationVerticalAlignment;
 
     public CompactMainWindow() : base(useStandardWindowAppearance: false)
     {
@@ -33,8 +31,6 @@ public sealed class CompactMainWindow : MainWindow
         _ordinaryDockingMargin = DockingManager1.Margin;
         _ordinaryMenuMargin = Menu1.Margin;
         _ordinaryMenuVerticalAlignment = Menu1.VerticalAlignment;
-        _ordinaryUpdateNotificationMargin = UpdateNotificationButton.Margin;
-        _ordinaryUpdateNotificationVerticalAlignment = UpdateNotificationButton.VerticalAlignment;
         _compactTitleBarConfig.PropertyChanged += CompactTitleBarConfigChanged;
         SourceInitialized += AttachCompactTitleBar;
         MainWindowTitleBar.SizeChanged += CompactTitleBarSizeChanged;
@@ -117,12 +113,8 @@ public sealed class CompactMainWindow : MainWindow
         UpdateRightMenuVisibility();
     }
 
-    private void SetCompactHeaderAlignment(bool compact)
-    {
+    private void SetCompactHeaderAlignment(bool compact) =>
         CompactTitleBarLayout.SetOpticalAlignment(Menu1, compact, _ordinaryMenuMargin, _ordinaryMenuVerticalAlignment);
-        CompactTitleBarLayout.SetOpticalAlignment(UpdateNotificationButton, compact,
-            _ordinaryUpdateNotificationMargin, _ordinaryUpdateNotificationVerticalAlignment);
-    }
 
     private void ApplyCompactTitleBarTheme(Theme theme)
     {

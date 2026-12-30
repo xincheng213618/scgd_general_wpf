@@ -207,6 +207,18 @@
   <data name="UpdatePreviewNoUpdatesMessage" xml:space="preserve">
     <value>目前主程式、外掛與主題皆無需更新。</value>
   </data>
+  <data name="UpdateNotificationAvailable" xml:space="preserve">
+    <value>有更新</value>
+  </data>
+  <data name="UpdateNotificationInstallerHint" xml:space="preserve">
+    <value>按一下將關閉 ColorVision 並啟動安裝程式，安裝完成後請重新開啟 ColorVision。</value>
+  </data>
+  <data name="UpdateNotificationReady" xml:space="preserve">
+    <value>更新就緒</value>
+  </data>
+  <data name="UpdateNotificationRestartHint" xml:space="preserve">
+    <value>按一下開始更新，完成後將重新啟動 ColorVision。</value>
+  </data>
   <data name="UpdatePreviewFoundUpdatesHeading" xml:space="preserve">
     <value>發現更新</value>
   </data>

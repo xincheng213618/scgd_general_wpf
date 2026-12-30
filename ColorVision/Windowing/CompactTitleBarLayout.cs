@@ -12,7 +12,7 @@ internal static class CompactTitleBarLayout
         element.SetCurrentValue(FrameworkElement.VerticalAlignmentProperty,
             compact ? VerticalAlignment.Center : ordinaryVerticalAlignment);
         // Centering a box with 4 DIP additional top margin lowers its visible center by 2 DIP.
-        // Apply the same optical offset to every text-bearing title-bar element.
+        // Only the menu needs this offset. The update indicator is centered with the right-hand icons.
         element.SetCurrentValue(FrameworkElement.MarginProperty, compact
             ? new Thickness(ordinaryMargin.Left, ordinaryMargin.Top + 4, ordinaryMargin.Right, ordinaryMargin.Bottom)
             : ordinaryMargin);

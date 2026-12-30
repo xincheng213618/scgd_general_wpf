@@ -207,6 +207,18 @@
   <data name="UpdatePreviewNoUpdatesMessage" xml:space="preserve">
     <value>The main application, plugins, and themes are all up to date.</value>
   </data>
+  <data name="UpdateNotificationAvailable" xml:space="preserve">
+    <value>Update available</value>
+  </data>
+  <data name="UpdateNotificationInstallerHint" xml:space="preserve">
+    <value>Click to close ColorVision and start the installer. Reopen ColorVision after installation.</value>
+  </data>
+  <data name="UpdateNotificationReady" xml:space="preserve">
+    <value>Update ready</value>
+  </data>
+  <data name="UpdateNotificationRestartHint" xml:space="preserve">
+    <value>Click to update. ColorVision will restart when the update finishes.</value>
+  </data>
   <data name="UpdatePreviewFoundUpdatesHeading" xml:space="preserve">
     <value>Updates found</value>
   </data>

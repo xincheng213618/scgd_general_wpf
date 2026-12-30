@@ -1327,6 +1327,42 @@ namespace ColorVision.Properties {
         }
         
         /// <summary>
+        ///   查找类似 有更新 的本地化字符串。
+        /// </summary>
+        public static string UpdateNotificationAvailable {
+            get {
+                return ResourceManager.GetString("UpdateNotificationAvailable", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 点击将关闭 ColorVision 并启动安装程序，安装完成后请重新打开 ColorVision。 的本地化字符串。
+        /// </summary>
+        public static string UpdateNotificationInstallerHint {
+            get {
+                return ResourceManager.GetString("UpdateNotificationInstallerHint", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 更新就绪 的本地化字符串。
+        /// </summary>
+        public static string UpdateNotificationReady {
+            get {
+                return ResourceManager.GetString("UpdateNotificationReady", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 点击开始更新，完成后将重启 ColorVision。 的本地化字符串。
+        /// </summary>
+        public static string UpdateNotificationRestartHint {
+            get {
+                return ResourceManager.GetString("UpdateNotificationRestartHint", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 已是最新版本 的本地化字符串。
         /// </summary>
         public static string UpdatePreviewAlreadyLatestHeading {

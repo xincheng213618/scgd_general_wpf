@@ -1,7 +1,11 @@
+using ColorVision.UI.Desktop.Marketplace;
 using ColorVision.Update;
+using ColorVision.Windowing;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Windows.Controls;
+using Resources = ColorVision.Properties.Resources;
 
 namespace ColorVision.UI.Tests
 {
@@ -27,6 +31,52 @@ namespace ColorVision.UI.Tests
             Assert.NotNull(plan);
             Assert.False(plan.IsIncremental);
             Assert.Equal(new[] { new Version(1, 5, 4, 5) }, plan.VersionsToApply);
+        }
+
+        [Fact]
+        public void TitleBarDescribesOnlyTheUpdatesStartedByClickingIt()
+        {
+            Version current = new(1, 4, 7, 11);
+            PluginUpdatePlan plugins = new()
+            {
+                Updates = [new PluginUpdateTarget("camera", "Camera", new Version(2, 0), "2.1.0")],
+            };
+            var pluginOnly = UpdatePreviewContextFactory.BuildNotification(null, plugins, isReady: false);
+            Assert.Contains("Camera 2.1.0", pluginOnly.ToolTip);
+            Assert.Contains(Resources.UpdateNotificationRestartHint, pluginOnly.ToolTip);
+
+            var incremental = AutoUpdater.BuildUpdatePlan(current, new Version(1, 4, 7, 12));
+            var combined = UpdatePreviewContextFactory.BuildNotification(incremental, plugins, isReady: true);
+            Assert.Contains("1.4.7.12", combined.ToolTip);
+            Assert.Contains("Camera 2.1.0", combined.ToolTip);
+
+            var full = AutoUpdater.BuildUpdatePlan(current, new Version(1, 5, 0, 1));
+            var installer = UpdatePreviewContextFactory.BuildNotification(full, plugins, isReady: true);
+            Assert.Contains("1.5.0.1", installer.ToolTip);
+            Assert.DoesNotContain("Camera", installer.ToolTip);
+            Assert.Contains(Resources.UpdateNotificationInstallerHint, installer.ToolTip);
+        }
+
+        [Fact]
+        public void CompactOverflowKeepsVersionAndRestartHintWhenDownloadFinishes()
+        {
+            WpfTestHost.Invoke(() =>
+            {
+                var plan = AutoUpdater.BuildUpdatePlan(new Version(1, 4, 7, 11), new Version(1, 4, 7, 12));
+                var available = UpdatePreviewContextFactory.BuildNotification(plan, null, isReady: false);
+                var button = new Button { Content = available.Label, ToolTip = available.ToolTip };
+                var menu = CompactTitleBarActions.CreateMenu([], button, hasPendingUpdate: true);
+                var item = Assert.Single(menu.Items.OfType<MenuItem>());
+                Assert.Equal(Resources.UpdateNotificationAvailable, item.Header);
+
+                var ready = UpdatePreviewContextFactory.BuildNotification(plan, null, isReady: true);
+                button.Content = ready.Label;
+                button.ToolTip = ready.ToolTip;
+                Assert.Equal(Resources.UpdateNotificationReady, item.Header);
+                string tip = Assert.IsType<string>(item.ToolTip);
+                Assert.Contains("1.4.7.12", tip);
+                Assert.Contains(Resources.UpdateNotificationRestartHint, tip);
+            });
         }
 
         [Theory]

@@ -56,6 +56,7 @@ internal static class CompactTitleBarActions
                 menu.Items.Add(new Separator());
             var updateItem = new MenuItem();
             updateItem.SetBinding(HeaderedItemsControl.HeaderProperty, new Binding(nameof(Button.Content)) { Source = updateNotice });
+            updateItem.SetBinding(FrameworkElement.ToolTipProperty, new Binding(nameof(Button.ToolTip)) { Source = updateNotice });
             updateItem.SetBinding(UIElement.IsEnabledProperty, new Binding(nameof(Button.IsEnabled)) { Source = updateNotice });
             updateItem.Click += (_, _) =>
             {
