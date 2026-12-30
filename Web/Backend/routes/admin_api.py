@@ -6,6 +6,8 @@ All endpoints require authentication (session, Basic Auth, or Bearer API Key).
 
 Per-endpoint scope requirements:
   - GET  /cache/status        → cache:read
+  - *    /backup/db/drills   → backups:manage (isolated restore only)
+  - *    /regression-samples* → full feedback access (writes need management)
   - POST /cache/cleanup       → cache:refresh
   - POST /index/plugins/*     → cache:refresh
   - POST /index/docs/refresh  → cache:refresh
@@ -21,9 +23,13 @@ Per-endpoint scope requirements:
   - GET  /feedback            → feedback:read
   - GET  /feedback-queue      → full feedback access, selection requires feedback:manage
   - GET  /feedback/*          → feedback:read
+  - GET  /feedback/*/diagnostics → full feedback access, cross-feedback comparisons require updates:history:read
+  - GET  /feedback-followups, /feedback/*/followup → full feedback access + updates:history:read
+  - PUT  /feedback/*/followup → feedback:manage + updates:history:read
   - PUT  /feedback/*/status   → feedback:manage
   - GET  /stats/overview      → stats:read
   - PUT  /update-devices/*/display-name → updates:history:read + full feedback management
+  - *    /workstations*       → updates:history:read + full feedback access (writes need management)
   - GET  /docs/status         → cache:read
   - GET  /publish/integrity   → stats:read
   - *    /api-keys            → api_keys:manage
@@ -58,7 +64,11 @@ from db_cache import CacheManager, now_iso
 from ports.jobs import JobRepository
 from ports.operations_admin import OperationsAdminQuery
 from routes.auth_adapters import is_configured_admin_session
+from routes.feedback_diagnostics import register_feedback_diagnostics_routes
+from routes.feedback_followup import register_feedback_followup_routes
+from routes.regression_samples import register_regression_routes
 from routes.request_context import current_request_context, set_authenticated_request_context
+from routes.workstations import register_workstation_routes
 from services.auth_policy import AuthorizationDecision, AuthPolicy
 from services.api_key_service import (
     ALLOWED_SCOPES,
@@ -89,6 +99,8 @@ ENDPOINT_SCOPES: dict[str, list[str]] = {
     "index_status": ["cache:read"],
     "list_db_backups": ["backups:manage"],
     "backup_db": ["backups:manage"],
+    "restore_drills": ["backups:manage"],
+    "restore_drill": ["backups:manage"],
     "list_jobs": ["jobs:read"],
     "list_job_runs": ["jobs:read"],
     "run_job": ["jobs:write"],
@@ -100,6 +112,11 @@ ENDPOINT_SCOPES: dict[str, list[str]] = {
     "activation_licenses": ["admin:*"],
     "activation_devices": ["admin:*"],
     "feedback_inbox": ["feedback:read"],
+    "regression_samples": ["feedback:read"],
+    "regression_history": ["feedback:read"],
+    "create_regression_sample": ["feedback:manage"],
+    "edit_regression_sample": ["feedback:manage"],
+    "record_regression_result": ["feedback:manage"],
     "feedback_queue": ["feedback:read"],
     "feedback_detail": ["feedback:read"],
     "feedback_attachment": ["feedback:read"],
@@ -108,6 +125,10 @@ ENDPOINT_SCOPES: dict[str, list[str]] = {
     "feedback_handling": ["feedback:read"],
     "feedback_drawer": ["feedback:read"],
     "feedback_preview": ["feedback:read"],
+    "feedback_followup": ["feedback:read", "updates:history:read"],
+    "feedback_followup_list": ["feedback:read", "updates:history:read"],
+    "save_feedback_followup": ["feedback:manage", "updates:history:read"],
+    "feedback_diagnostics": ["feedback:read"],
     "save_feedback_handling": ["feedback:manage"],
     "benchmark_leaderboard": ["benchmark:read"],
     "benchmark_device_history": ["benchmark:read"],
@@ -117,6 +138,13 @@ ENDPOINT_SCOPES: dict[str, list[str]] = {
     "stats_update_requests": ["updates:history:read"],
     "stats_update_devices": ["updates:history:read"],
     "save_device_display_name": ["updates:history:read", "feedback:manage"],
+    "workstations": ["updates:history:read", "feedback:read"],
+    "workstation_detail": ["updates:history:read", "feedback:read"],
+    "workstation_catalog": ["updates:history:read", "feedback:read"],
+    "workstation_impact": ["updates:history:read", "feedback:read"],
+    "create_workstation": ["updates:history:read", "feedback:manage"],
+    "edit_workstation": ["updates:history:read", "feedback:manage"],
+    "accept_workstation": ["updates:history:read", "feedback:manage"],
     "list_users": ["users:manage"],
     "user_details": ["users:manage"],
     "user_feedback_devices": ["users:manage", "updates:history:read"],
@@ -221,8 +249,14 @@ def _require_admin_auth(required_scopes: list[str] | None = None):
     if not decision.allowed and decision.reason == "insufficient_scope" and request.endpoint in {
         "admin_api.feedback_handling", "admin_api.feedback_drawer",
         "admin_api.feedback_preview", "admin_api.feedback_queue",
+        "admin_api.feedback_diagnostics", "admin_api.feedback_followup", "admin_api.feedback_followup_list",
+        "admin_api.workstations", "admin_api.workstation_detail", "admin_api.workstation_impact",
+        "admin_api.workstation_catalog", "admin_api.regression_samples", "admin_api.regression_history",
     }:
-        decision = ctx.auth_policy.authorize(request_context, ["feedback:manage"], allow_user_session=True)
+        # Managing feedback also grants read access here, but never substitutes
+        # for a separate permission such as updates:history:read.
+        alternative = ["feedback:manage" if scope == "feedback:read" else scope for scope in scopes_to_check]
+        decision = ctx.auth_policy.authorize(request_context, alternative, allow_user_session=True)
     # Ordinary accounts always use the owner-scoped API, including during a role edit.
     if decision.allowed and (
         "feedback:read" in scopes_to_check or "feedback:manage" in scopes_to_check
@@ -294,6 +328,12 @@ def register_admin_api_routes(app, ctx: AdminApiContext):
             result = _require_admin_auth(required)
             if result is not None:
                 return result
+
+
+register_feedback_diagnostics_routes(admin_api, _get_ctx)
+register_feedback_followup_routes(admin_api, _get_ctx)
+register_regression_routes(admin_api, _get_ctx)
+register_workstation_routes(admin_api, _get_ctx)
 
 
 @admin_api.get("/benchmarks/leaderboard")
@@ -749,6 +789,7 @@ def index_status():
 @admin_api.route("/backup/db", methods=["GET"])
 def list_db_backups():
     ctx = _get_ctx()
+    from db.repositories.restore_drills import recent_drills
     from services.admin_data_retention import (
         list_manual_db_backups,
         parse_admin_retention_config,
@@ -756,11 +797,39 @@ def list_db_backups():
 
     _, keep_count = parse_admin_retention_config(ctx.config_getter())
     backups = list_manual_db_backups(ctx.cache.db_path.parent)
+    latest = recent_drills(ctx.cache, 1)
     return jsonify({
         "backups": backups,
         "count": len(backups),
         "keep_count": keep_count,
-    })
+        "latest_drill": latest[0] if latest else None,
+    }), 200, {"Cache-Control": "no-store"}
+
+
+@admin_api.get("/backup/db/drills")
+def restore_drills():
+    from db.repositories.restore_drills import recent_drills
+
+    return jsonify(items=recent_drills(_get_ctx().cache)), 200, {"Cache-Control": "no-store"}
+
+
+@admin_api.post("/backup/db/drills")
+def restore_drill():
+    from services.restore_drills import SnapshotChanged, run_restore_drill
+
+    if request.args or not request.is_json or not request.content_length or request.content_length > 2048:
+        return jsonify(error="请选择清单中的备份。"), 400
+    try:
+        result = run_restore_drill(_get_ctx().cache, current_request_context(), request.get_json(silent=True))
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except SnapshotChanged:
+        return jsonify(error="所选备份已变化、不可用或仍在写入，请刷新清单后重新选择。"), 409
+    except BlockingIOError:
+        return jsonify(error="备份或演练正在执行，请完成后重试。"), 409
+    except (OSError, sqlite3.Error):
+        return jsonify(error="演练未能完成或记录未能保存，请检查数据目录及数据库。"), 503
+    return jsonify(result), 200, {"Cache-Control": "no-store"}
 
 
 @admin_api.route("/backup/db", methods=["POST"])

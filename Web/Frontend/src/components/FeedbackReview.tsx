@@ -15,12 +15,15 @@ import {
 import { humanSize } from '../utils/format'
 import { canLinkFeedbackAndUpdates } from '../utils/permissions'
 import { normalizeUpdateDeviceId } from '../utils/updateDevices'
+import { deviceStationLink } from '../utils/workstations'
 import { FeedbackCopy } from './FeedbackCopy'
 import { FeedbackHandlingCard } from './FeedbackHandlingCard'
 import { FeedbackDescription } from './FeedbackMessagePreview'
 import { FeedbackPreview } from './FeedbackPreview'
+import { FeedbackDiagnostics } from './FeedbackDiagnostics'
 import { FeedbackSubmitter } from './FeedbackSubmitter'
 import { RelatedFeedback } from './RelatedFeedback'
+import { RegressionSamples } from './RegressionSamples'
 import { ResourceRefresh } from './ResourceRefresh'
 
 function FeedbackDownloadSnapshot({ deviceId, before }: { deviceId: string; before: string }) {
@@ -48,7 +51,12 @@ function FeedbackDownloadSnapshot({ deviceId, before }: { deviceId: string; befo
   )
 }
 
-function FeedbackAttachments({ detail, canPreview }: { detail: FeedbackDetail; canPreview: boolean }) {
+function FeedbackAttachments({ detail, canPreview, canAnalyze, deviceId }: {
+  detail: FeedbackDetail
+  canPreview: boolean
+  canAnalyze: boolean
+  deviceId?: string
+}) {
   const { message } = App.useApp()
   const [downloading, setDownloading] = useState('')
   const download = async (name: string) => {
@@ -78,7 +86,10 @@ function FeedbackAttachments({ detail, canPreview }: { detail: FeedbackDetail; c
               <bdi>{file.name}</bdi>
               <div className="feedback-secondary">{humanSize(file.size_bytes)} · 修改于 {feedbackBeijingTime(file.modified_at)}</div>
             </div>
-            <Flex align="center" className="feedback-file-actions">
+            <Flex align="center" wrap className="feedback-file-actions">
+              {canAnalyze && /\.zip$/i.test(file.name)
+                && <FeedbackDiagnostics key={JSON.stringify([detail.feedback_id, file.name, file.size_bytes, file.modified_at, deviceId])}
+                  feedbackId={detail.feedback_id} filename={file.name} deviceId={deviceId} />}
               {canPreview && <FeedbackPreview feedbackId={detail.feedback_id} filename={file.name} sizeBytes={file.size_bytes} />}
               <Button type="link" icon={<DownloadOutlined />} loading={downloading === file.name}
                 disabled={!!downloading} onClick={() => void download(file.name)}>下载</Button>
@@ -143,13 +154,15 @@ export function FeedbackReview({ detail, row, session, isAdminView, queue, query
   const location = useLocation()
   const internal = isAdminView && detail.access.scope === 'all'
   const linkUpdates = internal && canLinkFeedbackAndUpdates(session)
+  const showFollowup = linkUpdates && !!session.feedback_features?.includes('followup')
   const deviceId = linkUpdates ? normalizeUpdateDeviceId(detail.update_device_id) : undefined
   const updatePath = linkUpdates ? feedbackUpdateHistoryPath(detail) : undefined
   const machine = detail.machine_name?.trim()
   const label = machine && row?.machine_name === detail.machine_name && row.machine_display_name
   const showHistory = queue && internal && !!(deviceId || (machine && machine.length <= 255))
   const handlingMatch = row?.matched_field && ['conclusion', 'verification', 'fixed_version', 'editor'].includes(row.matched_field)
-  const [tab, setTab] = useState(internal && handlingMatch ? 'handling' : detail.attachments.length ? 'files' : 'context')
+  const fromFollowup = showFollowup && new URLSearchParams(location.search).get('followup') === '1'
+  const [tab, setTab] = useState((internal && handlingMatch) || fromFollowup ? 'handling' : detail.attachments.length ? 'files' : 'context')
   const matches = row?.same_description
   const showMatches = queue && internal && !!detail.message?.trim() && (!!matches || !row || tab === 'matches')
   const [dirty, setDirty] = useState(false)
@@ -167,6 +180,9 @@ export function FeedbackReview({ detail, row, session, isAdminView, queue, query
         {detail.app_version && <span className="feedback-version">{detail.app_version}</span>}
         {updatePath && <Link to={updatePath} target="_blank" rel="noopener noreferrer">
           {deviceId ? '设备更新记录' : '查找同名设备'} <LinkOutlined />
+        </Link>}
+        {deviceId && <Link to={deviceStationLink(deviceId)} target="_blank" rel="noopener noreferrer">
+          工位档案 <LinkOutlined />
         </Link>}
       </Flex>
       <Flex align="center" gap={10} wrap className="feedback-review-id">
@@ -188,10 +204,16 @@ export function FeedbackReview({ detail, row, session, isAdminView, queue, query
       </Flex>
       <Tabs activeKey={tab} onChange={setTab} items={[
         { key: 'files', label: `诊断附件 (${detail.attachment_count})`,
-          children: <FeedbackAttachments detail={detail} canPreview={internal && !!session.feedback_features?.includes('preview')} /> },
+          children: <FeedbackAttachments detail={detail} deviceId={deviceId} canPreview={internal && !!session.feedback_features?.includes('preview')}
+            canAnalyze={internal && !!session.feedback_features?.includes('diagnostics')} /> },
         ...(internal ? [{ key: 'handling', label: dirty ? '处理记录 · 未保存' : '处理记录',
-          children: <FeedbackHandlingCard feedbackId={detail.feedback_id} canManage={detail.access.can_manage}
+          children: <FeedbackHandlingCard feedbackId={detail.feedback_id} canManage={detail.access.can_manage} showFollowup={showFollowup}
             initialHandling={detail.handling} onDirtyChange={onEdit} onSaved={onSaved} /> }] : []),
+        ...(internal && session.feedback_features?.includes('samples') ? [{
+          key: 'samples', label: '回归样本',
+          children: <RegressionSamples feedbackId={detail.feedback_id} fixedVersion={row?.handling_summary?.fixed_version
+            ?? (detail.handling && 'record' in detail.handling ? detail.handling.record.fixed_version : undefined)} />,
+        }] : []),
         { key: 'context', label: '提交信息', children: <FeedbackEnvironment detail={detail} session={session} deviceId={deviceId} /> },
         ...(showHistory ? [{ key: 'related', label: deviceId ? '同设备反馈' : '同名反馈',
           children: <RelatedFeedback deviceId={deviceId} machine={machine} currentId={detail.feedback_id} onOpen={onOpen} /> }] : []),

@@ -21,12 +21,13 @@ from types import MappingProxyType
 from typing import Any, Iterator, Literal, Mapping, Sequence
 from urllib.parse import quote
 
+from services.feedback_followup import RETEST_LIMIT, fixed_target, retest_for_target, retest_history, validate_retest
 from services.feedback_queue import (
     FOCUS_FILTERS, FeedbackQueueFilters, FeedbackSearchText, focus_filters, group_descriptions,
     project_feedback_item, queue_breakdown,
 )
 from services.request_context import Actor
-from services.update_history import MAX_MACHINE_LENGTH, is_update_device_id
+from services.update_history import MAX_MACHINE_LENGTH, is_update_device_id, normalize_update_timestamp
 
 
 FEEDBACK_STATUSES = ("new", "in_progress", "resolved")
@@ -165,7 +166,13 @@ def _utc_iso(timestamp: float) -> str:
 
 def _parse_timestamp(value: str) -> datetime | None:
     try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            # Older Python runtimes reject variable-width .NET fractions. Convert
+            # the writer's fixed UTC form to the six digits datetime can retain.
+            utc = normalize_update_timestamp(value, field="timestamp")
+            parsed = datetime.fromisoformat(utc[:-2] + "+00:00")
         if parsed.tzinfo is None:
             parsed = parsed.replace(tzinfo=timezone.utc)
         return parsed.astimezone(timezone.utc)
@@ -418,13 +425,18 @@ def _record_from_directory(
         except OSError:
             handling = {}
             handling_valid = False
+        try:
+            retest = retest_for_target(retest_history(state), fixed_target(handling.get("fixed_version")),
+                                       record.get("update_device_id"))
+        except OSError:
+            retest = "invalid"
         record["_search"] = FeedbackSearchText(
             message, tuple(file["name"] for file in attachments),
             _bounded_text(handling.get("conclusion")).strip(),
             _bounded_text(handling.get("fixed_version"), 100).strip(),
             _bounded_text(handling.get("verification")).strip(),
             _bounded_text(handling.get("actor_id"), 200).strip(),
-            handling_valid,
+            handling_valid, retest,
         )
     return record
 
@@ -967,6 +979,17 @@ def resolve_feedback_attachment(
     directory, metadata = _locate_feedback(storage, feedback_id)
     if owner_user_id is not None and _owner_id(metadata[0]) != owner_user_id:
         raise FileNotFoundError("Attachment not found")
+    return _attachment_path(directory, filename)
+
+
+def diagnostic_attachment_source(storage: Path, feedback_id: str, filename: str) -> tuple[Path, str | None]:
+    """Bind a privileged comparison to the device in the same exact, unambiguous record."""
+    directory, (metadata, _) = _locate_feedback(storage, feedback_id)
+    device_id = (metadata or {}).get("updateDeviceId")
+    return _attachment_path(directory, filename), device_id if is_update_device_id(device_id) else None
+
+
+def _attachment_path(directory: Path, filename: str) -> Path:
     if (
         not isinstance(filename, str)
         or not filename
@@ -1007,7 +1030,6 @@ def update_feedback_status(storage: Path, feedback_id: str, status: str) -> dict
 
 def _update_directory_status(directory: Path, feedback_id: str, status: str) -> dict[str, Any]:
     state_path = directory / _STATE_NAME
-    temporary_path = directory / f"{_STATE_NAME}.{uuid.uuid4().hex}.tmp"
     with _write_lock:
         previous, valid = _read_json_object(state_path)
         if state_path.exists() and not valid:
@@ -1020,22 +1042,30 @@ def _update_directory_status(directory: Path, feedback_id: str, status: str) -> 
             return {"feedback_id": feedback_id, "changed": False, "before": before,
                     "status": status, "updated_at": _bounded_text(previous.get("updatedAt"), 100) or None}
         state = {**previous, "status": status, "updatedAt": datetime.now(timezone.utc).isoformat()}
-        encoded = (json.dumps(state, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-        try:
-            with temporary_path.open("xb") as stream:
-                stream.write(encoded)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary_path, state_path)
-        finally:
-            if temporary_path.exists():
-                temporary_path.unlink()
+        _replace_admin_state(directory, state)
     return {"feedback_id": feedback_id, "changed": True, "before": before,
             "status": status, "updated_at": state["updatedAt"]}
 
 
 class FeedbackHandlingConflict(Exception):
     """The operator edited an older handling revision."""
+
+
+def _replace_admin_state(directory: Path, state: dict) -> None:
+    """All three edits share a lock and must leave the sidecar readable."""
+    encoded = (json.dumps(state, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    if len(encoded) > _MAX_JSON_BYTES:
+        raise OSError("Feedback management record exceeds the read limit")
+    temporary = directory / f"{_STATE_NAME}.{uuid.uuid4().hex}.tmp"
+    try:
+        with temporary.open("xb") as stream:
+            stream.write(encoded)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, directory / _STATE_NAME)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
 
 
 _HANDLING_LIMITS = {"conclusion": 4000, "fixed_version": 100, "verification": 4000}
@@ -1130,17 +1160,69 @@ def update_feedback_handling(
         # Bound the sidecar size; the UI explicitly labels the retained history window.
         handling = {**entry, "history": [entry, *previous["history"]][:20]}
         state["handling"] = handling
-        temporary = directory / f"{_STATE_NAME}.{uuid.uuid4().hex}.tmp"
-        try:
-            with temporary.open("xb") as stream:
-                stream.write((json.dumps(state, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, directory / _STATE_NAME)
-        finally:
-            if temporary.exists():
-                temporary.unlink()
+        _replace_admin_state(directory, state)
     return {"feedback_id": feedback_id, **handling, "changed": True}
+
+
+def feedback_followup_rows(storage: Path, inventory_index: FeedbackInventoryIndex | None, *, summary: bool) -> list[dict]:
+    """Only uniquely addressable records with an unambiguous version enter the release list."""
+    records = (inventory_index.snapshot(storage, require_available=True).records
+               if inventory_index is not None else _all_feedback(storage, require_available=True))
+    ids = Counter(row["feedback_id"] for row in records)
+    names = {} if summary else _machine_display_names(storage)
+    rows = []
+    for row in records:
+        search = row["_search"]
+        target = fixed_target(search.fixed_version)
+        if not target or not search.handling_valid or not row["metadata_valid"] or ids[row["feedback_id"]] != 1:
+            continue
+        item = {"created_at": row["created_at"], "device_id": row.get("update_device_id"),
+                "target": target, "retest": search.retest}
+        if not summary:
+            item.update(feedback_id=row["feedback_id"], status=row["status"], machine_name=row["machine_name"],
+                        display_name=names.get(row["machine_name"].strip().casefold(), ""), message_preview=row["message_preview"])
+        rows.append(item)
+    return rows
+
+
+def _followup_source(storage: Path, feedback_id: str) -> tuple[Path, dict, str | None]:
+    directory, (metadata, valid) = _locate_feedback(storage, feedback_id)
+    if not valid or metadata is None:
+        raise OSError("Unreadable feedback metadata")
+    device_id = metadata.get("updateDeviceId")
+    return directory, metadata, device_id if is_update_device_id(device_id) else None
+
+
+def feedback_followup_record(storage: Path, feedback_id: str) -> dict:
+    directory, metadata, device_id = _followup_source(storage, feedback_id)
+    state, handling = _handling_state(directory)
+    history = retest_history(state)
+    return {
+        "feedback_id": feedback_id, "created_at": _received_at(metadata, directory.name),
+        "device_id": device_id, "fixed_version": handling["fixed_version"],
+        "handling_revision": handling["revision"], "revision": history[0]["revision"] if history else 0,
+        "history": history,
+    }
+
+
+def record_feedback_retest(storage: Path, feedback_id: str, payload: Any, *, actor: Actor) -> dict:
+    values = validate_retest(payload)
+    expected_handling = values.pop("handling_revision")
+    directory, _, device_id = _followup_source(storage, feedback_id)
+    with _write_lock:
+        state, handling = _handling_state(directory)
+        history = retest_history(state)
+        revision = history[0]["revision"] if history else 0
+        if (values["device_id"] != device_id or values["revision"] != revision
+                or expected_handling != handling["revision"]):
+            raise FeedbackHandlingConflict()
+        entry = {
+            **values, "revision": revision + 1, "recorded_at": datetime.now(timezone.utc).isoformat(),
+            "actor_type": actor.actor_type[:100], "actor_id": actor.actor_id[:200],
+        }
+        state["retests"] = [entry, *history][:RETEST_LIMIT]
+        _replace_admin_state(directory, state)
+    return {"feedback_id": feedback_id, "entry": entry}
 
 
 def validate_feedback_bulk_status_payload(payload: Any) -> tuple[list[str], str]:

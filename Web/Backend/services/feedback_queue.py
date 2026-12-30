@@ -23,6 +23,7 @@ class FeedbackSearchText:
     verification: str
     editor: str
     handling_valid: bool
+    retest: str
 
     def match(self, item: Record, needle: str, *, internal: bool, display_name: str) -> str | None:
         for field in ("feedback_id", "user_name", "owner_username", "machine_name", "app_version"):

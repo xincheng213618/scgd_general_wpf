@@ -3,14 +3,14 @@ knowledge_id: "delivery.backend-feedback"
 knowledge_type: "topic"
 status: "current"
 summary: "桌面和网页反馈的采集、续传、回执与账号归属。后台按权限检索完整描述、对照历史处理记录和预览诊断附件，脚本按服务端接收时间下载与核验。"
-aliases: ["反馈收件箱", "我的反馈", "Feedback Inbox", "反馈上传", "反馈断点续传", "X-Feedback-Upload", "FeedbackUploadClient", "feedback:read", "feedback:manage", "feedback_attachment_download", "download_feedback.ps1", "ownerUserId", "machineName", "serverReceivedAt", "feedback.json", ".admin.json", "反馈设备", "scope=own", "feedback-devices", "诊断预览", "反馈筛选", "相同描述", "feedback-queue", "反馈回执", "feedback_attachment_preview"]
-code_paths: ["Web/Backend/feedback_service.py", "Web/Backend/services/feedback_uploads.py", "Web/Backend/services/feedback_admin.py", "Web/Backend/routes/public_api.py", "Web/Backend/routes/admin_api.py", "Web/Backend/services/permission_service.py", "Web/Backend/services/api_key_service.py", "Web/Frontend/src/pages/FeedbackPage.tsx", "Web/Frontend/src/services/admin.ts", "Scripts/download_feedback.ps1", "Scripts/configure_feedback.ps1", "UI/ColorVision.UI.Desktop/Feedback", "Web/Frontend/src/pages/PersonalFeedbackPage.tsx", "Web/Frontend/src/components/FeedbackSubmitter.tsx", "Web/Frontend/src/components/AccountFeedbackDevices.tsx", "Web/Backend/services/feedback_queue.py", "Web/Backend/services/feedback_preview.py", "Web/Backend/routes/public_pages.py", "Web/Frontend/src/components/FeedbackQueueControls.tsx", "Web/Frontend/src/components/FeedbackQueueTable.tsx", "Web/Frontend/src/components/FeedbackReview.tsx", "Web/Frontend/src/components/RelatedFeedback.tsx", "Web/Frontend/src/components/FeedbackHandlingCard.tsx", "Web/Frontend/src/components/FeedbackPreview.tsx", "Web/Frontend/src/components/FeedbackCompose.tsx", "Web/Frontend/src/services/feedbackPreview.ts", "Web/Frontend/src/services/feedbackUpload.ts", "Web/Frontend/src/utils/feedback.ts", "Web/Frontend/src/utils/feedbackHandling.ts", "Web/Frontend/src/utils/feedbackPreview.ts", "Web/Frontend/src/components/FeedbackMessagePreview.tsx", "Web/Frontend/src/components/FeedbackCopy.tsx", "Web/Frontend/src/utils/clipboard.ts"]
-related: ["delivery.backend", "delivery.backend-auth", "delivery.backend-accounts", "delivery.artifact-delivery", "ui.desktop"]
+aliases: ["反馈收件箱", "我的反馈", "Feedback Inbox", "反馈上传", "反馈断点续传", "X-Feedback-Upload", "FeedbackUploadClient", "feedback:read", "feedback:manage", "feedback_attachment_download", "download_feedback.ps1", "ownerUserId", "machineName", "serverReceivedAt", "feedback.json", ".admin.json", "反馈设备", "scope=own", "feedback-devices", "诊断预览", "反馈筛选", "相同描述", "feedback-queue", "反馈回执", "feedback_attachment_preview", "诊断包分析", "CameraCaptureTiming.json", "feedback_diagnostics", "修复回访", "原机回访", "反馈复测", "feedback-followups", "feedback_retest"]
+code_paths: ["Web/Backend/feedback_service.py", "Web/Backend/services/feedback_uploads.py", "Web/Backend/services/feedback_admin.py", "Web/Backend/routes/public_api.py", "Web/Backend/routes/admin_api.py", "Web/Backend/services/permission_service.py", "Web/Backend/services/api_key_service.py", "Web/Frontend/src/pages/FeedbackPage.tsx", "Web/Frontend/src/services/admin.ts", "Scripts/download_feedback.ps1", "Scripts/configure_feedback.ps1", "UI/ColorVision.UI.Desktop/Feedback", "Web/Frontend/src/pages/PersonalFeedbackPage.tsx", "Web/Frontend/src/components/FeedbackSubmitter.tsx", "Web/Frontend/src/components/AccountFeedbackDevices.tsx", "Web/Backend/services/feedback_queue.py", "Web/Backend/services/feedback_preview.py", "Web/Backend/routes/public_pages.py", "Web/Frontend/src/components/FeedbackQueueControls.tsx", "Web/Frontend/src/components/FeedbackQueueTable.tsx", "Web/Frontend/src/components/FeedbackReview.tsx", "Web/Frontend/src/components/RelatedFeedback.tsx", "Web/Frontend/src/components/FeedbackHandlingCard.tsx", "Web/Frontend/src/components/FeedbackPreview.tsx", "Web/Frontend/src/components/FeedbackCompose.tsx", "Web/Frontend/src/services/feedbackPreview.ts", "Web/Frontend/src/services/feedbackUpload.ts", "Web/Frontend/src/utils/feedback.ts", "Web/Frontend/src/utils/feedbackHandling.ts", "Web/Frontend/src/utils/feedbackPreview.ts", "Web/Frontend/src/components/FeedbackMessagePreview.tsx", "Web/Frontend/src/components/FeedbackCopy.tsx", "Web/Frontend/src/utils/clipboard.ts", "Web/Backend/routes/feedback_diagnostics.py", "Web/Backend/services/feedback_diagnostics.py", "Web/Backend/services/feedback_timing.py", "Web/Frontend/src/components/FeedbackDiagnostics.tsx", "Web/Frontend/src/components/FeedbackTiming.tsx", "Web/Frontend/src/components/FeedbackDiagnostics.css", "Web/Frontend/src/services/feedbackDiagnostics.ts", "Web/Frontend/src/utils/feedbackDiagnostics.ts", "Engine/ColorVision.Engine/Mysql/CameraCaptureTimingFeedbackCollector.cs", "UI/ColorVision.Database/SqliteFeedbackCollector.cs", "Web/Backend/routes/feedback_followup.py", "Web/Backend/services/feedback_followup.py", "Web/Backend/db/repositories/feedback_followup.py", "Web/Backend/db/repositories/update_requests.py", "Web/Frontend/src/components/FeedbackFollowup.tsx", "Web/Frontend/src/components/FeedbackFollowupList.tsx", "Web/Frontend/src/components/FeedbackFollowup.css", "Web/Frontend/src/services/feedbackFollowup.ts", "Web/Frontend/src/utils/feedbackFollowup.ts", "Web/Frontend/src/types/feedbackFollowup.ts", "Web/Frontend/src/pages/PublishPage.tsx", "Web/Frontend/src/hooks/useDashboardResources.ts", "Web/Frontend/src/pages/Dashboard.tsx"]
+related: ["delivery.backend", "delivery.backend-auth", "delivery.backend-accounts", "delivery.artifact-delivery", "ui.desktop", "delivery.backend-regression-samples", "delivery.backend-workstations"]
 ---
 
 # 反馈归属、查询与诊断附件下载
 
-`POST /api/feedback` 把反馈保存到 Backend 制品根的 `Feedback/<机器标签>/<反馈目录>/`。反馈正文和附件仍以文件目录为事实源，SQLite 只保存账号、权限、API key 与审计，不替代反馈内容。`feedback_service.py` 负责提交，`feedback_admin.py` 负责目录投影、范围过滤、附件定位和状态 sidecar。
+`POST /api/feedback` 把反馈保存到 Backend 制品根的 `Feedback/<机器标签>/<反馈目录>/`。`feedback_service.py` 负责提交，`feedback_admin.py` 负责目录投影、范围过滤、附件定位和状态 sidecar。反馈正文、附件和处理记录以目录为准。[回归样本](./regression-samples.md)和[工位档案](./workstations.md)另存于后台 SQLite。
 
 反馈目录在 **Backend 服务器**，不是提交客户端。应从服务启动输出确认当前 storage；不要在客户端安装目录推断服务端收件箱，也不要为升级本功能批量移动或改名旧目录。
 
@@ -113,6 +113,16 @@ Feedback/<安全机器标识>/yyyyMMdd_HHmmss_BJT_<12位唯一后缀>/
 - `.log`、`.log.N` 和 `.txt` 支持 UTF-8、带 BOM 的 UTF-16 和 GB18030，通常显示末尾至多 128 KiB。ZIP 内超过 16 MiB 的文本只读取开头节选。错误行、告警行与搜索仅在当前节选内定位。疑似配置文件禁止预览，常见口令和令牌字段所在行会被隐藏，其他内容仍可能含有敏感信息。节选不能替代完整附件校验。
 - 独立 PNG、JPEG 附件点击“查看原图”时才通过原下载接口读取，沿用 `feedback_attachment_download` 审计。网页限制为 12 MiB、单边 8192 像素、总计 16,777,216 像素。图片内容不脱敏。预览不支持或超限时仍可按权限下载原件。
 
+### 诊断包分析
+
+后台全量读者（`feedback:read` 或 `feedback:manage`）在“诊断附件”中点击 ZIP 旁的“分析”，按需调用 `GET /api/admin/feedback/<id>/diagnostics?filename=<附件名>`。列表和打开详情时均不解析 ZIP。成功分析写 `feedback_diagnostics` 审计，记录当前反馈编号与单包模式或对照反馈编号，不存包内路径、条件、日志正文或导出错误详情。响应禁止缓存。
+
+- **条件与时段**。按 `Database/CameraCaptureTiming.json` 中相机编码、校正模板和有序曝光序列分组。空模板名表示未指定，未知条件或无效时间的记录单列排除数。默认优先可按时间分开的高样本量组，`page` 每页 50 组，`condition` 使用响应中的条件编号。自动分段优先让较少的一段保留最多记录，再尽量保留总样本，避免同秒重复计入。自选时段同时传条件编号及 `before_start`、`before_end`、`after_start`、`after_end`，使用工位本地时间 `YYYY-MM-DDTHH:mm:ss`，包含起止秒，前后不得重叠。
+- **跨包对比**。另需 `updates:history:read`，用 `baseline_id` 和 `baseline_filename` 指向另一条反馈。后端核对有效更新设备号完全一致，不按机器名合并。A 段只取对照包，B 段只取本包。条件不匹配、时区信息不一致或无法按先后分段时，只给本包统计并说明原因。
+- **证据范围**。取图、校正、保存和总耗时独立统计有效值及缺失数，显示中位数，每段每项有至少 20 个有效值时提供最近秩 P95。总耗时优先使用 `Timing.Total`，缺失时回退到 `TotalTimeMs`，分段缺失不补零。结果只覆盖已入库图像。未附报告、导出失败与查询成功但无结果分开展示。建议需结合日志和现场条件验证。“耗时摘要”可复制当前条件、反馈编号、时段、统计值、缺失数和建议，供核对后写入内部处理记录。
+- **采集完整性**。本包只读取流程节点、MQTT、Socket、ARVRPro 的 `Database/*.db.export.json` 已知表名、行数及缺表声明，并检查对应文件是否附带。Web 不打开 SQLite。按日志来源轮流取至多 16 个文件，统计每个文件开头 128 KiB 内完整行的首个级别词，跳过预览规则屏蔽的内容。错误和告警行数只用于排查线索。
+- **限制**。每包沿用预览的 ZIP 目录及累计读取限制，另限相机 JSON 解压后 12 MiB 和 5 万条，每份数据库报告 64 KiB。每进程同时最多两次分析，繁忙返回 429。读取与统计分阶段检查 8 秒预算，超时返回 503。超限或不支持的包可按权限下载离线分析，预览接口仍不开放任意 JSON。
+
 ### 关联设备更新记录
 
 具备全量反馈读取范围和 `updates:history:read` 的后台用户，可以从「设备管理 → 客户端设备」查看同设备号反馈和完整机器名匹配的历史候选。选择「全部组件」时，带有效设备号的历史反馈会自动纳入列表，无需重新上传。只在反馈中出现的设备标为「仅有反馈」，点击名称直达反馈页签。机器名优先取更新记录，缺失时取该设备最近一次提供的有效反馈机器名。反馈上报版本只在反馈中展示，不能据此推断安装结果。
@@ -136,6 +146,22 @@ Feedback/<安全机器标识>/yyyyMMdd_HHmmss_BJT_<12位唯一后缀>/
 管理员可在列表直接标记已解决或重新打开，也可在详情开始处理、标记已解决和刷新。状态更新只合并当前反馈的状态及更新时间，保留详情权限和附件；迟到响应不能替换另一个反馈或重新打开已关闭的详情。更新后重新请求列表与统计。列表和详情读取超时会显示错误并允许重试。
 
 批量操作支持跨页勾选和“按筛选批量解决”。后者沿用列表路径，以 `view=selection` 和相同筛选获取最多 500 个编号和匹配总数。待处理、处理中分别保留 `new`、`in_progress`，只有“全部”转成 `open`，已解决不可再批量解决。关键词尚未应用、请求失败或列表过期时禁止按当前条件确认。超过 500 条时先缩小范围。管理员确认后仅发送核对过的固定编号集合，新到反馈不受影响。批量接口逐条返回成功、未变化或失败，为实际变化写审计，失败项保留勾选。
+
+### 主程序修复回访与现场复测
+
+后台收件箱点「修复回访」，或从「发布完整性 → 查看明细」打开最新版清单。仅在会话声明 `followup` 且具备全量反馈读取或管理权限和 `updates:history:read` 时显示。两项 GET 也要求这些权限。
+
+- `GET /api/admin/feedback-followups` 按处理记录中完整的四段数字 `fixed_version` 分组，包括已解决反馈。可传 `target`，默认选数值最高的版本，候选最多 100 个。按反馈计数，设备号另行去重。可按上报情况 `state`（如仅下载 `downloaded`、收到安装回执 `installed`）交叉筛选 `group`（全部、可以回访、需核对、等上报或已复测通过），用 `limit` 和 `offset` 分页。重复编号、元数据或处理记录损坏时无法可靠归组。
+- 概览用 `?summary=1`，可另传 `target`，只返回版本号、可回访条数 `ready` 和运行过目标版又上报旧版的条数 `older_again`。无可归组版本时默认返回空目标和零计数。
+- 点「查看」直达处理记录。原机回访使用 `GET /api/admin/feedback/<id>/followup`。插件名、范围或文字说明里的版本不自动提取。临时指定主程序 `target` 仅用于本次查询，不改原修复版本或清单归组。
+
+每条反馈从服务端接收时间观察到查询时，只匹配原始 `updateDeviceId`。同名、同 IP、其他更新源的设备号不合并。展开「回访依据」对照下载校验、安装完成及收到回执时间、成功主程序查版携带的 `client_version`。安装补传按完成时间判断。排除客户端时间晚于服务器当前时间或安装回执接收时间的记录。
+
+客户端可能在查版成功后才补传安装回执。若旧版查版落在所报安装完成和回执接收之间，或缺少接收时间且安装完成后仍见其他版本，先核对两个时钟。目标版运行后再上报旧版需核对回退或并行启动，仅见更高版本可能是跳版。缺少设备号、采集关闭、切换更新源或查版记录过期时，不能由缺失记录推断未更新。
+
+运行过目标版即可安排复测。反馈状态、原 `verification` 文本、下载、安装及运行均不会自动判定通过。现场按原步骤操作，再用 `PUT /api/admin/feedback/<id>/followup` 登记 `passed`、`failed` 或 `inconclusive`。要求 `feedback:manage` 和 `updates:history:read`，浏览器沿用 CSRF 检查。除待再测外须填实际版本，其他版本通过仅列入「需核对」。同设备、同目标取最近一次登记，后续版本冲突仍需核对。
+
+最近 20 次登记保存在 `.admin.json.retests`。写入与状态、处理记录共用进程锁及原子替换，校验设备号、处理修订号和复测修订号。冲突返回 409，保留草稿供人工核对。登记不会切换状态或覆盖处理记录。审计 `feedback_retest` 仅记录反馈编号和复测修订号，公共接口不返回复测记录。
 
 ## 开发电脑读取反馈
 

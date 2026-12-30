@@ -318,12 +318,32 @@ export interface DatabaseBackupItem {
   name: string
   created_at: string
   size_bytes: number
+  stamp?: string
+  drill_blocked?: string | null
+}
+
+export interface RestoreDrill {
+  id: number
+  backup_name: string
+  file_stamp: string
+  checked_at: string
+  actor_id: string
+  duration_ms: number
+  source_version: number | null
+  target_version: number
+  status: 'passed' | 'failed'
+  checks: {
+    stage: 'copy' | 'integrity' | 'schema' | 'privacy' | 'read_write' | 'cleanup'
+    status: 'passed' | 'failed' | 'skipped'
+    detail: string
+  }[]
 }
 
 export interface DatabaseBackupInventory {
   backups: DatabaseBackupItem[]
   count: number
   keep_count: number
+  latest_drill?: RestoreDrill | null
 }
 
 export interface DatabaseBackupResult {

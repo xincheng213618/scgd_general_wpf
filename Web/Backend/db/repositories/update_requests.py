@@ -69,8 +69,8 @@ def list_update_requests(get_db, *, machine: str, component_type: str, page: int
 
 # Without ANALYZE, SQLite can scan every app check for each device sharing a name.
 # The component is common, whereas the device ID narrows the ordered lookup.
-_APP_CHECK_FILTER = """
-    device_id = ? AND likely(component_type = 'app') AND request_kind = 'check'
+SUCCESSFUL_APP_CHECK = """
+    likely(component_type = 'app') AND request_kind = 'check'
     AND client_version IS NOT NULL AND client_version != ''
     AND (status BETWEEN 200 AND 299 OR status = 304)
 """
@@ -80,7 +80,7 @@ def latest_app_check_source(db, device_id: str) -> dict | None:
     row = db.execute(f"""
         SELECT requested_at AS requestedAt, report_ip AS reportIp, report_location AS reportLocation
         FROM update_request_log
-        WHERE {_APP_CHECK_FILTER} AND report_ip > ''
+        WHERE device_id = ? AND {SUCCESSFUL_APP_CHECK} AND report_ip > ''
         ORDER BY requested_at DESC, id DESC LIMIT 1
     """, (device_id,)).fetchone()
     return dict(row) if row else None
@@ -90,7 +90,7 @@ def _app_version_spans(db, device_id: str):
     rows = db.execute(f"""
         SELECT id, requested_at, client_version, report_ip, report_location
         FROM update_request_log
-        WHERE {_APP_CHECK_FILTER}
+        WHERE device_id = ? AND {SUCCESSFUL_APP_CHECK}
         ORDER BY requested_at DESC, id DESC
     """, (device_id,))
     for version, observations in groupby(rows, key=lambda row: row["client_version"]):

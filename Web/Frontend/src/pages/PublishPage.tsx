@@ -29,7 +29,9 @@ import {
   pluginIntegrityIssueLabel,
   publishIntegrityPluginIssues,
 } from '../utils/publishIntegrity'
-import { canOpenAdminRoute, getAdminPublishCapabilities } from '../utils/permissions'
+import { canLinkFeedbackAndUpdates, canOpenAdminRoute, getAdminPublishCapabilities } from '../utils/permissions'
+import { impactPath } from '../utils/workstations'
+import { appTarget, followupSearch } from '../utils/feedbackFollowup'
 import { CvwsPublishTab } from './CvwsPublishTab'
 import { usePublishPageResources, type PublishResource } from './publishPageResources'
 
@@ -63,6 +65,8 @@ function PublishIntegrityPanel({
 }: PublishIntegrityPanelProps) {
   const [expanded, setExpanded] = useState(false)
   const { data: report } = resource
+  const followupVersion = canLinkFeedbackAndUpdates(session) && session?.feedback_features?.includes('followup')
+    ? appTarget(report?.app.latestVersion) : undefined
 
   return (
     <Card size="small">
@@ -95,6 +99,7 @@ function PublishIntegrityPanel({
           <>
             <Space wrap size={[0, 4]} style={{ marginTop: 12 }}>
               <Tag>最新版本 {report.app.latestVersion || '—'}</Tag>
+              {followupVersion && <Link to={'/admin/feedback?' + followupSearch(new URLSearchParams(), followupVersion)}>修复回访</Link>}
               <Tag>插件 {report.plugins.total}</Tag>
               <Tag>文档 {report.docs.indexedDocumentCount}</Tag>
             </Space>
@@ -346,6 +351,7 @@ export function PublishPage({ session, sessionScope }: PublishPageProps) {
 
   return (
     <Space direction="vertical" size={12} className="page-stack">
+      {canLinkFeedbackAndUpdates(session) && <Link to={impactPath}>发布影响预演</Link>}
       {readIntegrity && (
         <PublishIntegrityPanel
           canPublishPlugins={publishPlugins}

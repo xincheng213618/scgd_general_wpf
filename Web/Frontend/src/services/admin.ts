@@ -12,7 +12,9 @@ import type {
   AuditLogResponse,
   CacheStatus,
   DatabaseBackupInventory,
+  DatabaseBackupItem,
   DatabaseBackupResult,
+  RestoreDrill,
   CreateUserPayload,
   CreateApiKeyPayload,
   CreateApiKeyResult,
@@ -252,6 +254,14 @@ export function listDatabaseBackups(signal?: AbortSignal) {
 
 export function backupDatabase() {
   return postJson<DatabaseBackupResult>('/api/admin/backup/db')
+}
+
+export function getRestoreDrills(signal: AbortSignal) {
+  return getJson<{ items: RestoreDrill[] }>('/api/admin/backup/db/drills', signal)
+}
+
+export function runRestoreDrill({ name, stamp }: DatabaseBackupItem) {
+  return postJson<RestoreDrill>('/api/admin/backup/db/drills', { name, stamp })
 }
 
 export function getRetentionSettings(signal?: AbortSignal) {

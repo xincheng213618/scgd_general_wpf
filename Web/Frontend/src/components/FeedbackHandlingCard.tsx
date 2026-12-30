@@ -1,6 +1,7 @@
 import { Alert, App, Button, Card, Collapse, Descriptions, Flex, Form, Input, Modal, Radio, Space, Spin, Typography } from 'antd'
 import { type ChangeEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { ResourceError, ResourceRefresh } from './ResourceRefresh'
+import { FeedbackFollowup } from './FeedbackFollowup'
 import { useAsyncResource } from '../hooks/useAsyncResource'
 import { getFeedbackHandling, saveFeedbackHandling } from '../services/admin'
 import { ApiRequestError } from '../services/request'
@@ -90,9 +91,10 @@ function HandlingReview({ base, draft, onCancel, onApply }: {
   )
 }
 
-export function FeedbackHandlingCard({ feedbackId, canManage, initialHandling, onDirtyChange, onSaved }: {
+export function FeedbackHandlingCard({ feedbackId, canManage, showFollowup, initialHandling, onDirtyChange, onSaved }: {
   feedbackId: string
   canManage: boolean
+  showFollowup?: boolean
   initialHandling?: FeedbackDrawerHandling
   onDirtyChange: (dirty: boolean) => void
   onSaved: () => void
@@ -184,6 +186,9 @@ export function FeedbackHandlingCard({ feedbackId, canManage, initialHandling, o
         <ResourceError {...resource} reload={reloadRecord} />
         {saveError && <Alert type="error" showIcon message={saveError} description="未保存的内容仍保留在表单中。" />}
         {record && values && <>
+          {showFollowup && <FeedbackFollowup key={record.revision} feedbackId={feedbackId}
+            handlingRevision={record.revision} canManage={canManage} editing={dirty || saving || resource.loading || !!resource.error}
+            reloadHandling={reloadRecord} onSaved={onSaved} />}
           {canManage && conflict === 'review' && (
             <HandlingReview base={record} draft={values} onCancel={() => setConflict('pending')} onApply={applyReview} />
           )}

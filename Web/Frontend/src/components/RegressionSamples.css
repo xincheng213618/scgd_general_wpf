@@ -1,0 +1,31 @@
+.regression-samples {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.regression-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.regression-filters.ant-form {
+  gap: 8px;
+}
+
+.regression-filters.ant-form .ant-form-item {
+  flex: 1 1 136px;
+  min-width: 0;
+  margin: 0;
+}
+
+.regression-filters.ant-form .regression-query {
+  flex-basis: 222px;
+}
+
+.regression-filters.ant-form .regression-scope {
+  flex: 0 0 auto;
+}
+
+.regression-filters .ant-radio-button-wrapper {
+  padding-inline: 12px;
+}

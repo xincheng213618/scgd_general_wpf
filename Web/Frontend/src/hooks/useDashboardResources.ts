@@ -10,8 +10,9 @@ import {
   listJobOverview,
   listUsers,
 } from '../services/admin'
+import { getFollowupSummary } from '../services/feedbackFollowup'
 import type { AuthSession } from '../types/site'
-import { getAdminDashboardCapabilities } from '../utils/permissions'
+import { canLinkFeedbackAndUpdates, getAdminDashboardCapabilities } from '../utils/permissions'
 import { useAsyncResource } from './useAsyncResource'
 
 const loadDeployment = (signal: AbortSignal) => getDeploymentHistory({ current: 1, pageSize: 1 }, signal)
@@ -27,6 +28,8 @@ export function useDashboardResources(session: AuthSession | null) {
   const deployments = useAsyncResource(readDeployments, loadDeployment)
   const users = useAsyncResource(readUsers, loadUsers)
   const feedback = useAsyncResource(readFeedback, getFeedbackSummary)
+  const readFollowup = canLinkFeedbackAndUpdates(session) && session?.feedback_features?.includes('followup') === true
+  const followup = useAsyncResource(readFollowup, getFollowupSummary)
   const jobs = useAsyncResource(readJobs, listJobOverview)
   const backups = useAsyncResource(readBackups, listDatabaseBackups)
   const hosts = useAsyncResource(readOperations, getOperationsHostSummary)
@@ -38,6 +41,7 @@ export function useDashboardResources(session: AuthSession | null) {
     { label: '部署历史', enabled: readDeployments, ...deployments },
     { label: '账号安全', enabled: readUsers, ...users },
     { label: '反馈待办', enabled: readFeedback, ...feedback },
+    { label: '修复回访', enabled: readFollowup, ...followup },
     { label: '任务状态', enabled: readJobs, ...jobs },
     { label: '备份状态', enabled: readBackups, ...backups },
     { label: '终端状态', enabled: readOperations, ...hosts },
@@ -53,6 +57,7 @@ export function useDashboardResources(session: AuthSession | null) {
     deployments: deployments.data,
     userSummary: users.data,
     feedbackSummary: feedback.data,
+    followup: followup.data,
     jobs: jobs.data,
     backups: backups.data,
     hosts: hosts.data,

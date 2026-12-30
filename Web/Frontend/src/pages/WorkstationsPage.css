@@ -1,0 +1,152 @@
+.station-page, .station-drawer,
+.station-page .ant-typography, .station-drawer .ant-typography {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.station-cell {
+  max-width: 230px;
+}
+
+.station-open {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  color: var(--cv-primary);
+  text-align: start;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.station-open:hover, .station-open:focus-visible {
+  text-decoration: underline;
+}
+
+.station-filter {
+  width: 175px;
+}
+
+.station-query {
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 450px;
+}
+
+.station-grid, .acceptance-component, .impact-grid {
+  display: grid;
+  gap: 0 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.acceptance-packages {
+  margin-bottom: 20px;
+}
+
+.acceptance-component {
+  grid-template-columns: 110px minmax(0, 1fr) minmax(110px, 170px) 34px;
+  gap: 8px;
+}
+
+.acceptance-component .ant-form-item {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.station-note {
+  white-space: pre-wrap;
+}
+
+.station-line, .station-history-entry {
+  border-top: 1px solid var(--cv-border);
+  padding-top: 12px;
+}
+
+.station-history-entry summary {
+  cursor: pointer;
+  color: var(--cv-primary);
+}
+
+.station-history-entry[open] summary {
+  margin-bottom: 12px;
+}
+
+.station-drawer .ant-descriptions-item-label {
+  width: 8em;
+}
+
+.station-drawer .ant-descriptions-bordered .ant-descriptions-item-label {
+  width: 9em;
+}
+
+.station-drawer .ant-descriptions-item-content, .station-drawer .ant-flex > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.impact-form {
+  border-bottom: 1px solid var(--cv-border);
+  padding-bottom: 8px;
+}
+
+.impact-form .ant-form-item {
+  margin-bottom: 14px;
+  min-width: 0;
+}
+
+.impact-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(178px, 100%), 1fr));
+}
+
+.impact-result {
+  padding: 16px;
+  border: 1px solid var(--cv-border);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+@media (max-width: 680px) {
+  .station-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .station-cell {
+    max-width: none;
+  }
+
+  .acceptance-component {
+    grid-template-columns: minmax(0, 1fr) 38px;
+    grid-template-areas: 'kind remove' 'id id' 'version version';
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--cv-border);
+  }
+
+  .acceptance-component > :first-child { grid-area: kind; }
+  .acceptance-component > :nth-child(2) { grid-area: id; }
+  .acceptance-component > :nth-child(3) { grid-area: version; }
+  .acceptance-component > button { grid-area: remove; }
+
+  .station-filter, .impact-form .ant-form-item {
+    width: 100%;
+  }
+
+  .station-query {
+    max-width: none;
+    flex-basis: 100%;
+  }
+
+  .impact-result {
+    padding: 10px;
+  }
+
+  .station-drawer .ant-descriptions-item-label {
+    width: 6em;
+  }
+
+  .station-drawer .ant-descriptions-bordered .ant-descriptions-item-label {
+    width: 8em;
+    padding-inline: 10px;
+  }
+}

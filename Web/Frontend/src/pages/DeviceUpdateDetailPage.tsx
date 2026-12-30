@@ -16,6 +16,7 @@ import type { DeviceUpdateHistoryQuery, FeedbackItem } from '../types/admin'
 import type { AuthSession } from '../types/site'
 import { deviceFeedbackPath, feedbackBeijingTime, feedbackDetailPath, feedbackStatusColors, feedbackStatusLabels } from '../utils/feedback'
 import { canLinkFeedbackAndUpdates, hasPermission } from '../utils/permissions'
+import { deviceStationLink } from '../utils/workstations'
 import { deviceAppVersion, devicesOverviewPath, formatDeviceUpdateTime, normalizeUpdateDeviceId, updateDeviceIdentity } from '../utils/updateDevices'
 
 const wrapText = { overflowWrap: 'anywhere' } as const
@@ -215,6 +216,9 @@ function DeviceDetails({ deviceId, session }: { deviceId: string; session: AuthS
               </Typography.Text>
             )}
             <Typography.Text type="secondary" copyable={{ text: device?.deviceId ?? deviceId }}>更新设备标识 {device?.deviceId ?? deviceId}</Typography.Text>
+            {device && canViewFeedback && <Link to={deviceStationLink(device.deviceId)}>
+              {device.grouped ? '仅查看此设备号对应的工位' : '查看对应工位'}
+            </Link>}
           </Flex>
           {details.initialLoading && <div role="status"><Spin size="small" /> 正在读取设备概况…</div>}
           <ResourceError {...details} />

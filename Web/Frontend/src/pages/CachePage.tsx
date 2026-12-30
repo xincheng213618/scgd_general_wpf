@@ -5,9 +5,7 @@ import {
   Button,
   Card,
   Col,
-  Empty,
   Flex,
-  List,
   Popconfirm,
   Row,
   Space,
@@ -19,6 +17,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { AdminLinkButton } from '../components/AdminLinkButton'
+import { DatabaseRestoreDrills } from '../components/DatabaseRestoreDrills'
 import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
 import { useAsyncResource } from '../hooks/useAsyncResource'
 import {
@@ -351,21 +350,8 @@ function CachePageContent({ session }: CachePageProps) {
             </Flex>
             <ResourceError {...backupsResource} />
             {backupsResource.initialLoading && <Skeleton active paragraph={{ rows: 2 }} />}
-            {backups && (backups.backups.length ? (
-              <List
-                dataSource={backups.backups}
-                renderItem={(backup) => (
-                  <List.Item extra={<Typography.Text type="secondary">{humanSize(backup.size_bytes)}</Typography.Text>}>
-                    <List.Item.Meta
-                      title={<Typography.Text code>{backup.name}</Typography.Text>}
-                      description={shortDate(backup.created_at)}
-                    />
-                  </List.Item>
-                )}
-              />
-            ) : (
-              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚无数据库备份。可检查自动备份任务或立即备份。" />
-            ))}
+            {backups && <DatabaseRestoreDrills inventory={backups} reload={backupsResource.reload}
+              disabled={backingUp || backupsResource.loading || !!backupsResource.error} />}
           </Space>
         </Card>
       )}

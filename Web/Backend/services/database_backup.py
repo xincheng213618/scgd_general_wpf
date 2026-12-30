@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -11,6 +12,17 @@ from db_cache import CacheManager
 
 
 _BACKUP_LOCK = threading.Lock()
+
+
+@contextmanager
+def reserve_snapshot_copy():
+    """Do not copy a newly created snapshot until its retention pass has finished."""
+    if not _BACKUP_LOCK.acquire(blocking=False):
+        raise BlockingIOError("正在创建备份，请稍后重试。")
+    try:
+        yield
+    finally:
+        _BACKUP_LOCK.release()
 
 
 def create_database_backup(

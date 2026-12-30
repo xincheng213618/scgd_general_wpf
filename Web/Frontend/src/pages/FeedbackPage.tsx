@@ -5,6 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { FeedbackQueueControls } from '../components/FeedbackQueueControls'
 import { FeedbackQueueTable } from '../components/FeedbackQueueTable'
+import { FeedbackFollowupList } from '../components/FeedbackFollowupList'
+import { RegressionSamples } from '../components/RegressionSamples'
 import { FeedbackReview } from '../components/FeedbackReview'
 import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
 import { useAsyncResource } from '../hooks/useAsyncResource'
@@ -23,6 +25,7 @@ import {
   statusForFeedbackFocus, type FeedbackFilters,
 } from '../utils/feedback'
 import { canLinkFeedbackAndUpdates } from '../utils/permissions'
+import { followupSearch } from '../utils/feedbackFollowup'
 import { createSessionSnapshotCache } from '../utils/sessionSnapshots'
 import './FeedbackPage.css'
 
@@ -63,7 +66,12 @@ function AdminFeedbackInbox({ session, sessionScope }: { session: AuthSession; s
     permission === 'feedback:read' || permission === 'feedback:manage'
   ))) === true
   const canReadCombinedDrawer = isAdminView && fullAccess && session.feedback_drawer_supported === true
+  const samplesEnabled = isAdminView && fullAccess && session.feedback_features?.includes('samples')
+  const [samplesOpen, setSamplesOpen] = useState(false)
   const canLinkUpdates = isAdminView && canLinkFeedbackAndUpdates(session)
+  const canFollowup = canLinkUpdates && session.feedback_features?.includes('followup')
+  const following = canFollowup && searchParams.get('followup') === '1'
+  const [followupRevision, setFollowupRevision] = useState(0)
   const linkedFilter = canLinkUpdates ? feedbackUpdateFilterFromSearch(searchParams) : undefined
   const fullText = !!session.feedback_features?.includes('queue')
   const queue = isAdminView && fullAccess && fullText
@@ -139,24 +147,30 @@ function AdminFeedbackInbox({ session, sessionScope }: { session: AuthSession; s
     })
   }
 
-  const openDetail = (feedbackId: string) => {
+  const openDetail = (feedbackId: string, fromIds?: string[], target?: string) => {
     if (selectedFeedbackId === feedbackId) return
     confirmDiscard(() => {
       // Preserve the page order while the reviewer resolves records that leave the filter.
-      if (!selectedFeedbackId) setReviewPage(currentPage.map((row) => row.feedback_id))
+      if (!selectedFeedbackId) setReviewPage(fromIds ?? currentPage.map((row) => row.feedback_id))
       setSearchParams((current) => {
         const next = new URLSearchParams(current)
+        if (target) next.set('target', target)
         next.set('id', feedbackId)
         return next
       }, { replace: !!selectedFeedbackId })
     })
   }
-  const reviewIds = reviewPage.includes(selectedFeedbackId) ? reviewPage : currentPage.map((item) => item.feedback_id)
+  const reviewIds = reviewPage.includes(selectedFeedbackId) ? reviewPage : following ? [] : currentPage.map((item) => item.feedback_id)
   const reviewIndex = reviewIds.indexOf(selectedFeedbackId)
   const closeDetail = () => confirmDiscard(() => {
     setReviewPage([])
     setSearchParams((current) => { const next = new URLSearchParams(current); next.delete('id'); return next }, { replace: true })
   })
+
+  const refreshFeedback = () => {
+    inbox.reloadAfterMutation()
+    if (following) setFollowupRevision((value) => value + 1)
+  }
 
   const changeStatus = async (feedbackId: string, status: FeedbackStatus) => {
     if (mutationRef.current) return
@@ -169,7 +183,7 @@ function AdminFeedbackInbox({ session, sessionScope }: { session: AuthSession; s
       }
       message.success(`反馈已标记为${feedbackStatusLabels[status]}`)
       setSelection((previous) => ({ ...previous, ids: previous.ids.filter((id) => id !== feedbackId) }))
-      inbox.reloadAfterMutation()
+      refreshFeedback()
     } catch (error) {
       message.error(error instanceof Error ? error.message : '更新反馈状态失败')
     } finally {
@@ -195,7 +209,7 @@ function AdminFeedbackInbox({ session, sessionScope }: { session: AuthSession; s
       } else {
         message.success(`已将 ${result.changed + result.unchanged} 条反馈标记为已解决`)
       }
-      inbox.reloadAfterMutation()
+      refreshFeedback()
     } catch (error) {
       message.error(error instanceof Error ? error.message : '批量更新失败，请刷新核对后重试')
     } finally {
@@ -259,7 +273,8 @@ function AdminFeedbackInbox({ session, sessionScope }: { session: AuthSession; s
 
   return (
     <div className="feedback-inbox">
-      <FeedbackQueueControls page={inbox.data} queue={queue} fullText={fullText} showNames={canLinkUpdates}
+      {following ? <FeedbackFollowupList revision={followupRevision} onOpen={openDetail} />
+        : <FeedbackQueueControls page={inbox.data} queue={queue} fullText={fullText} showNames={canLinkUpdates}
         filters={filters} status={statusFilter} linked={linkedFilter} query={query} draft={draft}
         onDraft={(value) => { selectionRequest.current?.abort(); setDraft(value) }}
         onChange={updateFilters} onQuery={(value) => { resetSelection(); setQuery(value); setDraft(value) }}
@@ -272,9 +287,9 @@ function AdminFeedbackInbox({ session, sessionScope }: { session: AuthSession; s
             next.set('status', status)
             return next
           })
-        }} />
-      <ResourceError {...inbox} />
-      <FeedbackQueueTable
+        }} />}
+      {!following && <ResourceError {...inbox} />}
+      {!following && <FeedbackQueueTable
         display={{
           session, compact: !screens.xl, phone, queue, query: inbox.query?.query ?? '', canManage, busy, updating,
           onOpen: openDetail, onStatus: changeStatus, onFilter: (patch) => updateFilters({ ...filters, ...patch }),
@@ -317,11 +332,18 @@ function AdminFeedbackInbox({ session, sessionScope }: { session: AuthSession; s
         )}
         toolBarRender={() => [
           <ResourceRefresh key="refresh" {...inbox} label="刷新反馈列表" disabled={busy} />,
+          canFollowup && <Button key="followup" size="small" disabled={busy}
+            onClick={() => { resetSelection(); setSearchParams(followupSearch(searchParams)) }}>修复回访</Button>,
+          samplesEnabled && <Button key="samples" size="small" onClick={() => setSamplesOpen(true)}>回归样本库</Button>,
           canManage && statusFilter !== 'resolved' && <Button key="resolve-filter" size="small" icon={<CheckCircleOutlined />}
             loading={bulkPreparing || updating === 'bulk'} disabled={!canResolveFilter}
             onClick={() => void prepareResolveAll()}>按筛选批量解决</Button>,
         ]}
-      />
+      />}
+      {samplesEnabled && <Drawer title="回归样本库" width="min(900px, 100vw)" open={samplesOpen} destroyOnHidden
+        onClose={() => setSamplesOpen(false)}>
+        <RegressionSamples />
+      </Drawer>}
       <Drawer title="反馈详情" width="min(736px, 100vw)" className="feedback-drawer"
         open={!!selectedFeedbackId} onClose={closeDetail} destroyOnHidden loading={detailResource.initialLoading}
         extra={reviewIndex >= 0 && reviewIds.length > 1 && (
@@ -349,9 +371,9 @@ function AdminFeedbackInbox({ session, sessionScope }: { session: AuthSession; s
         )}
       >
         <ResourceError {...detailResource} />
-        {detail && <FeedbackReview key={detail.feedback_id} detail={detail} session={session} query={query}
-          row={currentPage.find((item) => item.feedback_id === detail.feedback_id)} isAdminView={isAdminView} queue={queue}
-          onOpen={openDetail} onDirtyChange={onHandlingDirtyChange} onSaved={inbox.reloadAfterMutation} />}
+        {detail && <FeedbackReview key={detail.feedback_id} detail={detail} session={session} query={following ? '' : query}
+          row={following ? undefined : currentPage.find((item) => item.feedback_id === detail.feedback_id)} isAdminView={isAdminView} queue={queue}
+          onOpen={openDetail} onDirtyChange={onHandlingDirtyChange} onSaved={refreshFeedback} />}
       </Drawer>
     </div>
   )

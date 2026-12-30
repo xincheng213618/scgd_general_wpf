@@ -13,7 +13,13 @@ export interface AuditDetailField {
 
 const actionDefinitions: Record<string, AuditActionMeta> = {
   feedback_handling_update: { label: '更新反馈处理记录', category: '反馈', color: 'blue', security: false },
+  feedback_retest: { label: '登记反馈现场复测', category: '反馈', color: 'blue', security: false },
   device_display_name_update: { label: '修改设备显示名', category: '反馈', color: 'blue', security: false },
+  workstation_create: { label: '创建工位档案', category: '工位', color: 'blue', security: false },
+  workstation_edit: { label: '修改工位档案', category: '工位', color: 'cyan', security: false },
+  workstation_accept: { label: '登记工位验收', category: '工位', color: 'green', security: false },
+  workstation_archive: { label: '归档工位', category: '工位', color: 'gold', security: false },
+  workstation_restore: { label: '恢复工位', category: '工位', color: 'green', security: false },
   auth_forbidden: { label: '权限不足', category: '安全', color: 'red', security: true },
   auth_unauthorized: { label: '未授权访问', category: '安全', color: 'red', security: true },
   login_failed: { label: '登录失败', category: '安全', color: 'volcano', security: true },
@@ -56,6 +62,12 @@ const actionDefinitions: Record<string, AuditActionMeta> = {
   index_refresh_tools: { label: '刷新工具索引', category: '索引', color: 'cyan', security: false },
   index_refresh_docs: { label: '刷新文档索引', category: '索引', color: 'cyan', security: false },
   db_backup: { label: '创建数据库备份', category: '备份', color: 'geekblue', security: false },
+  db_restore_drill: { label: '数据库恢复演练', category: '备份', color: 'blue', security: false },
+  regression_create: { label: '登记回归样本', category: '反馈', color: 'blue', security: false },
+  regression_edit: { label: '修改回归样本', category: '反馈', color: 'cyan', security: false },
+  regression_archive: { label: '归档回归样本', category: '反馈', color: 'gold', security: false },
+  regression_restore: { label: '恢复回归样本', category: '反馈', color: 'green', security: false },
+  regression_result: { label: '记录回归结果', category: '反馈', color: 'blue', security: false },
   job_run: { label: '手工运行任务', category: '任务', color: 'purple', security: false },
   job_enable: { label: '启用计划任务', category: '任务', color: 'green', security: false },
   job_disable: { label: '禁用计划任务', category: '任务', color: 'gold', security: false },
@@ -63,6 +75,7 @@ const actionDefinitions: Record<string, AuditActionMeta> = {
   transfer_delete: { label: '删除中转文件', category: '文件', color: 'volcano', security: false },
   feedback_attachment_download: { label: '下载反馈附件', category: '反馈', color: 'blue', security: false },
   feedback_attachment_preview: { label: '预览反馈附件', category: '反馈', color: 'blue', security: false },
+  feedback_diagnostics: { label: '分析反馈诊断包', category: '反馈', color: 'cyan', security: false },
   feedback_status_update: { label: '更新反馈状态', category: '反馈', color: 'cyan', security: false },
   'operations.heartbeat': { label: '运维终端心跳', category: '终端运维', color: 'green', security: false },
   'operations.task.create': { label: '创建运维任务', category: '终端运维', color: 'purple', security: false },
@@ -100,6 +113,8 @@ const targetLabels: Record<string, string> = {
   docs_index: '文档索引',
   all_indexes: '全部索引',
   database: '数据库',
+  regression_sample: '回归样本',
+  workstation: '工位档案',
   scheduled_job: '计划任务',
   transfer_file: '中转文件',
   feedback: '反馈',
@@ -139,6 +154,9 @@ const detailLabels: Record<string, string> = {
   removed_permissions: '移除权限',
   affected_active_members: '影响启用账号',
   revision: '修订号',
+  duration_ms: '耗时（毫秒）',
+  baseline: '对照反馈',
+  mode: '模式',
   cleared: '已清除',
   source: '来源',
   hostId: '终端 ID',
@@ -158,9 +176,12 @@ const detailTranslations: Array<[RegExp, (match: RegExpMatchArray) => string]> =
   [/^status: (.+) -> (.+)$/i, (match) => `状态：${auditValueLabel(match[1])} → ${auditValueLabel(match[2])}`],
   [/^Backup to (.+); removed (\d+) old backup\(s\)$/i, (match) => `已备份到 ${match[1]}，删除 ${match[2]} 个旧备份`],
   [/^diagnostic attachment downloaded$/i, () => '已下载诊断附件'],
+  [/^retest revision: (\d+)$/i, (match) => `复测修订号 ${match[1]}`],
 ]
 
-function auditValueLabel(value: unknown): string {
+function auditValueLabel(value: unknown, field?: string): string {
+  if (field === 'status' && value === 'passed') return '通过'
+  if (field === 'mode' && value === 'single') return '单包分析'
   if (value === true || value === 'true') return '是'
   if (value === false || value === 'false') return '否'
   if (value === null || value === undefined || value === '') return '-'
@@ -207,7 +228,7 @@ export function parseAuditDetail(detail?: string): AuditDetailField[] {
       return Object.entries(parsed).map(([key, value]) => ({
         key,
         label: detailLabels[key] ?? key,
-        value: auditValueLabel(value),
+        value: auditValueLabel(value, key),
       }))
     }
   } catch {
@@ -220,7 +241,7 @@ export function parseAuditDetail(detail?: string): AuditDetailField[] {
     fields.push({
       key: match[1],
       label: detailLabels[match[1]] ?? match[1],
-      value: auditValueLabel(match[2]),
+      value: auditValueLabel(match[2], match[1]),
     })
   }
   return fields

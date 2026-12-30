@@ -63,8 +63,14 @@ next: false
 - [审计与部署记录：来源、查询与证据边界](../../02-developer-guide/backend/management-records.md) — `delivery.backend-records`
   Backend审计与NAS部署历史的来源、筛选total与summary统计、展示脱敏和保留边界；空审计可能是查询失败，历史成功不证明当前服务或完整恢复。
 
+- [反馈回归样本库](../../02-developer-guide/backend/regression-samples.md) — `delivery.backend-regression-samples`
+  从反馈登记授权样本的外部编号，按算法和指定实测版本查待验证项。修改预期后保留旧结论，归档可恢复。
+
 - [Backend保留配置、数据库快照与隐私清理](../../02-developer-guide/backend/backup-retention.md) — `delivery.backend-retention`
-  Backend六项在线保留配置、SQLite快照创建、隐私清理和轮换；原子配置替换不等于全链事务，备份存在也不证明所有清理或恢复安全。
+  Web 后台的保留策略、SQLite 快照、隐私清理和轮换。通过隔离副本演练数据库恢复，反馈附件、制品、配置和独立密钥另行验收。
+
+- [客户与工位、验收基线及发布影响预演](../../02-developer-guide/backend/workstations.md) — `delivery.backend-workstations`
+  客户与工位档案、更新设备号绑定、验收基线修订和发布影响预演。按已登记组件核对主程序、当前包与历史包的宿主要求。
 
 - [CVWindowsService 服务包发布与选择](../../02-developer-guide/backend/cvwindowsservice.md) — `delivery.cvwindowsservice`
   CVWindowsService 服务包发布同步提交 SQLite 目录，元数据从索引查询，按版本下载定位一个制品。
@@ -104,8 +110,14 @@ next: false
 - [审计与部署记录：来源、查询与证据边界](../../02-developer-guide/backend/management-records.md) — `delivery.backend-records`
   Backend审计与NAS部署历史的来源、筛选total与summary统计、展示脱敏和保留边界；空审计可能是查询失败，历史成功不证明当前服务或完整恢复。
 
+- [反馈回归样本库](../../02-developer-guide/backend/regression-samples.md) — `delivery.backend-regression-samples`
+  从反馈登记授权样本的外部编号，按算法和指定实测版本查待验证项。修改预期后保留旧结论，归档可恢复。
+
 - [Backend保留配置、数据库快照与隐私清理](../../02-developer-guide/backend/backup-retention.md) — `delivery.backend-retention`
-  Backend六项在线保留配置、SQLite快照创建、隐私清理和轮换；原子配置替换不等于全链事务，备份存在也不证明所有清理或恢复安全。
+  Web 后台的保留策略、SQLite 快照、隐私清理和轮换。通过隔离副本演练数据库恢复，反馈附件、制品、配置和独立密钥另行验收。
+
+- [客户与工位、验收基线及发布影响预演](../../02-developer-guide/backend/workstations.md) — `delivery.backend-workstations`
+  客户与工位档案、更新设备号绑定、验收基线修订和发布影响预演。按已登记组件核对主程序、当前包与历史包的宿主要求。
 
 - [CVWindowsService 服务包发布与选择](../../02-developer-guide/backend/cvwindowsservice.md) — `delivery.cvwindowsservice`
   CVWindowsService 服务包发布同步提交 SQLite 目录，元数据从索引查询，按版本下载定位一个制品。

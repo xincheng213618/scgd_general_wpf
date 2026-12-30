@@ -8,7 +8,24 @@ import {
   summarizeDashboardTraffic,
   summarizeDashboardJobs,
   summarizeDashboardBackup,
+  summarizeRestoreDrill,
 } from '../src/utils/dashboardOverview.ts'
+
+test('restore evidence applies only to the rehearsed backup revision', () => {
+  const file = { name: 'snapshot', stamp: 'a', created_at: '2026-12-29T10:00:00Z', size_bytes: 2048 }
+  const inventory: DatabaseBackupInventory = { backups: [file], count: 1, keep_count: 2, latest_drill: null }
+  assert.equal(summarizeRestoreDrill(inventory).level, 'unknown')
+  inventory.latest_drill = {
+    id: 9, file_stamp: 'a', backup_name: file.name, actor_id: 'admin', checked_at: '2026-12-30T10:00:00Z',
+    duration_ms: 145, target_version: 33, source_version: 32, status: 'passed', checks: [],
+  }
+  assert.equal(summarizeRestoreDrill(inventory).level, 'ok')
+  assert.equal(summarizeRestoreDrill({ ...inventory, backups: [{ ...file, drill_blocked: '等待写入' }] }).level, 'warning')
+  assert.equal(summarizeRestoreDrill({ ...inventory, backups: [{ ...file, stamp: 'b' }] }).level, 'warning')
+  assert.equal(summarizeRestoreDrill({ ...inventory, backups: [{ ...file, name: 'new' }, file] }).level, 'warning')
+  inventory.latest_drill.status = 'failed'
+  assert.equal(summarizeRestoreDrill(inventory).level, 'error')
+})
 
 test('dashboard distinguishes missing evidence, current job failure and recovery', () => {
   const job = { id: 'database_backup', job_type: 'database_backup', enabled: true, latest_run: { status: 'success' }, run_counts: { error: 10 } } as ScheduledJob
